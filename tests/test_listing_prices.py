@@ -20,7 +20,7 @@ def detail():
         return {"전용㎡": size, "비교거래": {"상태": "관측", "건수": 3,
                 "기준일": today_kst().isoformat(), "중앙값": price, "최저": price, "최고": price,
                 "층별표본": [{"층": n, "가격": price, "거래월": "2026-09"} for n in [7, 8, 9]]}}
-    return {"schema_version": 5, "identity_status": "single_observed",
+    return {"schema_version": 6, "through_month": today_kst().strftime("%Y-%m"), "identity_status": "single_observed",
             "평형별": [area(59, 50000), area(84, 80000)]}
 
 

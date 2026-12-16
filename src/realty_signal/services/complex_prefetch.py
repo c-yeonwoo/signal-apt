@@ -6,7 +6,7 @@ import time
 from realty_signal import config, db
 from realty_signal.ingest import complex as cx, complex_grade, transaction_source
 from realty_signal.services import market_data as md
-from realty_signal.time_kst import now_kst, previous_months
+from realty_signal.time_kst import now_kst, transaction_months
 
 log = logging.getLogger("realty_signal")
 DISTRICTS = 12
@@ -72,12 +72,13 @@ def _prepare(identity, favorites, key, months):
     recent_months = set(months[:6])
     recent = [it for it in sales if cx._ym_of(it).replace("-", "") in recent_months]
     names = []
+    region_samples = {}
     for area in (84, 59):
         sample = complex_grade.region_trade_prices(code, key, area, items=recent)
         names.extend(row["name"] for row in sample["complexes"])
         cache_key = prices_key(code, area, months[0])
         if sample["count"] and not db.kv_get(cache_key, max_age=6 * 3600):
-            db.kv_set(cache_key, {**prices_result(identity, area, sample), "prefetched": True})
+            region_samples[cache_key] = {**prices_result(identity, area, sample), "prefetched": True}
 
     # Only precompute unambiguous official names. A speculative fuzzy lookup must
     # never displace an existing result. Include additional recently traded homes.
@@ -88,8 +89,8 @@ def _prepare(identity, favorites, key, months):
     if not names:
         raise cx.SourceUnavailable("no_candidates")
     rents = cx._items_parallel(cx._RENT, code, key, months[:12], background=True)
-    results = cx.aggregate_many(sales, rents, names)
-    if previous_months(1)[0] != months[0] or not transaction_source.room_for_prefetch():
+    results = cx.aggregate_many(sales, rents, names, through=months[0])
+    if transaction_months(1)[0] != months[0] or not transaction_source.room_for_prefetch():
         raise cx.SourceUnavailable("prefetch_deferred")
     prepared_at = now_kst().isoformat()
     updates = {f"complex:{code}:{name}": {**data, "region": region, "prepared_at": prepared_at}
@@ -97,7 +98,7 @@ def _prepare(identity, favorites, key, months):
                if data.get("identity_status") == "single_observed" and data.get("총거래")}
     if not updates:
         raise cx.SourceUnavailable("no_verified_candidates")
-    db.put_complex_batch(updates)
+    db.put_complex_batch(updates, samples=region_samples)
     return len(updates)
 
 
@@ -108,7 +109,7 @@ def schedule(code):
         return
     def due():
         marker = db.kv_get(f"prepared:v{cx.SCHEMA_VERSION}:{code}", max_age=86400)
-        return marker != previous_months(1)[0]
+        return marker != transaction_months(1)[0]
 
     listing_refresh._enqueue("complex_prefetch", due, run, interval=3600)
 
@@ -117,7 +118,7 @@ def run():
     key = config.public_data_key()
     if not key:
         return
-    months = previous_months(24)
+    months = transaction_months(24)
     prepared = failed = districts = 0
     for code, (identity, names) in _targets().items():
         marker = f"prepared:v{cx.SCHEMA_VERSION}:{code}"

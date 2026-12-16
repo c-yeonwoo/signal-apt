@@ -77,6 +77,12 @@ def complex_signal(region: str, data: dict, signal: str | None,
                 "근거부족": ["지역 안전 판정"],
                 "주의": "지역 판정이 보류되어 지역 가중치를 포함한 단지 등급도 보류합니다. 실거래 자료는 별도로 확인하세요."}
 
+    if "completed_basis" in data:
+        data = data["completed_basis"]
+        if not data.get("총거래"):
+            return {"등급": "HELD", "점수": None, "판정상태": "held",
+                    "근거부족": ["지난달까지의 거래"], "주의": "이번 달 신고분만 있어 단지 등급을 보류합니다."}
+
     def clamp(v, lo=0.0, hi=100.0):
         return max(lo, min(hi, v))
 

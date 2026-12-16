@@ -1692,7 +1692,7 @@
       <div id="sigMapLegend">선택 지역의 같은 면적 거래 표본을 지도에 표시합니다. 적정가 판정은 아닙니다.</div>
     </div>
     <details class="rpc-note" style="margin-top:16px"><summary style="cursor:pointer">이 비교의 범위와 한계</summary>
-      <p>직전 완료된 6개월의 실거래 중 선택한 면적 ±5㎡만 셉니다. 거래 취소분은 제외하지만, 단지·층·연식·수리 상태·입지와 거래량 차이는 통제하지 않습니다. 지역별 표본 중앙값을 개별 매물 가격이나 미래 수익률로 해석하지 마세요.</p>
+      <p>이번 달을 포함한 최근 6개월의 신고 거래 중 선택한 면적 ±5㎡만 셉니다. 거래 취소분은 제외하지만, 단지·층·연식·수리 상태·입지와 거래량 차이는 통제하지 않습니다. 지역별 표본 중앙값을 개별 매물 가격이나 미래 수익률로 해석하지 마세요.</p>
     </details>
   </div>
 </div>
@@ -3232,7 +3232,7 @@ async function showBriefDistrict(row){
       sales.textContent='이 면적에서 중개거래가 3건 이상 확인된 단지가 부족해요.';return;
     }
     const period=(data.observed_months||[]).join(' – ');
-    sales.innerHTML='<h4>실거래 중앙값</h4><p>전용 '+area+'㎡ ±5㎡ · 중개거래 많은 순<br>국토부 '+esc(period)+'</p>'+
+    sales.innerHTML='<h4>실거래 중앙값</h4><p>전용 '+area+'㎡ ±5㎡ · 중개거래 많은 순<br>국토부 '+esc(period)+(data.through_month?' · 이번 달은 신고 중':'')+'</p>'+
       data.complexes.map((c,i)=>'<button type="button" data-complex="'+i+'"><span><b>'+esc(c.name)+'</b><small>'+
         esc(c.dong||'')+' · '+esc(c.count)+'건</small></span><b>'+formatManwon(c.median_manwon)+'</b></button>').join('');
     sales.querySelectorAll('button').forEach(b=>b.onclick=()=>{
@@ -6594,7 +6594,7 @@ async function renderRegionPriceComparison(){
   const maxPrice=Math.max(...data.map(row=>Number(row.median_manwon)||0));
   cards.innerHTML=data.map(row=>_rpcCard(row,maxPrice)).join('')+(b?'':
     '<article class="rpc-card"><h3>다른 지역과 비교</h3><p class="rpc-note">위에서 비교할 지역을 선택하면 같은 면적대의 거래 표본을 나란히 보여 줍니다.</p></article>');
-  status.textContent='국토교통부 아파트 매매 실거래 · 직전 완료된 6개월 · 거래 취소분 제외';
+  status.textContent='국토교통부 아파트 매매 실거래 · 최근 6개월 · 이번 달은 신고 중 · 취소분 제외';
   const comparable=data.length===2&&data.every(row=>row.status==='ready'&&row.count>=5&&Number(row.median_manwon)>0);
   if(comparable){
     const diff=Math.abs(data[0].median_manwon-data[1].median_manwon);
@@ -8427,6 +8427,7 @@ async function openComplex(name, region, quote=null, regionId=null, preferredAre
   if(d.status==='ambiguous'||d.status==='failed'){
     body.innerHTML=`<p>${esc(d.message||'자료를 확인하지 못했습니다. 거래가 없다는 뜻은 아닙니다.')}</p>`; return;
   }
+  if(d.degraded&&!(d['평형별']||[]).length){ body.textContent='신고 자료를 갱신하지 못했습니다. 잠시 후 다시 확인해 주세요.'; return; }
   if(d['거래없음']||!(d['평형별']||[]).length){ body.innerHTML='<div style="color:var(--dim)">최근 2년 실거래가 없는 단지입니다. (신축 분양·소규모 단지일 수 있음)</div>'; return; }
   const tr=d['매매추이']||[];
   const rows=d['평형별'].map(p=>{
@@ -8453,7 +8454,7 @@ async function openComplex(name, region, quote=null, regionId=null, preferredAre
     </div>`:'';
   body.innerHTML=`    <section id="cxPricing" aria-label="면적별 비교 가격">
       <div class="brief-head"><h4>비교 가격</h4><select id="cxQuoteArea" class="ctrl" aria-label="전용면적">${quoteOpts}</select></div>
-      ${d.prepared_at?'<p class="hc-note">실거래 집계 '+esc(String(d.prepared_at).slice(0,10))+' · 매매 24개월, 전세 12개월</p>':''}
+      ${d.prepared_at?'<p class="hc-note">실거래 집계 '+esc(String(d.prepared_at).slice(0,10))+' · 매매 24개월, 전세 12개월'+(d.through_month?' · '+esc(d.through_month)+'까지 조회(신고 중)':'')+'</p>':''}
       <div id="cxPrices" aria-live="polite"></div>
       <details id="cxQuoteDetails">
         <summary>내가 확인한 호가와 비교하기</summary>

@@ -57,6 +57,8 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
                 "호가차액": None, "호가차이율": None, "표본수": 0}
 
     from realty_signal.ingest.complex import SCHEMA_VERSION
+    if detail.get("through_month") and detail["through_month"] != today_kst().strftime("%Y-%m"):
+        return hold("이번 달 실거래가 갱신되면 비교할 수 있습니다.")
     if detail.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
         return hold("거래유형을 구분한 최신 실거래를 다시 확인해 주세요.")
     if detail.get("status") in {"failed", "ambiguous", "stale", "unavailable"} or detail.get("degraded"):

@@ -96,7 +96,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           ? {status:'insufficient_sample',region,area,region_id:decoded.split('/').at(-1),count:2,median_manwon:null,observed_months:['2026-08','2026-09'],computed_at:'2026-10-05'}
           : {status:'ready',region,area,region_id:decoded.split('/').at(-1),count:8,
             complexes:[{name:'테스트단지',dong:'예시동',count:4,median_manwon:50000}],median_manwon:region==='옆구'?70000:80000,
-            observed_months:['2026-04','2026-09'],computed_at:'2026-10-05'}});
+            observed_months:['2026-05','2026-10'],through_month:'2026-10',computed_at:'2026-10-05'}});
       }
       if(decoded==='/api/v2/regions/kb:1114000000/report' && regionReportFailures>0){
         regionReportFailures--;
@@ -139,7 +139,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       if(decoded==='/api/complex/테스트구/테스트단지/asking')data={status:'ready',items:[
         {exclusive_m2:59.9,area_group:59.9,asking:31000,source:'hanbang',collected_at:'2026-09-20'},
         {exclusive_m2:84.9,area_group:84.9,asking:48000,floor:11,source:'hanbang',collected_at:'2026-09-21'}]};
-      if(decoded==='/api/complex/테스트구/테스트단지') data={단지명:'테스트단지',identity_status:'single_observed',prepared_at:'2026-12-16T11:05:03+09:00',
+      if(decoded==='/api/complex/테스트구/테스트단지') data={단지명:'테스트단지',identity_status:'single_observed',prepared_at:'2026-12-16T11:05:03+09:00',through_month:'2026-12',
         평형별:[{평형:26,'전용㎡':84.9,reference_ready:true,최근매매:50000,평단가:2000,매매건수:4,
           비교거래:{상태:'관측',건수:4,중앙값:50000,최저:45000,최고:55000,거래월범위:'2026-08~2026-09'}}],
         매매추이:[{ym:'2026-08',평단가:2000,건수:4}],최근평단가:2000,총거래:4,기간:'2026-08',추세pct:0};
@@ -641,7 +641,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('[data-area="84"]').click();
     await page.locator('#districtSales [data-complex]').click();
     await page.locator('#cxPrices .btn.primary').waitFor();
-    assert.match(await page.locator('#cxPricing').textContent(),/실거래 집계 2026-12-16/);
+    assert.match(await page.locator('#districtSales').textContent(),/이번 달은 신고 중/);
+    assert.match(await page.locator('#cxPricing').textContent(),/실거래 집계 2026-12-16.*2026-12까지 조회\(신고 중\)/);
     const priceLayout=await page.evaluate(()=>{
       const sel=document.getElementById('cxQuoteArea'), style=getComputedStyle(sel);
       const body=document.getElementById('cxBody');
@@ -750,7 +751,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       return Boolean(controls.compareDocumentPosition(cards)&Node.DOCUMENT_POSITION_FOLLOWING)
         && Boolean(cards.compareDocumentPosition(map)&Node.DOCUMENT_POSITION_FOLLOWING);
     }),true,'area and price numbers must precede the reference map');
-    assert.match(await page.locator('#rpcCards').textContent(),/서울 테스트구[\s\S]*8건.*2026-04~2026-09/);
+    assert.match(await page.locator('#rpcCards').textContent(),/서울 테스트구[\s\S]*8건.*2026-05~2026-10/);
+    assert.match(await page.locator('#rpcStatus').textContent(), /이번 달은 신고 중/);
     assert.equal(await page.locator('#rpcRegionA option[value="kb:2811000000"]').textContent(),'인천 중구');
     await page.locator('#rpcRegionB').selectOption('kb:1115000000');
     await page.locator('#rpcCards').getByText('7억원').waitFor();

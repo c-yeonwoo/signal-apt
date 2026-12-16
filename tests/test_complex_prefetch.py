@@ -73,6 +73,7 @@ def test_failed_rent_does_not_replace_previous_detail_or_mark_district_complete(
     assert warm.run() == {"ok": False, "prepared": 0, "districts": 0}
     assert db.kv_get("complex:11350:주공1") == {"old": True}
     assert not db.kv_get(f"prepared:v{cx.SCHEMA_VERSION}:11350")
+    assert not db.kv_get(warm.prices_key("11350", 84, warm.transaction_months(1)[0]))
 
 
 def test_active_district_is_resolved_from_verified_reference_not_address(monkeypatch):

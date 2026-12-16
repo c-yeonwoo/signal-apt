@@ -30,3 +30,9 @@ def previous_months(count: int, now: datetime | None = None) -> list[str]:
             year, month = year - 1, 12
         result.append(f"{year}{month:02d}")
     return result
+
+
+def transaction_months(count: int, now: datetime | None = None) -> list[str]:
+    """Sale/rent lookup windows include the open KST month; historical studies do not."""
+    instant = now_kst(now)
+    return ([instant.strftime("%Y%m")] + previous_months(count - 1, instant)) if count > 0 else []

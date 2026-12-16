@@ -15,13 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 from realty_signal.auction import _norm, _recent_yms
-from realty_signal.time_kst import today_kst
+from realty_signal.time_kst import today_kst, transaction_months
 
 _TRADE = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
 _RENT = "https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
 _HDR = {"User-Agent": "Mozilla/5.0", "Accept": "*/*"}
 _PYEONG = 3.3058
-SCHEMA_VERSION = 5  # 거래유형 미상은 중개거래 집계에서 제외
+SCHEMA_VERSION = 6  # 당월 신고분을 포함하고 가격 기준월을 저장
 
 
 class SourceUnavailable(RuntimeError):
@@ -47,7 +47,28 @@ def _items(base: str, lawd5: str, key: str, ym: str, *, background=False) -> lis
     result = fetch_items(base, lawd5, key, ym, background=background)
     if result["status"] != "ok":
         raise SourceUnavailable(result["error"])
-    return result["items"]
+    from realty_signal.ingest.transaction_source import cancelled
+    rows = [row for row in result["items"] if not cancelled(row)]
+    today = today_kst()
+    if any(not _valid_contract(row, ym, today) for row in rows):
+        raise SourceUnavailable("inconsistent_contract_date")
+    return rows
+
+
+def _valid_contract(row, ym: str, today: date) -> bool:
+    """Do not silently mix adjacent months, impossible dates or future contracts."""
+    if _ym_of(row).replace("-", "") != ym:
+        return False
+    try:
+        day = date(int(ym[:4]), int(ym[4:]), _day_of(row))
+    except ValueError:
+        return False
+    return day <= today
+
+
+def current_summary(data) -> bool:
+    return (isinstance(data, dict) and data.get("schema_version") == SCHEMA_VERSION
+            and data.get("through_month") == today_kst().strftime("%Y-%m"))
 
 
 # 국토부 구표기 ↔ 통용 표기 철자 통일(정규화로 흡수 → 별개 단지 오매칭 없이 변형만 일치)
@@ -142,17 +163,21 @@ def comparison_evidence(trades: list[dict], *, asof: date | None = None) -> dict
 
 
 def fetch_complex(lawd5: str, apt_name: str, key: str,
-                  trade_months: int = 24, rent_months: int = 12) -> dict:
+                  trade_months: int = 24, rent_months: int = 12, *, completed_only=False) -> dict:
     """단지 실거래 종합. {매매추이(월별 평단가)·평형별(매매·전세·전세가율·갭)·요약}."""
     cn = _canon(apt_name)
     if not cn:
         return {}
-    trades = _items_parallel(_TRADE, lawd5, key, _recent_yms(trade_months))
-    rents = _items_parallel(_RENT, lawd5, key, _recent_yms(rent_months))
-    return aggregate_many(trades, rents, [apt_name])[apt_name]
+    window = _recent_yms if completed_only else transaction_months
+    months = window(max(trade_months, rent_months))
+    trades = _items_parallel(_TRADE, lawd5, key, months[:trade_months])
+    rents = _items_parallel(_RENT, lawd5, key, months[:rent_months])
+    if window(1)[0] != months[0]:
+        raise SourceUnavailable("month_changed")
+    return aggregate_many(trades, rents, [apt_name], through=months[0])[apt_name]
 
 
-def aggregate_many(trades, rents, names):
+def aggregate_many(trades, rents, names, *, through=None):
     """One district index for the same exact-first matching used by interactive reads."""
     def index(rows):
         grouped = {}
@@ -171,8 +196,31 @@ def aggregate_many(trades, rents, names):
                 for it in group]
 
     sales, leases = index(trades), index(rents)
-    return {name: _aggregate(name, select(sales, _canon(name)), select(leases, _canon(name)))
-            for name in names}
+    month = through or transaction_months(1)[0]
+    period = month[:4] + "-" + month[4:]
+    results = {}
+    open_period = today_kst().strftime("%Y-%m")
+    for name in names:
+        target = _canon(name)
+        sale = select(sales, target)
+        lease = select(leases, target)
+        data = _aggregate(name, sale, lease)
+        data["through_month"] = period
+        # Show the latest filings, but don't score a partially reported month as a trend.
+        if period == open_period and data.get("총거래"):
+            sealed_sales = [r for r in sale if _ym_of(r) != period]
+            sealed_leases = [r for r in lease if _ym_of(r) != period]
+            if len(sealed_sales) != len(sale) or len(sealed_leases) != len(lease):
+                basis = _aggregate(name, sealed_sales, sealed_leases)
+                data["completed_basis"] = {
+                    "총거래": basis.get("총거래", 0), "추세pct": basis.get("추세pct"),
+                    "최근평단가": basis.get("최근평단가"),
+                    "평형별": [{k: p.get(k) for k in ("매매건수", "전세가율")}
+                            for p in basis.get("평형별", [])],
+                    "매매추이": basis["매매추이"],
+                }
+        results[name] = data
+    return results
 
 
 def _aggregate(apt_name, trade_items, rent_items):
@@ -207,7 +255,7 @@ def _aggregate(apt_name, trade_items, rent_items):
         area, dep = _amt(it, "excluUseAr"), _amt(it, "deposit")
         if not area or area <= 0 or not dep:
             continue
-        rents.append({"ym": _ym_of(it), "area": area, "pyeong": round(area / _PYEONG), "deposit": dep})
+        rents.append({"ym": _ym_of(it), "day": _day_of(it), "area": area, "pyeong": round(area / _PYEONG), "deposit": dep})
     if not trades:
         return {"단지명": apt_name, "매매추이": [], "평형별": [], "거래없음": True,
                 "schema_version": SCHEMA_VERSION, "source_id": "molit_aggregate"}

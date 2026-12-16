@@ -176,7 +176,7 @@ def freshness(request: Request):
          "note": "KB국민은행 주간 시계열로 전세수급·매수우위·매매모멘텀·국면을 산출. 기준일이 곧 분석 기준입니다."},
         {"key": "trade", "label": "국토부 실거래", "ts": db.kv_max_ts("complex:"),
          "cycle": "우선 단지 매일 갱신 · 최대 7일 캐시",
-         "note": "최근 본 지역과 관심지역의 주요 단지를 미리 집계합니다. 그 외 단지는 처음 열 때 매매 24개월과 전세 12개월을 조회합니다."},
+         "note": "최근 본 지역과 관심지역의 주요 단지를 미리 집계합니다. 매매 24개월·전세 12개월에 이번 달 신고분을 포함하며 추가 신고와 취소로 바뀔 수 있습니다."},
         {"key": "quicksale", "label": "급매 스캔", "ts": _file_mtime(qs),
          "cycle": "하루 1회 자동", "note": "BUY+·관심지역의 공급사 급매 표시(baroezip). 가격 우위 미검증. 캐시 1일."},
         {"key": "certified", "label": "찐매물 스캔", "ts": _file_mtime(cert),
