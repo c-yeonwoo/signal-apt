@@ -22,6 +22,29 @@ def region_trade_prices(region_ref: str, area: int = 84):
     return _api().region_trade_prices(region_ref, area)
 
 
+@router.get("/api/region-asks/{region_ref}")
+def region_asks(request: Request, region_ref: str, area: int = 84):
+    from fastapi.responses import JSONResponse
+    from realty_signal.routes import deps
+    from realty_signal.services import listing_refresh, market_data, property_analysis
+
+    def reply(status, items=None):
+        return JSONResponse({"status": status, "region_id": region_ref, "area": area, "items": items or []},
+                            headers={"Cache-Control": "private, no-store"})
+
+    if not deps.personal_listings_allowed(request):
+        return reply("personal_only")
+    identity = market_data.current_region_identity(region_ref)
+    if area not in (59, 84) or not identity or identity["code"][2:5] == "000":
+        return reply("unverified")
+    api = _api()
+    kinds = set(property_analysis.PRIVATE)
+    listing_refresh.schedule(kinds, private_allowed=True)
+    rows, _ = api._assembled_listings(kinds, include_private=True)
+    items = property_analysis.district_asks(rows, identity, area, api._LISTING_PRICE_MAX_AGE)
+    return reply("ready" if items else "no_match", items)
+
+
 @router.get("/api/undervalued")
 def undervalued():
     return _api().undervalued()

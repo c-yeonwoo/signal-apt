@@ -14,7 +14,7 @@
     market_inputs_mismatch:'표시된 수급 수치가 같은 날짜의 원본 자료와 다릅니다',
     region_identity_ambiguous:'동명이 지역의 코드 매핑을 확인해야 합니다',
     region_boundary_obsolete:'행정구역 개편 전 자료라 현재 지역의 매수·매도 판정에 사용할 수 없습니다',
-    source_stale:'KB 관측 기준일이 8일을 넘어서 현재 판정을 보류합니다',
+    source_stale:'다음 KB 발표분을 확인하지 못해 현재 판정을 보류합니다',
     price_direction_conflict:'매수 신호와 최근 가격 하락이 충돌합니다',
     grade_rule_mismatch:'저장된 매수 등급과 세 조건의 충족 개수가 맞지 않습니다',
   };

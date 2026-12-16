@@ -232,8 +232,16 @@ def asks_within(uid: int, profile: dict, budget: float, *, limit: int = 3) -> li
 def _safe_weekly_changes(weekly_result: dict) -> list[dict]:
     """지난 KB 변화는 현재 유효한 동일 등급일 때만 행동 카드가 된다."""
     stale_days = weekly_result.get("stale_days")
-    if (not weekly_result.get("ready") or type(stale_days) not in (int, float)
-            or not 0 <= stale_days <= 8):
+    from realty_signal.signals.freshness import MAX_KB_OBSERVATION_AGE_DAYS
+
+    if not weekly_result.get("ready") or type(stale_days) not in (int, float):
+        return []
+    window = weekly_result.get("kb_window")
+    if window is not None:
+        if (window.get("current") is not True or window.get("asof") != weekly_result.get("as_of")
+                or window.get("age_days") != stale_days):
+            return []
+    elif not 0 <= stale_days <= MAX_KB_OBSERVATION_AGE_DAYS:
         return []
     from realty_signal import api as app_api
     try:

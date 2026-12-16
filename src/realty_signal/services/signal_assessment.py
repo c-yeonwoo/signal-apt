@@ -15,13 +15,12 @@ import pandas as pd
 from realty_signal import db
 from realty_signal.ingest.kb_weekly import KBWeekly
 from realty_signal.signals.engine import SignalConfig
-from realty_signal.signals.freshness import MAX_KB_OBSERVATION_AGE_DAYS
+from realty_signal.signals.freshness import kb_window
 from realty_signal.time_kst import today_kst
 from realty_signal.time_kst import KST
 
 VERSION = "signal-assessment-v1"
-GUARD_VERSION = "source-and-price-v5"
-MAX_OBSERVATION_AGE_DAYS = MAX_KB_OBSERVATION_AGE_DAYS
+GUARD_VERSION = "source-and-price-v6"
 INCHEON_RETIRED_CODES = frozenset({"28110", "28140", "28170", "28260"})
 LABELS = {"STRONG_BUY": "강력매수", "BUY": "매수", "WATCH": "관망",
           "NEUTRAL": "중립", "SELL_RISK": "매도주의"}
@@ -98,7 +97,9 @@ def build(kb: KBWeekly, row: dict, config: SignalConfig, *,
     weeks, complete = _last_four(kb, region, asof)
     momentum = round(sum(x["value"] for x in weeks) / 4, 4) if complete else None
     js, bs = _finite(row.get("전세수급")), _finite(row.get("매수우위지수"))
-    source = str(row.get("수급출처") or region)
+    source = row.get("수급출처")
+    if not isinstance(source, str) or not source.strip():
+        source = region
     source_series = {metric: kb.series(source, metric)
                      for metric in ("jeonse_supply", "buyer_superiority")}
     input_dates_current = all(
@@ -143,7 +144,7 @@ def build(kb: KBWeekly, row: dict, config: SignalConfig, *,
         risk_flags.append("region_identity_ambiguous")
     if boundary_obsolete:
         risk_flags.append("region_boundary_obsolete")
-    if (today - asof).days > MAX_OBSERVATION_AGE_DAYS:
+    if not kb_window(asof, today)["current"]:
         risk_flags.append("source_stale")
     raw = str(row.get("signal") or "NEUTRAL")
     driver_met = sum(bool(reason["passing"]) for reason in reasons[:3])

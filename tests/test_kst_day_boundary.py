@@ -71,7 +71,7 @@ def test_display_signal_assessment_receives_korean_date(monkeypatch):
 
 def test_region_report_and_issued_assessment_use_korean_day_at_stale_boundary(monkeypatch):
     kb = _kb()
-    monkeypatch.setattr(sa, "today_kst", lambda: date(2026, 10, 7))
+    monkeypatch.setattr(sa, "today_kst", lambda: date(2026, 10, 9))
     direct = sa.build(kb, _row(), SignalConfig(), asof=date(2026, 9, 28))
     assert direct["assessment_status"] == "held"
     assert "source_stale" in direct["risk_flags"]
@@ -83,3 +83,25 @@ def test_region_report_and_issued_assessment_use_korean_day_at_stale_boundary(mo
     report = json.loads(reports_v2.region_report("중구").body)
     assert report["status"] == "held"
     assert report["assessment"]["display_grade"] == "판단 보류"
+
+
+def test_kb_regular_release_keeps_monday_observation_through_next_thursday(monkeypatch):
+    from realty_signal.signals.freshness import kb_window
+
+    monday = date(2026, 12, 7)
+    for day in (16, 17, 18):
+        today = date(2026, 12, day)
+        window = kb_window(monday, today)
+        assert window["current"] is (day < 18)
+        assert window["next_release"] == "2026-12-18"
+        monkeypatch.setattr(time_kst, "today_kst", lambda: today)
+        monkeypatch.setattr(weekly, "latest", lambda *_: {
+            "signals": [], "movers": [], "as_of": monday.isoformat(), "stale_days": 1})
+        result = weekly.for_user(set())
+        assert result["kb_window"] == window and result["stale_days"] == day - 7
+    assert not kb_window(monday, date(2026, 12, 6))["current"]
+    assert not kb_window(date(2026, 12, 6), date(2026, 12, 15))["current"]
+    for day in (7, 8, 9):
+        result = sa.build(_kb(), _row(), SignalConfig(), today=date(2026, 10, day))
+        assert ("source_stale" in result["risk_flags"]) is (day == 9)
+        assert result["assessment_status"] == ("held" if day == 9 else "ready")

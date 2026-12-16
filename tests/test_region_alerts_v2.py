@@ -74,6 +74,8 @@ def test_age_only_revision_and_older_source_do_not_alert():
     old = _assessment("older", asof="2026-09-14", value=150)
     stale = _assessment("stale", status="held", grade="판단 보류",
                         risks=["source_stale"])
+    # Re-evaluating the same observation under the regular release window isn't a market move.
+    assert alerts._important_change(stale, {**first, "guard_version": "source-and-price-v6"}) is None
     _issue(first, old, stale)
     alerts.materialize(7, "kb:11350", first)
     assert alerts.materialize(7, "kb:11350", old) == 0
