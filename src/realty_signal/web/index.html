@@ -4450,20 +4450,32 @@ function calcRedevValue(){
       </div>`;
   });
 }
+let _rdZoneGeneration=0;
 async function loadRedevZones(){
+  const generation=++_rdZoneGeneration;
   const type=document.getElementById('rdZoneType').value, q=document.getElementById('rdZoneQ').value;
   const st=document.getElementById('rdZoneStatus'); const tb=document.getElementById('rdZoneRows');
   st.textContent='불러오는 중…'; tb.innerHTML='';
   const params=new URLSearchParams(); if(type)params.set('type',type); if(q)params.set('q',q);
-  const d=await (await fetch('/api/redev/zones?'+params)).json();
-  st.innerHTML=`총 ${d.total}건 · `+Object.entries(d.by_type||{}).map(([k,v])=>`${k} ${v}`).join(' / ');
+  let d;
+  try{
+    const response=await fetch('/api/redev/zones?'+params);
+    if(!response.ok)throw Error();
+    d=await response.json();
+  }catch(e){ d=null; }
+  if(generation!==_rdZoneGeneration)return;
+  if(!d || d.status==='unavailable' || !Array.isArray(d.zones)){
+    st.textContent='정비구역 목록을 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.';
+    return;
+  }
+  st.textContent=`검색 결과 ${d.total}건`+(d.total>d.zones.length?` · ${d.zones.length}건 표시`:'');
   const tcol={'재건축':'#16a34a','재개발':'var(--accent)','도시환경':'#7c3aed','주거환경':'#ea580c'};
   d.zones.forEach(z=>{
     const tr=document.createElement('tr');
-    tr.innerHTML=`<td class="l">${z['구역명']||'–'}</td>
-      <td><span style="color:${tcol[z['구분']]||'#94a3b8'};font-weight:700">${z['구분']}</span></td>
-      <td class="l" style="color:var(--dim)">${z['위치']||''}</td>
-      <td>${z['면적']?z['면적'].toLocaleString():'–'}</td>`;
+    tr.innerHTML=`<td class="l">${esc(z['구역명']||'–')}</td>
+      <td><span style="color:${tcol[z['구분']]||'#94a3b8'};font-weight:700">${esc(z['구분'])}</span></td>
+      <td class="l" style="color:var(--dim)">${esc(z['위치']||'')}</td>
+      <td>${Number.isFinite(z['면적'])?z['면적'].toLocaleString():'–'}</td>`;
     tb.appendChild(tr);
   });
 }
@@ -8739,6 +8751,11 @@ async function loadFreshness(){
     return '최근 수집 확인';
   };
   const dot=s=>{ const ts=s.key==='signal' ? kbAsOfTs : s.ts;
+    if(s.max_age_seconds){
+      if(s.last_refresh_ok===false||s.truncated)return '#ca8a04';
+      if(!ts||ts>now)return '#94a3b8';
+      return now-ts>s.max_age_seconds?'#ca8a04':'#16a34a';
+    }
     if(listingSource(s) && listingAge(s)>7) return '#dc2626';
     if((listingSource(s)||s.key==='presale') && s.last_refresh_ok===false) return '#ca8a04';
     if(s.key==='trade'&&s.prefetch_state==='delayed') return '#ca8a04';
@@ -8753,6 +8770,15 @@ async function loadFreshness(){
       if(kbStatus==='unknown') return '<span style="color:var(--dim)">관측일 미확인 · 시그널 판단 보류</span>';
       const age=kbAgeDays===0?'오늘':kbAgeDays===1?'어제':`${kbAgeDays}일 전`;
       return `<b>관측 ${age}${kbStatus==='stale'?' · 시그널 판단 보류':''}</b>`;
+    }
+    if(s.max_age_seconds){
+      const elapsed=s.ts && s.ts<=now?_relTime(s.ts,now):null;
+      if(s.last_refresh_ok===false)return '<b>갱신 실패 · '+(elapsed?'마지막 수집 '+elapsed:'수집 시각 미확인')+'</b>';
+      if(!elapsed)return '<b>수집 시각 미확인</b>';
+      const flags=[];
+      if(now-s.ts>s.max_age_seconds)flags.push(s.key==='auction'?'목록 갱신 지연':'갱신 필요');
+      if(s.truncated)flags.push('일부 페이지만 수집');
+      return '<b>'+[elapsed,...flags].join(' · ')+'</b>';
     }
     if(listingSource(s)) return `<b>${listingNotice(s)}</b>`;
     if(s.key==='trade'&&s.prefetch_state==='delayed') return '<b>일부 지역 집계 지연</b>';
@@ -8782,13 +8808,7 @@ async function loadFreshness(){
           <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 8px"><span style="font-weight:600">${s.label}</span><span style="margin-left:auto;text-align:right;font-size:12px">${when(s)}</span></div>
           <div style="font-size:11px;color:var(--dim);line-height:1.5">${s.key==='signal'?`관측 ${s.asof||'기준일 미확인'} · 최종 수집 ${_relTime(s.ts,now)||'시각 미확인'} · `:''}${scanNote(s)}${s.note||''} <span style="opacity:.8">· 주기 ${s.cycle||'–'}</span></div>
         </div></div>`).join('')
-    // 색만으로 정보를 전달하지 않는다 — 점 색 + 글자 라벨을 같이 준다(색각 이상 대응)
-    + `<div style="font-size:10px;color:var(--dim);margin-top:6px;display:flex;gap:10px;flex-wrap:wrap">`
-    + [['최신','KB 다음 발표 전 · 일반 원천 8일 이내','var(--sig-strong)'],['일반 원천 주의','9~31일','var(--sig-watch)'],
-       ['오래됨·KB 판정 보류','KB 다음 발표일에 새 관측 미확인 · 일반 원천 32일 이상','var(--sig-sell)'],['미수집','실시간 또는 없음','var(--sig-neutral)']]
-        .map(([l,d2,c])=>`<span style="display:inline-flex;align-items:center;gap:4px">
-          <span style="width:7px;height:7px;border-radius:50%;background:${c}"></span>${l}${d2?` (${d2})`:''}</span>`).join('')
-    + `</div>`;
+    + `<p class="hc-note">날짜는 각 자료를 마지막으로 확인한 시점입니다. 지역과 단지에 따라 수집 시점이 다를 수 있습니다.</p>`;
 }
 async function openHistModal(){
   const iv = _histCache[selected]||[];

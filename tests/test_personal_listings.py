@@ -95,3 +95,21 @@ def test_private_freshness_exposes_scan_outcome_without_raw_failure_or_path(tmp_
     assert "private source error" not in str(owner_source["hanbang"])
     assert str(tmp_path) not in str(owner_source["hanbang"])
     assert market._listing_refresh_summary(paths["quicksale"])["last_refresh_ok"] is None
+
+
+def test_freshness_does_not_substitute_manual_or_another_datasets_timestamp(tmp_path, monkeypatch):
+    from realty_signal import auction
+    from realty_signal.ingest import external
+    path = tmp_path / "manual.json"
+    path.write_text("[]")
+    monkeypatch.setattr(auction, "AUCTION_FILE", path)
+    monkeypatch.setattr(external, "cache_path", lambda: tmp_path / "missing.json")
+    db.kv_set("redev_cand:서울", [])
+    client, _ = _client("separate-dates@example.com")
+    sources = {row["key"]: row for row in client.get("/api/freshness").json()["sources"]}
+    assert sources["auction"]["ts"] is None
+    assert sources["auction"]["max_age_seconds"] == 12 * 3600
+    assert sources["redev"]["ts"] is None
+    assert sources["redev_candidates"]["ts"]
+    assert sources["redev"]["max_age_seconds"] == 90 * 86400
+    assert sources["redev_candidates"]["max_age_seconds"] == 30 * 86400

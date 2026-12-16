@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import urllib.request
 import xml.etree.ElementTree as ET
+from http.client import HTTPException
 
 from realty_signal.auction import _norm, _recent_yms
 
@@ -47,17 +48,35 @@ def fetch_zones(seoul_key: str, limit: int = 3000) -> list[dict]:
     """서울 정비구역(재건축/재개발/도시환경) + 재정비촉진(뉴타운) 목록. 구역명+위치 기준 최신 1건만."""
     seen: dict = {}
     for ep, cap in (("upisRebuild", limit), ("upisNewtown", 1000)):
+        total = None
+        pages = set()
         for start in range(1, cap + 1, 1000):
             end = min(start + 999, cap)
             url = f"{_UPIS}/{seoul_key}/xml/{ep}/{start}/{end}/"
             try:
                 root = ET.fromstring(urllib.request.urlopen(  # noqa: S310
                     urllib.request.Request(url, headers=_HDR), timeout=30).read())
-            except Exception:
+            except (OSError, HTTPException, ET.ParseError, ValueError, LookupError):
+                return []
+            code = root.findtext(".//RESULT/CODE") or root.findtext("CODE")
+            if code == "INFO-200" and start == 1:
                 break
+            if code and code != "INFO-000":
+                return []
+            count = root.findtext("list_total_count")
+            if not count or len(count.strip()) > 10 or not count.strip().isdecimal():
+                return []
+            reported = int(count)
+            if reported > cap or (total is not None and total != reported):
+                return []
+            total = reported
             rows = list(root.iter("row"))
-            if not rows:
-                break
+            if len(rows) != max(0, min(end, total) - start + 1):
+                return []
+            page = tuple((r.findtext("RGN_NM"), r.findtext("PSTN_NM")) for r in rows)
+            if page in pages:
+                return []
+            pages.add(page)
             for r in rows:
                 sclsf = r.findtext("SCLSF") or ""
                 z = {
@@ -67,7 +86,11 @@ def fetch_zones(seoul_key: str, limit: int = 3000) -> list[dict]:
                     "세부": sclsf,
                     "면적": round(_f(r.findtext("AREA_CHG_AFTR")) or _f(r.findtext("AREA_EXS"))),
                 }
+                if not z["구역명"]:
+                    return []
                 seen[(z["구역명"], z["위치"])] = z
+            if end >= total:
+                break
     return list(seen.values())
 
 
