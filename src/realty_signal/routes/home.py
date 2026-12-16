@@ -153,9 +153,7 @@ def budget_watch_seen(request: Request):
 def complex_watch(request: Request):
     """관심단지가 움직였나 — 지역 등급이 아니라 **내가 찍어 둔 단지**.
 
-    실거래 캐시만 읽는다(네트워크 호출 없음). 캐시가 비어 있으면 '데이터 없음' 으로
-    솔직히 답하고, 채우는 건 주간 워밍(`warm_favorite_complexes`)과 단지 상세 조회가 한다 —
-    홈 카드가 국토부 API 를 관심단지 수만큼 때리게 두면 홈이 느려진다.
+    실거래 캐시만 읽는다. 만료·미수집 단지는 백그라운드 사전 집계 또는 상세 조회로 갱신한다.
     """
     from realty_signal import buying_power
     from realty_signal.services import complex_watch as cw
@@ -181,7 +179,7 @@ def complex_watch(request: Request):
 
 
 @router.post("/api/complex-watch/seen")
-def complex_watch_seen(request: Request):
+def complex_watch_seen(request: Request, data: dict | None = Body(default=None)):
     """관심단지 카드가 보인 뒤에만 실거래 비교 기준점을 저장한다."""
     from realty_signal import buying_power
     from realty_signal.services import complex_watch as cw
@@ -196,6 +194,8 @@ def complex_watch_seen(request: Request):
     budget = confirmed[0] if confirmed else None
     out = cw.compute(uid, favs, cw.cache_loader(),
                      budget=float(budget) if budget else None)
+    if not data or data.get("revision") != out.get("revision"):
+        return JSONResponse({"ok": False, "reason": "view_changed"}, status_code=409)
     cw.mark_seen(uid, out.get("_snaps", {}))
     return {"ok": True}
 

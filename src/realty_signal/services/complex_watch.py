@@ -9,7 +9,7 @@
     · 새 실거래     — 월별 건수가 늘었다
     · 평단가 변화   — 단지 최근 평단가
     · 주력평형 거래가 변화 — 실제로 계약된 금액(억 단위로 읽힌다)
-    · 갭 변화       — 최근매매 − 최근전세 = 필요 자기자금
+    · 갭 변화       — 최근매매 − 최근전세
     · 예산 진입/이탈 — 주력평형 거래가가 내 매수력을 넘나들었다
 
 **정직하게 다루어야 할 것 세 가지:**
@@ -28,9 +28,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 
 from realty_signal import db
+from realty_signal.ingest.complex import current_summary
+from realty_signal.services.quote_check import MAX_SOURCE_AGE_DAYS
 
 KV_PREFIX = "complex_snap:"
 KEEP_MONTHS = 3        # 스냅샷에 담는 월 수 — 이보다 오래된 달은 비교하지 않는다
@@ -141,7 +145,7 @@ def diff_one(prev: dict, cur: dict, *, budget: float | None = None) -> list[dict
         if d is not None:
             out.append({"kind": "gap", "delta": d, "flat": cur.get("flat"),
                         "before": prev.get("gap"), "after": cur.get("gap"),
-                        "말": f"필요 자기자금(갭) {abs(d) / 10000:.1f}억 "
+                        "말": f"매매·전세 차이 {abs(d) / 10000:.1f}억 "
                               f"{'증가' if d > 0 else '감소'}"})
 
     if budget and budget > 0:
@@ -159,8 +163,7 @@ def diff_one(prev: dict, cur: dict, *, budget: float | None = None) -> list[dict
 def cache_loader():
     """실거래 **캐시만** 읽는 loader. 못 읽으면 왜 못 읽는지 같이 돌려준다.
 
-    네트워크를 부르지 않는다 — 홈 카드가 관심단지 수만큼 국토부 API 를 때리면
-    홈이 느려진다. 캐시를 채우는 건 주간 워밍과 단지 상세 조회의 몫이다.
+    실거래 자료는 백그라운드 사전 집계와 단지 상세 조회로 갱신한다.
     """
     def _load(region: str, name: str):
         identity = db.complex_favorite_region(region)
@@ -174,11 +177,21 @@ def cache_loader():
             return {"_unavailable": f"'{region}' 처럼 시·도 단위로 등록된 단지는 "
                                     "실거래를 특정할 수 없습니다 — 시군구로 다시 등록해 주세요"}, None
         k = f"complex:{code[:5]}:{name}"
-        data = db.kv_get(k)
-        if data is None:
-            return {"_unavailable": "실거래를 아직 수집하지 않았습니다 — "
-                                    "단지 상세를 한 번 열면 수집됩니다"}, None
-        return data, db.kv_ts(k)
+        data, ts = db.kv_get_stamped(k)
+        if not isinstance(data, dict):
+            return {"_unavailable": "아직 수집한 실거래 자료가 없습니다.",
+                    "_retry": True}, None
+        if type(ts) not in (int, float) or not 0 <= time.time() - ts <= MAX_SOURCE_AGE_DAYS * 86400:
+            return {"_unavailable": "최근 7일 내에 수집한 자료가 없어 변화를 비교하지 않았습니다.",
+                    "_retry": True}, None
+        if not current_summary(data) or data.get("degraded") or data.get("status") in {"failed", "stale"}:
+            return {"_unavailable": "이번 달 신고분을 포함한 실거래 자료를 다시 확인해야 합니다.",
+                    "_retry": True}, None
+        if data.get("거래없음"):
+            return {"_unavailable": "최근 24개월 동안 이 단지명과 일치하는 매매 신고를 찾지 못했습니다."}, None
+        if data.get("identity_status") != "single_observed" or data.get("단지명") != name:
+            return {"_unavailable": "같은 이름의 단지를 구분할 거래 정보가 부족합니다."}, None
+        return data, ts
 
     return _load
 
@@ -213,11 +226,12 @@ def scan(favorites: list[tuple[str, str]], loader, prev_all: dict,
             # '왜 없는지' 는 loader 가 안다(시도 단위 등록·미수집 등) — 뭉개지 않고 그대로 옮긴다
             unavailable.append({
                 "key": key, "단지명": name, "지역": identity["name"],
+                "can_retry": bool((data or {}).get("_retry")),
                 "reason": (data or {}).get("_unavailable")
                           or "실거래를 아직 수집하지 않았습니다"})
             continue
         snaps[key] = snap
-        age = round((now - ts) / 86400, 1) if ts else None
+        age = int(max(0, now - ts) // 86400) if ts else None
         if snap.get("none"):
             items.append({"key": key, "단지명": name, "지역": identity["name"],
                           "quiet": True, "data_days": age,
@@ -257,6 +271,8 @@ def compute(uid: int, favorites: list[tuple[str, str]], loader,
     return {
         "ready": True,
         "total": len(favorites),
+        "checked": len(comparable),
+        "revision": revision(snaps),
         "moved": moved,
         "moved_total": len(moved),
         "items": items,
@@ -265,13 +281,19 @@ def compute(uid: int, favorites: list[tuple[str, str]], loader,
         # 0 에 이유를 붙인다 — '변화 없음' 과 '비교 대상 없음' 은 다르다
         "quiet_reason": (
             None if moved else
-            "관심단지의 실거래 데이터가 없습니다" if not comparable else
+            "지금 변화를 비교할 수 있는 관심단지가 없습니다." if not comparable else
             "이번이 첫 기록입니다 — 다음 방문부터 변화를 비교합니다"
             if len(firsts) == len(comparable) else
-            "관심단지에 새 실거래·가격 변화가 없습니다"),
+            f"확인한 {len(comparable)}곳에서 지난 방문 이후 새로 확인된 변화가 없습니다."),
         "lag_note": _LAG_NOTE,
         "_snaps": snaps,
     }
+
+
+def revision(snaps: dict) -> str:
+    # A background refresh between rendering and acknowledgment must remain unread.
+    data = json.dumps(snaps, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
 
 
 def mark_seen(uid: int, snaps: dict) -> None:

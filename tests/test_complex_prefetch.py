@@ -150,3 +150,20 @@ def test_corrupt_packed_month_is_refetched(monkeypatch):
     monkeypatch.setattr(source.urllib.request, "urlopen", lambda *a, **kw: SimpleNamespace(read=lambda: xml))
     result = source.fetch_items(*args)
     assert result["api_total"] == 1 and not result["cached"]
+
+
+def test_favorite_district_and_exact_name_get_slots_before_popular_samples(monkeypatch):
+    monkeypatch.setattr(warm, "DISTRICTS", 1)
+    monkeypatch.setattr(warm, "COMPLEXES", 1)
+    monkeypatch.setattr(db, "all_fav_complexes", lambda: [("노원구", "관심단지")])
+    monkeypatch.setattr(db, "verified_region_favorite_identity", lambda _: IDENTITY)
+    monkeypatch.setattr(warm.md, "current_region_identity", lambda _: {**IDENTITY, "code": "1168000000"})
+    db.kv_set("region_trade_prices:v2:11680:84:202611", {"region_id": "kb:1168000000"})
+    assert warm._targets() == {"11350": (IDENTITY, ["관심단지"])}
+    monkeypatch.setattr(warm, "_listed_names", lambda _: [])
+    monkeypatch.setattr(source, "room_for_prefetch", lambda: True)
+    monkeypatch.setattr(cx, "_items_parallel", lambda *_a, **_k:
+                        [_row("인기주공")] * 8 + [_row("관심단지", seq="2", age=7)])
+    assert warm._prepare(IDENTITY, ["관심단지"], "key", warm.transaction_months(24)) == 1
+    assert db.kv_get("complex:11350:관심단지")["총거래"] == 1
+    assert db.kv_get("complex:11350:인기주공") is None

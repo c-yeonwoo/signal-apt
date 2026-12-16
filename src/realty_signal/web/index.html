@@ -1024,6 +1024,9 @@
   #v2ReportBody .v2-report-more > summary::after { content:'＋'; flex:none; font-size:20px; color:var(--dim); }
   #v2ReportBody .v2-report-more[open] > summary::after { content:'−'; }
   #v2ReportBody .v2-report-more[open] { padding-bottom:20px; }
+  .dash-watch-missing { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--line); color:var(--dim); font-size:13px; line-height:1.55; }
+  .dash-watch-missing b { color:var(--txt); margin-right:4px; }
+  .dash-watch-missing button { flex:none; margin-left:auto; min-height:40px; color:var(--accent); background:none; border:0; font-weight:600; cursor:pointer; }
   .lr-asking-history { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
   .lr-asking-history caption { text-align:left; font-weight:600; padding:8px 0; color:var(--dim); }
   .lr-asking-history :is(th,td) { padding:9px 3px; text-align:right; border-bottom:1px solid var(--line); font-weight:400; }
@@ -2954,15 +2957,16 @@ const _dashH=t=>`<h3 class="dash-card-title">${t}</h3>`;
 // 실제로 뷰포트에 들어온 카드만 다음 비교 기준점으로 확정한다.
 const _deliveryAcked=new Set(), _deliveryAckPending=new Set();
 function _ackWhenVisible(el, endpoint, body){
-  if(!el || _deliveryAcked.has(endpoint) || _deliveryAckPending.has(endpoint)) return;
+  const ackKey=body?.revision?endpoint+':'+body.revision:endpoint;
+  if(!el || _deliveryAcked.has(ackKey) || _deliveryAckPending.has(ackKey)) return;
   const send=async()=>{
-    if(_deliveryAcked.has(endpoint) || _deliveryAckPending.has(endpoint)) return;
-    _deliveryAckPending.add(endpoint);
+    if(_deliveryAcked.has(ackKey) || _deliveryAckPending.has(ackKey)) return;
+    _deliveryAckPending.add(ackKey);
     try{
       const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
         body:body?JSON.stringify(body):undefined});
-      if(r.ok) _deliveryAcked.add(endpoint);
-    }catch(e){} finally { _deliveryAckPending.delete(endpoint); }
+      if(r.ok) _deliveryAcked.add(ackKey);
+    }catch(e){} finally { _deliveryAckPending.delete(ackKey); }
   };
   if(!('IntersectionObserver' in window)){ requestAnimationFrame(send); return; }
   const observer=new IntersectionObserver(entries=>{
@@ -3782,39 +3786,48 @@ async function _loadComplexWatch(){
       <button type="button" class="dash-complex-link" data-complex-index="${index}">${esc(it['단지명']||'단지명 확인 필요')}</button>
       ${it['거래가']?`<strong>${_eok(it['거래가'])}</strong>`:''}
     </div>
-    <div class="dash-property-meta">${esc(it['지역']||'지역 확인 필요')}${it['평형']?` · 주력 ${esc(it['평형'])}평`:''}${it.data_days!=null?` · 실거래 수집 ${esc(it.data_days)}일 전`:''}</div>
-    <div class="dash-changes">${(it.changes||[]).length?it.changes.map(chip).join(''):esc(it['말']||(it.first_run?'첫 비교 기록입니다':'이번 주 새 변화가 없습니다'))}</div>
+    <div class="dash-property-meta">${esc(it['지역']||'지역 확인 필요')}${it['평형']?` · 주력 ${esc(it['평형'])}평`:''}${it.data_days!=null?` · 실거래 ${it.data_days<1?'24시간 내 수집':Math.floor(it.data_days)+'일 전 수집'}`:''}</div>
+    <div class="dash-changes">${(it.changes||[]).length?it.changes.map(chip).join(''):esc(it['말']||(it.first_run?'첫 비교 기록입니다':'지난 방문 이후 새로 확인된 변화가 없습니다'))}</div>
   </div>`;
   const renderRows=(rows,offset=0)=>rows.map((it,i)=>row(it,i+offset)).join('');
   const moreItems=items.length>4?_dashMore(`관심단지 전체 ${items.length}곳 보기`,renderRows(items.slice(4),4)):'';
 
   const unavailable=d.unavailable||[];
-  const unavailableRow=u=>`<div style="padding:7px 0;border-bottom:1px solid var(--line)">
-    <b style="font-size:13px">${esc(u['단지명'])}</b> <span style="font-size:12px;color:var(--dim)">${esc(u['지역'])}</span>
-    <div style="font-size:12px;color:var(--dim);margin-top:2px">${esc(u.reason||'자료를 확인할 수 없습니다.')}</div></div>`;
+  const unavailableRow=(u,i)=>`<div class="dash-watch-missing">
+    <div><b>${esc(u['단지명'])}</b> <span>${esc(u['지역'])}</span>
+    <div>${esc(u.reason||'자료를 확인할 수 없습니다.')}</div></div>
+    ${u.can_retry?`<button type="button" data-watch-retry="${i}" aria-label="${esc(u['단지명'])} 실거래 조회">실거래 조회</button>`:''}</div>`;
   const unavailableMore=unavailable.length>3
-    ? _dashMore(`확인이 필요한 나머지 ${unavailable.length-3}곳 보기`,unavailable.slice(3).map(unavailableRow).join('')):'';
+    ? _dashMore(`확인이 필요한 나머지 ${unavailable.length-3}곳 보기`,unavailable.slice(3).map((u,i)=>unavailableRow(u,i+3)).join('')):'';
   const dead = unavailable.length
     ? `<div class="dash-unavailable"><div style="font-size:13px;font-weight:700;margin:8px 0 3px">확인이 필요한 관심단지 ${unavailable.length}곳</div>`
         + unavailable.slice(0,3).map(unavailableRow).join('')+unavailableMore+'</div>'
     : '';
 
-  if(d.quiet){
-    wrap.innerHTML=_dashCard(head
-      +`<div style="font-size:13.5px;line-height:1.55;margin-bottom:4px">${esc(d.quiet_reason||'관심단지의 최근 변화가 없습니다.')}</div>`
-      +renderRows(visibleItems)+moreItems
-      + dead);
-    wrap.querySelectorAll('[data-complex-index]').forEach(button=>button.onclick=()=>{const it=items[Number(button.dataset.complexIndex)]; if(it) openComplex(it['단지명'],it['지역']);});
-    _ackWhenVisible(wrap,'/api/complex-watch/seen');
-    return;
-  }
+  const summary=d.quiet
+    ? d.quiet_reason||'지금은 변화를 비교할 수 없습니다.'
+    : `확인한 ${d.checked??items.length}곳 중 ${d.moved_total}곳에 변화가 있었어요.`;
   wrap.innerHTML=_dashCard(head
-    + `<p class="hc-note">관심단지 ${esc(d.total)}곳 중 ${esc(d.moved_total)}곳에 변화가 있었어요.</p>`
+    + `<p class="hc-note">${esc(summary)}</p>`
     + renderRows(visibleItems)+moreItems
-    + (d.lag_note?`<p class="hc-note">${esc(d.lag_note)}</p>`:'')
+    + (!d.quiet&&d.lag_note?`<p class="hc-note">${esc(d.lag_note)}</p>`:'')
     + dead);
-  wrap.querySelectorAll('[data-complex-index]').forEach(button=>button.onclick=()=>{const it=items[Number(button.dataset.complexIndex)]; if(it) openComplex(it['단지명'],it['지역']);});
-  _ackWhenVisible(wrap,'/api/complex-watch/seen');
+  const openItem=it=>{
+    if(!it)return;
+    const regionRef=String(it.key||'').split('|')[0];
+    return openComplex(it['단지명'],it['지역'],null,regionRef.startsWith('kb:')?regionRef:null);
+  };
+  wrap.querySelectorAll('[data-complex-index]').forEach(button=>button.onclick=()=>openItem(items[Number(button.dataset.complexIndex)]));
+  wrap.querySelectorAll('[data-watch-retry]').forEach(button=>button.onclick=async()=>{
+    const it=unavailable[Number(button.dataset.watchRetry)];
+    if(!it || !it.can_retry)return;
+    button.disabled=true;
+    try{ await openItem(it); }
+    finally{ button.disabled=false; }
+    if(wrap.contains(button) && document.getElementById('complexDlg').open)
+      document.getElementById('complexDlg').addEventListener('close',()=>{if(wrap.contains(button))_loadComplexWatch();},{once:true});
+  });
+  if(d.revision && items.length) _ackWhenVisible(wrap,'/api/complex-watch/seen',{revision:d.revision});
 }
 
 async function _loadBudgetWatch(){
@@ -4756,7 +4769,8 @@ async function checkVisibleSaleVersion(){
   if(!cached?.data?.meta?.sale_version || types!==[..._laSel].join(',') || _laRevalidating.has(types))return;
   _saleVersionPending=true;
   try{
-    const r=await fetch('/api/listings/sale-version',{cache:'no-store'});
+    const r=await readDuringDeploy('/api/listings/sale-version',()=>epoch===_laCacheEpoch &&
+      _laCache.get(types)===cached && types===_laCurrentTypes && document.body.classList.contains('tab-all'));
     if(!r.ok)return;
     const data=await r.json();
     if(epoch===_laCacheEpoch && _laCache.get(types)===cached && types===_laCurrentTypes &&
@@ -4769,7 +4783,9 @@ function _laRevalidate(types,old){
   if(_laRevalidating.has(types)) return;
   const epoch=_laCacheEpoch;
   _laRevalidating.add(types);
-  fetch('/api/listings/all?view=card&types='+encodeURIComponent(types)).then(r=>{
+  readDuringDeploy('/api/listings/all?view=card&types='+encodeURIComponent(types),
+    ()=>epoch===_laCacheEpoch && _laCache.get(types)?.data===old &&
+      document.body.classList.contains('tab-all') && types===[..._laSel].join(',')).then(r=>{
     if(!r.ok) throw new Error('매물 재검증 실패'); return r.json();
   }).then(d=>{
     if(epoch!==_laCacheEpoch || _laCache.get(types)?.data!==old) return;
@@ -4881,11 +4897,12 @@ async function loadAllListings(){
   document.getElementById('laSourceScope').style.display='none';
   document.getElementById('laHoldSummary').style.display='none';
   document.getElementById('laList').innerHTML='<div style="padding:24px;text-align:center;color:var(--dim);font-size:14px">매물을 불러오는 중…</div>';
-  try{ const r=await fetch('/api/listings/all?view=card&types='+encodeURIComponent(types));
+  try{ const r=await readDuringDeploy('/api/listings/all?view=card&types='+encodeURIComponent(types),
+    ()=>gen===_laRequestGen && epoch===_laCacheEpoch && document.body.classList.contains('tab-all'));
     if(!r.ok) throw new Error('매물 조회 실패');
     const d=await r.json(); if(gen!==_laRequestGen || epoch!==_laCacheEpoch) return;
     _laCache.set(types,{at:Date.now(),data:d}); _laApplyResponse(types,d);
-  }catch(e){ if(gen!==_laRequestGen) return;
+  }catch(e){ if(gen!==_laRequestGen || epoch!==_laCacheEpoch) return;
     _laData=[]; _laCurrentTypes=''; document.getElementById('laStatus').textContent='불러오기 실패';
     document.getElementById('laSourceWarning').style.display='none';
     document.getElementById('laSourceScope').style.display='none';
@@ -7352,6 +7369,16 @@ async function doRefresh(){
 }
 const _CLIENT_VERSION=document.querySelector?.('meta[name="signal-apt-client-version"]')?.content||'';
 let _clientVersionCheckAt=0, _clientVersionChecking=false, _clientVersionOutdated=false;
+// Railway can briefly return gateway errors while the volume changes hands.
+// Only idempotent reads are retried, at most once, while the view still needs them.
+async function readDuringDeploy(url, stillCurrent=()=>true){
+  const options={cache:'no-store'};
+  const response=await fetch(url,options);
+  if(![502,503,504].includes(response.status))return response;
+  await new Promise(resolve=>setTimeout(resolve,1200+Math.floor(Math.random()*600)));
+  if(document.visibilityState!=='visible'||!stillCurrent())return response;
+  return fetch(url,options);
+}
 async function checkClientVersion(force=false){
   if(!window._signalAppReady || document.visibilityState!=='visible' || !_CLIENT_VERSION ||
      _CLIENT_VERSION.startsWith('__') || _clientVersionChecking || _clientVersionOutdated ||
@@ -7359,7 +7386,7 @@ async function checkClientVersion(force=false){
   _clientVersionCheckAt=Date.now();
   _clientVersionChecking=true;
   try{
-    const response=await fetch('/api/client-version',{cache:'no-store'});
+    const response=await readDuringDeploy('/api/client-version');
     if(!response.ok) return;
     const current=await response.json();
     if(current.client_version && current.client_version!==_CLIENT_VERSION){

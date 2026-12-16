@@ -2726,7 +2726,7 @@ def warm_favorite_complex(region: str, name: str) -> dict:
 
 
 def warm_favorite_complexes() -> dict:
-    """전체 관심단지 실거래 캐시 워밍(주간 스케줄러용). 14일내 신선한 건 건너뜀."""
+    """전체 관심단지 실거래 캐시 워밍(주간 스케줄러용). 이번 달 기준으로 7일 내 수집한 건 건너뜀."""
     from realty_signal import db
 
     warmed = skipped = unavailable = errors = 0

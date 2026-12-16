@@ -750,6 +750,26 @@ test('market snapshot revalidates date and guard revision without refetching sta
   assert.equal(calls.filter(x=>x.startsWith('/api/')).length,19);
 });
 
+test('only transient gateway errors retry once while the same view is still visible', async () => {
+  let calls=0, status=502, current=true;
+  const ctx=vm.createContext({
+    document:{visibilityState:'visible'},setTimeout:fn=>fn(),
+    fetch:async()=>{calls++;return {status};},
+  });
+  vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
+  for (status of [200,400,401,403,404,429,500,502,503,504]){
+    calls=0;
+    await ctx.readDuringDeploy('/api/client-version',()=>current);
+    assert.equal(calls,[502,503,504].includes(status)?2:1);
+  }
+  current=false;calls=0;
+  await ctx.readDuringDeploy('/api/client-version',()=>current);
+  assert.equal(calls,1);
+  current=true;ctx.document.visibilityState='hidden';calls=0;
+  await ctx.readDuringDeploy('/api/client-version',()=>current);
+  assert.equal(calls,1);
+});
+
 test('long-lived tabs warn about a new UI revision without auto-reloading or losing the current screen', async () => {
   assert.match(html, /name="signal-apt-client-version" content="__SIGNAL_APT_CLIENT_VERSION__"/);
   assert.match(html, /id="clientUpdateBanner" role="alert" hidden/);
