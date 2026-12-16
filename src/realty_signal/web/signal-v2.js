@@ -211,6 +211,23 @@
     return `<b>${needsProfile?'내 자금을 입력하고 비교해 보세요':'예산 비교를 보류합니다'}</b><p class="v2-muted">${esc(fit?.reason || '현금과 대출 조건을 확정하면 이 호가가 예산 안에 드는지 비교합니다.')}</p>${needsProfile?'<button type="button" class="btn" id="v2BudgetSetup">내 자금 확인</button>':''}`;
   }
 
+  function listingFinance(report){
+    const finance=report.finance, item=report.subject;
+    if(!finance || !['within','above'].includes(report.buyer_fit?.status) ||
+       item.stale || item.source_conflict || item.region_identity_status!=='matched' ||
+       !item.exclusive_m2 || !['일반매물','급매','찐매물'].includes(item.kind) ||
+       ![finance.cash,finance.monthly,finance.monthly_plus_one,finance.rate,finance.years]
+         .every(v=>Number.isFinite(v)&&v>=0))return '';
+    const fmt=n=>Number(n).toLocaleString('ko-KR')+'만원';
+    const caution=finance.needs_income?'소득 확인 필요 · ':finance.shortfall>0?'현금 '+fmt(finance.shortfall)+' 부족 · ':'';
+    return '<section class="lr-finance" aria-label="저장한 자금 기준 추정">'+
+      '<div>필요 현금 <strong>'+fmt(finance.cash)+'</strong></div>'+
+      '<div>기존 대출 포함 월 <strong>'+fmt(finance.monthly)+'</strong></div>'+
+      '<p>'+caution+'저장 금리 연 '+(finance.rate*100).toFixed(2)+'% · '+finance.years+
+      '년 · 금리 1%p 상승 시 월 '+fmt(finance.monthly_plus_one)+'</p>'+
+      '<p>취득·이사·수리 비용을 포함한 추정입니다. 최신 규제·세율과 대출 승인은 별도 확인하세요.</p></section>';
+  }
+
   function showReportDrawer(origin) {
     const legacyPanel = document.getElementById('advPanel');
     if (legacyPanel?.style.display === 'flex') {
@@ -517,6 +534,7 @@
         <div class="lr-heading-price"><div><span>${isAuction ? '최저매각가' : item.stale ? '지난 수집 호가' : item.source_conflict ? '확인 필요한 수집 호가' : '매매 호가'}</span><p class="v2-report-price">${money(item.asking_manwon)}</p></div>
           <div class="lr-property-facts">${item.exclusive_m2 ? `<b>전용 ${esc(item.exclusive_m2)}㎡</b><span>약 ${esc((Number(item.exclusive_m2) / 3.3058).toFixed(1))}평 · 전용 기준</span>` : ''}${item.floor != null ? `<span>${esc(item.floor)}층</span>` : ''}</div></div>
         <p class="lr-updated">${isAuction ? '자료 수집' : '호가 수집'} ${esc(item.collected_at || '날짜 확인 필요')}</p>
+        ${!isAuction?listingFinance(report):''}
         <div class="lr-actions">${watchAction(item)}${isAuction
           ? '<button type="button" class="btn" id="v2AuctionCalc">내 입찰 상한 계산</button>'
           : '<button type="button" class="btn" id="v2ListingCompare">비교함에 담기</button><button type="button" class="btn" id="v2OpenCompare">비교함 열기</button>'}</div></header>

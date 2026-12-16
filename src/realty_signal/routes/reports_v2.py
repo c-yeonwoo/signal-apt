@@ -121,7 +121,7 @@ def _listing_report(request: Request, key: str, *, cache_only: bool) -> JSONResp
               "subject": listing, "asof": listing.get("collected_at"),
               "status": ("stale" if listing.get("stale") else
                          "partial" if base.get("partial_failures") else "ready"),
-              "price": base.get("price"), "buyer_fit": base.get("buyer_fit"),
+              "price": base.get("price"), "buyer_fit": base.get("buyer_fit"), "finance": base.get("finance"),
               "decision": base.get("decision"), "lines": base.get("lines"),
               "positive": base.get("pros") or [], "cautions": base.get("cautions") or [],
               "unknowns": base.get("questions") or [], "evidence": base.get("evidence") or [],

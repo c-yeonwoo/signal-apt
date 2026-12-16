@@ -337,6 +337,8 @@ def for_price(price: float, p: Params) -> dict:
         "비상자금": round(p.reserve_cash),
         "잔여현금": round(p.capital - cash["합계"]),
         "총월상환": round(total_monthly),
+        "총월상환금리상승": round(monthly_payment(loan, p.rate + .01, p.term()) + p.existing_debt_annual / 12),
+        "적용금리": p.rate, "적용만기": p.term(),
         "총월상환정밀": total_monthly,  # 조건 경계 비교용. UI에는 반올림 값을 표시한다.
         "계산버전": MODEL_VERSION,
         "판단범위": "입력 가정 기반 추정이며 금융기관 승인 및 매물 권리 확인이 필요합니다",
@@ -586,7 +588,7 @@ def params_from_profile(profile: dict | None, **override) -> Params:
         "regulated": bool(conf.get("규제지역")),
         "dispose": bool(conf.get("처분약정", True)),
         "ltv": conf.get("희망LTV"),
-        "rate": conf.get("금리") or DEFAULTS["금리"],
+        "rate": conf["금리"] if conf.get("금리") is not None else DEFAULTS["금리"],
         "rate_type": conf.get("금리유형") or reg.DEFAULT_RATE_TYPE,
         "years": int(conf.get("만기") or DEFAULTS["만기"]),
     }

@@ -20,7 +20,7 @@ def detail():
         return {"전용㎡": size, "비교거래": {"상태": "관측", "건수": 3,
                 "기준일": today_kst().isoformat(), "중앙값": price, "최저": price, "최고": price,
                 "층별표본": [{"층": n, "가격": price, "거래월": "2026-09"} for n in [7, 8, 9]]}}
-    return {"schema_version": 4, "identity_status": "single_observed",
+    return {"schema_version": 5, "identity_status": "single_observed",
             "평형별": [area(59, 50000), area(84, 80000)]}
 
 
@@ -47,7 +47,7 @@ def test_cached_listing_and_report_use_identical_area_floor_and_source_contract(
 def test_bad_cache_never_uses_complex_average_or_hides_listing(case):
     data = detail()
     if case == "old_schema":
-        data["schema_version"] = 3
+        data["schema_version"] = 4
     if case == "old_observation":
         data["평형별"][0]["비교거래"]["기준일"] = (today_kst() - timedelta(days=8)).isoformat()
     if case == "other_area":
@@ -241,3 +241,35 @@ def test_assembled_sale_updates_on_evidence_change_without_source_file_change(mo
     assert comparison()["호가차이율"] == 0
     db.kv_set("complex:11350:비교단지", {"status": "ambiguous"})
     assert comparison()["상태"] == "보류" and len(calls) == 3
+
+
+
+def test_report_cash_matches_compare_and_holds_when_evidence_missing(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from realty_signal import api, auth, buying_power
+    from realty_signal.services import market_data as md
+
+    monkeypatch.setattr(md, "kb", lambda: SimpleNamespace(
+        codes={"노원구": "1135000000"}, regions=["노원구"], identity_verified=True))
+    monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "owner@example.com")
+    token, err = auth.signup("owner@example.com", "secret1", accept_tos=True)
+    assert err is None
+    client = TestClient(api.app)
+    client.cookies.set(auth.COOKIE, token)
+    profile = {"가용자본": 30000, "연소득": 9000, "매수지역코드": "kb:1135000000", "매수지역": "노원구"}
+    profile["매수력"] = buying_power.statement(buying_power.params_from_profile(profile))
+    db.profile_set(auth.current_user(token)["id"], profile)
+    home = row(95)
+    monkeypatch.setattr(property_analysis, "resolve", lambda *a, **kw: home)
+    monkeypatch.setattr(api, "complex_detail", lambda *a, **kw: detail())
+    def report():
+        return client.get("/api/v2/listings/report", params={"key": home["key"]}).json()
+    forecast = report()["finance"]
+    expected = client.post("/api/buying-power/compare", json={"homes": [
+        {"region": "노원구", "price": 50000, "exclusive_m2": 95}]}).json()["homes"][0]
+    for field in ["cash", "monthly", "monthly_plus_one", "shortfall"]:
+        assert forecast[field] == expected[field]
+    for key, value in [("stale", True), ("source_conflict", True), ("지역식별상태", "held"), ("ref", {})]:
+        home = {**row(95), key: value}
+        assert report()["finance"] is None

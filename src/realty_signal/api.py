@@ -32,6 +32,7 @@ _OPEN_PATHS = ("/api/backtest", "/api/client-version")
 
 from realty_signal.routes import deps
 from realty_signal.services import market_data as md
+from realty_signal.ingest.complex import SCHEMA_VERSION as COMPLEX_SCHEMA_VERSION
 from realty_signal.services.quote_check import MAX_SOURCE_AGE_DAYS
 
 _uid = deps.uid
@@ -1263,6 +1264,8 @@ def _presale():
         # 시군구명 + 시도 둘 다 일치할 때만 결합(부산 강서구↔서울 강서구 오매칭 방지)
         region = sgg if (sgg in sig and region_sido.get(sgg) == d["시도"]) else None
         d["_signal_region"] = region
+        code = str(codes.get(region) or "")
+        d["region_id"] = f"kb:{code}" if len(code) == 10 and code.isdigit() else None
         d["지역"] = sgg or d["시도"] or ""
         d["시그널"] = sig.get(region, "")
         rg = regions.get(region) if region else None
@@ -2480,12 +2483,12 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
     lawd5 = code[:5]
     ckey = f"complex:{lawd5}:{name}"
     cached = db.kv_get(ckey, max_age=_COMPLEX_TTL)
-    if cached is not None and cached.get("schema_version") == 4:
+    if isinstance(cached, dict) and cached.get("schema_version") == COMPLEX_SCHEMA_VERSION:
         return deco({**cached, "cached": True})
     if cache_only:
         previous = db.kv_get(ckey)
         return deco({**previous, "status": "stale", "degraded": True}
-                    if isinstance(previous, dict) and previous.get("schema_version") == 4 else
+                    if isinstance(previous, dict) and previous.get("schema_version") == COMPLEX_SCHEMA_VERSION else
                     {"단지명": name, "status": "unavailable", "평형별": [], "매매추이": []})
     from realty_signal.ingest import complex as cx
     config.load_env()
@@ -2496,6 +2499,8 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
         data = cx.fetch_complex(lawd5, name, pk)
     except cx.SourceUnavailable:
         previous = db.kv_get(ckey)
+        if not isinstance(previous, dict) or previous.get("schema_version") != COMPLEX_SCHEMA_VERSION:
+            previous = None
         return deco({**(previous or {"단지명": name, "평형별": [], "매매추이": []}),
                      "status": "stale" if previous else "failed", "degraded": True,
                      "message": "원천 조회 실패 — 거래 0건을 의미하지 않습니다"})
@@ -2611,7 +2616,8 @@ def warm_favorite_complex(region: str, name: str) -> dict:
         # 국토부 API는 '서울' 같은 시·도 코드로 단지를 특정할 수 없다.
         return {"status": "unavailable", "reason": "sido_level"}
     ckey = f"complex:{code[:5]}:{name}"
-    if db.kv_get(ckey, max_age=_COMPLEX_TTL) is not None:
+    cached = db.kv_get(ckey, max_age=_COMPLEX_TTL)
+    if isinstance(cached, dict) and cached.get("schema_version") == COMPLEX_SCHEMA_VERSION:
         return {"status": "skipped"}
     try:
         data = cx.fetch_complex(code[:5], name, pk)

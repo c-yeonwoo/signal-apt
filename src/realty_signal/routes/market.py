@@ -386,15 +386,28 @@ def listing_analysis(request: Request, key: str, stage: str = "full", cache_only
                 from realty_signal.services import buyer_decision
                 fit = out.get("buyer_fit") or {}
                 finance_ready = fit.get("status") in {"within", "above"}
-                params = app_api._buyer_params(profile) if finance_ready else None
+                listing = out["listing"]
+                area = listing.get("exclusive_m2")
+                finance_ready = (finance_ready and listing.get("region_identity_status") == "matched"
+                                 and bool(area) and area <= 2000)
+                params = app_api._buyer_params(profile, big_area=area > 85) if finance_ready else None
                 decision_row = dict(row)
                 # 원천·과거 카드의 자금/예산내 값은 이 리포트의 현재 가정이 아니다.
                 decision_row.pop("자금", None)
                 decision_row.pop("예산내", None)
+                if finance_ready:
+                    from realty_signal import buying_power
+                    scenario = buying_power.for_price(listing["asking_manwon"], params)
+                    decision_row["자금"] = scenario
+                    out["finance"] = {"cash": scenario["필요현금"], "monthly": scenario["총월상환"],
+                                      "monthly_plus_one": scenario["총월상환금리상승"],
+                                      "rate": params.rate, "years": params.term(), "shortfall": scenario["부족"],
+                                      "needs_income": scenario["확인필요"], "engine": scenario["계산버전"],
+                                      "policy": scenario["정책검증"]["status"]}
                 packet = buyer_decision.annotate(
                     decision_row, params, uid=deps.uid(request), sido_of=app_api._sido_of)
                 if not finance_ready:
-                    packet["lines"]["cash"] = fit.get("reason") or "매수력을 다시 확인해야 자금을 비교할 수 있습니다."
+                    packet["lines"]["cash"] = fit.get("reason") or "전용면적과 지역을 확인한 뒤 자금을 비교할 수 있습니다."
                 out["lines"] = packet["lines"]
                 out["decision"] = packet["decision"]
             except Exception:  # noqa: BLE001
