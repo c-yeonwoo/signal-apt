@@ -339,8 +339,17 @@ def test_owner_region_and_coded_complex_expand_to_other_asks_only_for_owner(tmp_
     rows = owner.get("/api/listings/all?types=일반매물&view=card").json()
     assert {row["지역"] for row in rows["listings"]} == {"노원구", "강남구"}
     assert rows["meta"]["general_scope"]["fresh_count"] == 2
+    version = owner.get("/api/listings/sale-version")
+    assert "no-store" in version.headers["cache-control"]
+    assert version.json()["version"] == rows["meta"]["sale_version"]
+    assert version.json()["version"]
+    assert guest.get("/api/listings/sale-version").json() == {"version": None}
+    assert owner.get("/api/listings/all?types=청약").json()["meta"]["sale_version"] is None
+    api._record_radar_refresh(api.HANBANG_FILE, {"ok": False, "attempted_at": time.time()})
+    assert owner.get("/api/listings/sale-version").json() != version.json()
     public = guest.get("/api/listings/all?types=일반매물&view=card").json()
     assert not public["listings"] and public["meta"]["general_scope"] is None
+    assert public["meta"]["sale_version"] is None
 
 
 def test_later_page_error_keeps_verified_rows_without_claiming_completion(monkeypatch):

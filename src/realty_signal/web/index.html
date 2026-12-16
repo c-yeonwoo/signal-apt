@@ -4698,7 +4698,9 @@ function _laViewKey(types){
   return JSON.stringify([types,_focusRegion,_mtBuyOnly,[..._mtGradeSet].sort(),_mtRegionChoice.laMtFilter,_laSort,
     _laPrice?.min,_laPrice?.max,_laPrice?.active,_laPrice?.unbounded,_laPrice?.mode,_laSaleFilter,document.getElementById('laShowPast')?.checked]);
 }
+let _laDisplayed=null;
 function _laApplyResponse(types,d){
+  _laDisplayed=d;
   _laCurrentTypes=types; _laData=d.listings||[];
   const info=d.meta||{};
   _laConfirmedBudget=info.confirmed_budget===true;
@@ -4739,6 +4741,22 @@ function _laApplyResponse(types,d){
   initLaPriceFilter();
   renderAllListings();
 }
+let _saleVersionPending=false;
+async function checkVisibleSaleVersion(){
+  if(_saleVersionPending || document.visibilityState!=='visible' || !document.body.classList.contains('tab-all'))return;
+  const types=_laCurrentTypes, cached=_laCache.get(types), epoch=_laCacheEpoch;
+  if(!cached?.data?.meta?.sale_version || types!==[..._laSel].join(',') || _laRevalidating.has(types))return;
+  _saleVersionPending=true;
+  try{
+    const r=await fetch('/api/listings/sale-version',{cache:'no-store'});
+    if(!r.ok)return;
+    const data=await r.json();
+    if(epoch===_laCacheEpoch && _laCache.get(types)===cached && types===_laCurrentTypes &&
+       document.body.classList.contains('tab-all') && data.version!==cached.data.meta.sale_version)
+      _laRevalidate(types,cached.data);
+  }catch(e){ /* 다음 점검까지 기존 목록을 유지 */ }
+  finally{ _saleVersionPending=false; }
+}
 function _laRevalidate(types,old){
   if(_laRevalidating.has(types)) return;
   const epoch=_laCacheEpoch;
@@ -4746,15 +4764,16 @@ function _laRevalidate(types,old){
   fetch('/api/listings/all?view=card&types='+encodeURIComponent(types)).then(r=>{
     if(!r.ok) throw new Error('매물 재검증 실패'); return r.json();
   }).then(d=>{
-    if(epoch!==_laCacheEpoch) return;
-    _laCache.set(types,{at:Date.now(),data:d});
-    const changed=JSON.stringify(d.listings)!==JSON.stringify(old.listings) || d.asof!==old.asof ||
+    if(epoch!==_laCacheEpoch || _laCache.get(types)?.data!==old) return;
+    const changed=d.meta?.sale_version!==old.meta?.sale_version ||
+      JSON.stringify(d.listings)!==JSON.stringify(old.listings) || d.asof!==old.asof ||
       d.meta?.private_access!==old.meta?.private_access ||
       d.meta?.confirmed_budget!==old.meta?.confirmed_budget || d.meta?.budget_manwon!==old.meta?.budget_manwon ||
       d.meta?.presale_refresh_failed!==old.meta?.presale_refresh_failed ||
       d.meta?.general_refresh_failed!==old.meta?.general_refresh_failed ||
       JSON.stringify(d.meta?.general_scope)!==JSON.stringify(old.meta?.general_scope);
-    if(changed && _laCurrentTypes===types && [..._laSel].join(',')===types && location.hash.slice(1)==='all')
+    _laCache.set(types,{at:Date.now(),data:changed?d:old});
+    if(changed && _laCurrentTypes===types && [..._laSel].join(',')===types && document.body.classList.contains('tab-all'))
       _laApplyResponse(types,d);
   }).catch(()=>{}).finally(()=>_laRevalidating.delete(types));
 }
@@ -4839,10 +4858,11 @@ async function loadAllListings(){
   const gen=++_laRequestGen;
   const cached=_laCache.get(types);
   if(cached && _listingCacheFresh(cached.at)){
-    if(_laCurrentTypes!==types) _laApplyResponse(types,cached.data);
+    if(_laCurrentTypes!==types || _laDisplayed!==cached.data) _laApplyResponse(types,cached.data);
     else if(_laRenderedKey!==_laViewKey(types)) renderAllListings();
     else _reuseListingMap('laMap');
     if(Date.now()-cached.at>900000) _laRevalidate(types,cached.data);
+    else if(Date.now()-cached.at>30000) checkVisibleSaleVersion();
     return;
   }
   _laAccessDenied=false;
@@ -10371,6 +10391,8 @@ async function startApp(needOnboard){
   window.addEventListener('focus', refreshVisibleMarket);
   window.addEventListener('online', ()=>checkClientVersion(true));
   setInterval(refreshVisibleMarket, 900000);
+  document.addEventListener('visibilitychange',checkVisibleSaleVersion);
+  setInterval(checkVisibleSaleVersion,30000);
   if(window.SignalV2 && !document.getElementById('onbDlg').open) SignalV2.openInitialLink();
   setupAuctionBookmarklet();
 }
