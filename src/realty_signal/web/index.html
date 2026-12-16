@@ -356,18 +356,19 @@
            transition:box-shadow .15s, border-color .15s; }
   .gcard:hover { box-shadow:0 4px 16px rgba(2,32,71,.07); border-color:var(--accent); }
   /* 로그인 화면 */
-  #authGate { position:fixed; inset:0; z-index:9999; display:none; align-items:center; justify-content:center;
+  #authGate { overflow:auto; position:fixed; inset:0; z-index:9999; display:none; align-items:center; justify-content:center;
     background:radial-gradient(1200px 600px at 50% -10%, #dbeafe 0%, transparent 60%),
                linear-gradient(160deg, #f0f9ff 0%, #f8fafc 50%, #fff1f2 100%); }
-  .auth-card { width:404px; max-width:92vw; background:#fff; border:1px solid var(--line); border-radius:20px;
+  .auth-card { margin-block:auto; width:404px; max-width:92vw; background:#fff; border:1px solid var(--line); border-radius:20px;
     padding:34px 32px; box-shadow:0 20px 60px rgba(2,32,71,.12), 0 2px 8px rgba(0,0,0,.04); }
   .auth-brand { display:flex; align-items:center; gap:13px; margin-bottom:18px; }
   .auth-points { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:22px; }
   .auth-points span { font-size:11.5px; color:var(--accent); background:rgba(37,99,235,.08);
     border:1px solid rgba(37,99,235,.18); border-radius:20px; padding:4px 10px; font-weight:600; }
+  .auth-action { min-height:44px; color:var(--accent); border:0; background:none; font:inherit; font-size:14px; }
   .auth-field { margin-bottom:13px; }
   .auth-field label { display:block; font-size:12px; color:var(--dim); font-weight:600; margin-bottom:5px; }
-  .auth-field input { width:100%; padding:12px 13px; font-size:14px; border:1px solid var(--line);
+  .auth-field input { width:100%; padding:12px 13px; font-size:16px; border:1px solid var(--line);
     border-radius:11px; background:#fff; color:var(--txt); outline:none; transition:border-color .12s, box-shadow .12s; }
   .auth-field input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(37,99,235,.14); }
   .zlegend { display:flex; gap:4px; margin-left:auto; align-items:center; }
@@ -1878,7 +1879,7 @@
   <p style="color:var(--dim);font-size:11px;margin-top:10px">무주택기간 최대 32 · 부양가족 35 · 통장 17. 만30세 미만 미혼 등 예외는 미반영(개략).</p>
 </dialog>
 
-<div id="authGate">
+<div id="authGate" role="dialog" aria-label="Signal APT 로그인">
   <div class="auth-card">
     <div class="auth-brand">
       <svg width="46" height="46" viewBox="0 0 72 72" style="flex:0 0 auto">
@@ -1903,11 +1904,11 @@
             style="cursor:pointer;text-decoration:underline;text-underline-offset:2px"
             title="과거 재구성의 12주 방향 비교와 한계를 확인합니다">과거 시그널 비교 →</span><span>자본 적합 추천</span><span>관심지역 주간 추적</span>
     </div>
-    <div class="auth-field"><label>이메일</label>
+    <div class="auth-field"><label for="authEmail">이메일</label>
       <input id="authEmail" type="email" placeholder="you@example.com" autocomplete="username"></div>
-    <div class="auth-field"><label>비밀번호</label>
+    <div class="auth-field"><label for="authPw">비밀번호</label>
       <input id="authPw" type="password" placeholder="6자 이상" autocomplete="current-password" onkeydown="if(event.key==='Enter')authSubmit()"></div>
-    <div id="authInviteRow" class="auth-field" style="display:none"><label>수강생 초대 코드</label>
+    <div id="authInviteRow" class="auth-field" style="display:none"><label for="authInvite">수강생 초대 코드</label>
       <input id="authInvite" type="text" placeholder="안내에 있는 초대 코드" autocomplete="one-time-code" onkeydown="if(event.key==='Enter')authSubmit()"></div>
     <label id="authTosRow" style="display:none;font-size:12px;color:var(--dim);line-height:1.5;margin:8px 0 0;cursor:pointer">
       <input type="checkbox" id="authTos" style="vertical-align:middle;margin-right:6px">
@@ -1917,8 +1918,8 @@
     <button class="btn" id="authBtn" onclick="authSubmit()" style="width:100%;background:var(--accent);color:#fff;font-weight:700;padding:13px;font-size:15px;margin-top:10px;box-shadow:0 6px 16px rgba(37,99,235,.25)">로그인</button>
     <div id="authErr" style="color:#dc2626;font-size:12.5px;margin-top:10px;min-height:16px"></div>
     <div style="text-align:center;margin-top:8px;font-size:13px;color:var(--dim);display:flex;flex-direction:column;gap:8px">
-      <span id="authForgot" onclick="openForgot()" style="cursor:pointer;color:var(--accent)">비밀번호를 잊으셨나요?</span>
-      <span id="authToggle" onclick="toggleAuthMode()" style="cursor:pointer;color:var(--accent);font-weight:600">수강생 초대 코드로 가입</span>
+      <button type="button" class="auth-action" id="authForgot" onclick="openForgot()" style="cursor:pointer;color:var(--accent)">비밀번호를 잊으셨나요?</button>
+      <button type="button" class="auth-action" id="authToggle" onclick="toggleAuthMode()" style="cursor:pointer;color:var(--accent);font-weight:600">수강생 초대 코드로 가입</button>
       <span id="authCohortHint" style="display:none;font-size:11.5px;line-height:1.45;color:var(--dim)">강의 수강생 전용입니다. 공개 가입은 받지 않습니다.</span>
     </div>
   </div>
@@ -1930,8 +1931,8 @@
   <input id="forgotEmail" type="email" class="ctrl" style="width:100%" placeholder="you@example.com">
   <div id="forgotMsg" style="font-size:12.5px;margin:10px 0;min-height:18px;color:var(--dim)"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end">
-    <span class="btn" onclick="document.getElementById('forgotDlg').close()">닫기</span>
-    <span class="btn primary" onclick="submitForgot()">보내기</span>
+    <button type="button" class="btn" onclick="document.getElementById('forgotDlg').close()">닫기</button>
+    <button type="button" class="btn primary" onclick="submitForgot()">보내기</button>
   </div>
 </dialog>
 
@@ -1941,8 +1942,8 @@
   <input id="resetPw" type="password" class="ctrl" style="width:100%" placeholder="새 비밀번호" autocomplete="new-password">
   <div id="resetMsg" style="font-size:12.5px;margin:10px 0;min-height:18px;color:var(--dim)"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end">
-    <span class="btn" onclick="document.getElementById('resetDlg').close()">닫기</span>
-    <span class="btn primary" onclick="submitReset()">변경</span>
+    <button type="button" class="btn" onclick="document.getElementById('resetDlg').close()">닫기</button>
+    <button type="button" class="btn primary" onclick="submitReset()">변경</button>
   </div>
 </dialog>
 
@@ -8249,12 +8250,20 @@ function showAuthGate(){
   const g=document.getElementById('authGate');
   g.style.display='flex';
   g.setAttribute('aria-modal','true');
+  for(const el of document.body.children){
+    if(el===g || el.matches('dialog,script,style,[inert]')) continue;
+    el.dataset.authBlocked=''; el.inert=true;
+  }
+  document.getElementById('authEmail').focus({preventScroll:true});
   document.body.setAttribute('data-auth','1');
 }
 function hideAuthGate(){
   const g=document.getElementById('authGate');
   g.style.display='none';
   g.removeAttribute('aria-modal');
+  for(const el of document.querySelectorAll('[data-auth-blocked]')){
+    el.inert=false; delete el.dataset.authBlocked;
+  }
   document.body.removeAttribute('data-auth');
 }
 function toggleAuthMode(){
@@ -8287,8 +8296,7 @@ async function submitForgot(){
   const d=await r.json();
   if(!d.ok){ msg.style.color='var(--danger)'; msg.textContent=d.error||'실패'; return; }
   msg.style.color='var(--dim)';
-  msg.textContent = d.message + (d.dev_reset_link ? ' (개발: 콘솔/응답의 링크 사용)' : '');
-  if(d.dev_reset_link) console.info('reset link', d.dev_reset_link);
+  msg.textContent = d.message;
 }
 async function submitReset(){
   const pw=document.getElementById('resetPw').value;
@@ -8297,12 +8305,14 @@ async function submitReset(){
     body:JSON.stringify({token:_resetToken, pw})});
   const d=await r.json();
   if(!d.ok){ msg.style.color='var(--danger)'; msg.textContent=d.error||'실패'; return; }
+  _resetToken=''; document.getElementById('resetPw').value='';
   msg.style.color='var(--success)'; msg.textContent=d.message||'변경됨';
   setTimeout(()=>{ document.getElementById('resetDlg').close(); history.replaceState({},'',location.pathname); showAuthGate(); },1200);
 }
 function maybeOpenResetFromUrl(){
-  const t=new URLSearchParams(location.search).get('reset');
+  const t=new URLSearchParams(location.hash.slice(1)).get('reset');
   if(!t) return;
+  history.replaceState({},'',location.pathname);
   _resetToken=t;
   document.getElementById('resetPw').value='';
   document.getElementById('resetMsg').textContent='';
@@ -9323,7 +9333,7 @@ async function startApp(needOnboard){
   setupAuctionBookmarklet();
 }
 (async function init(){
-  maybeOpenResetFromUrl();
+  if(location.hash.startsWith('#reset=')){ showAuthGate(); maybeOpenResetFromUrl(); return; }
   try{
     const r = await fetch('/api/auth/me');
     if(!r.ok){ showAuthGate(); maybePrefillInviteFromUrl(); return; }

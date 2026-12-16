@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -132,14 +133,30 @@ CREATE TABLE IF NOT EXISTS region_watch_state_v2(
 """
 
 _migrated = [False]
+_schema_lock = threading.Lock()
+_schema_db = None
+SESSION_MAX_AGE = 30 * 86400
 
 
 def conn() -> sqlite3.Connection:
+    global _schema_db
     DB.parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(DB)
-    c.executescript(_SCHEMA)
-    _migrate(c)
-    return c
+    c = sqlite3.connect(DB, timeout=10)
+    try:
+        file = DB.stat()
+        identity = (DB, file.st_dev, file.st_ino)
+        if not _migrated[0] or _schema_db != identity:
+            with _schema_lock:
+                if not _migrated[0] or _schema_db != identity:
+                    _migrated[0] = False
+                    c.executescript(_SCHEMA)
+                    _migrate(c)
+                    _schema_db = identity
+                    _migrated[0] = True
+        return c
+    except Exception:
+        c.close()
+        raise
 
 
 def _empty(c: sqlite3.Connection, table: str) -> bool:
@@ -149,7 +166,6 @@ def _empty(c: sqlite3.Connection, table: str) -> bool:
 def _migrate(c: sqlite3.Connection) -> None:
     if _migrated[0]:
         return
-    _migrated[0] = True
     # koczip 제거(2026-09-06) — 운영자가 저장·재배포를 명시적으로 금지했으므로
     # 남은 테이블도 지운다. 수집이 403 으로 막히면서 이미 0건이었다.
     c.executescript("DROP TABLE IF EXISTS koczip_article;"
@@ -338,10 +354,33 @@ def user_set_pwhash(uid: int, pwhash: str) -> bool:
     """비밀번호 해시 갱신. 대상 없으면 False."""
     c = conn()
     cur = c.execute("UPDATE users SET pwhash=? WHERE id=?", (pwhash, uid))
+    c.execute("DELETE FROM sessions WHERE uid=?", (uid,))
     c.commit()
     n = cur.rowcount
     c.close()
     return n > 0
+
+
+def consume_reset(key: str, uid: int, digest: str, new_hash: str) -> bool:
+    """한 번의 트랜잭션으로 재설정 링크를 소모하고 해당 계정의 세션을 폐기한다."""
+    c = conn()
+    try:
+        with c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
+            if not row:
+                return False
+            data = json.loads(row[0])
+            if (data.get("uid") != uid or data.get("digest") != digest
+                    or int(data.get("exp") or 0) <= int(time.time())):
+                return False
+            if not c.execute("UPDATE users SET pwhash=? WHERE id=?", (new_hash, uid)).rowcount:
+                return False
+            c.execute("DELETE FROM sessions WHERE uid=?", (uid,))
+            c.execute("DELETE FROM kv WHERE k=?", (key,))
+            return True
+    finally:
+        c.close()
 
 
 def session_create(token: str, uid: int) -> None:
@@ -355,8 +394,10 @@ def session_user(token: str):
     if not token:
         return None
     c = conn()
-    row = c.execute("SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=?",
-                    (token,)).fetchone()
+    now = int(time.time())
+    row = c.execute("SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.uid "
+                    "WHERE s.token=? AND s.ts>? AND s.ts<=?",
+                    (token, now - SESSION_MAX_AGE, now)).fetchone()
     c.close()
     return {"id": row[0], "email": row[1]} if row else None
 
@@ -935,10 +976,17 @@ def kv_get(k: str, max_age: int | None = None):
 
 def kv_set(k: str, v) -> None:
     c = conn()
-    c.execute("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)",
-              (k, json.dumps(v, ensure_ascii=False), int(time.time())))
-    c.commit()
-    c.close()
+    try:
+        with c:
+            now = int(time.time())
+            c.execute("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)",
+                      (k, json.dumps(v, ensure_ascii=False), now))
+            # Same transaction and monotone revision even for two writes in one second.
+            if k.startswith("complex:"):
+                c.execute("INSERT INTO kv(k,v,ts) VALUES('revision:complex','1',?) "
+                          "ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1,ts=excluded.ts", (now,))
+    finally:
+        c.close()
 
 
 def kv_get_many(keys: list[str], *, max_age: int) -> dict:
