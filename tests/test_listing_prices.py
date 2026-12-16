@@ -101,7 +101,12 @@ def test_list_report_and_discovery_endpoints_share_cached_evidence(monkeypatch):
     assert err is None
     client = TestClient(api.app)
     client.cookies.set(auth.COOKIE, token)
-    rows = [row(기회도=0), row(84, 72000, 기회도=0)]
+    import time
+    from realty_signal.services import listing_price_history
+    now = int(time.time())
+    rows = [row(기회도=0, price_kind="asking", fetched_at=now), row(84, 72000, 기회도=0)]
+    rows[0]["ref"]["hanbang_id"] = "owner-59"
+    listing_price_history.record_source_rows("hanbang", [{**rows[0]["ref"], "호가": 50000, "fetched_at": now}])
     build_calls = []
     def build(kinds, **kw):
         build_calls.append((set(kinds), kw.get("include_private")))
@@ -125,6 +130,11 @@ def test_list_report_and_discovery_endpoints_share_cached_evidence(monkeypatch):
     for r in rows:
         report = client.get("/api/v2/listings/report", params={"key": r["key"]})
         assert report.status_code == 200
+        assert "asking_history" not in listed_rows[r["key"]]
+        if r is rows[0]:
+            assert report.json()["subject"]["asking_history"][0]["asking_manwon"] == 50000
+        else:
+            assert "asking_history" not in report.json()["subject"]
         assert report.json()["price"] == prices[r["key"]]
         assert report.json()["subject"]["asking_comparison"] == listed_rows[r["key"]]["asking_comparison"]
         assert report.json()["subject"]["price_reduction"] == listed_rows[r["key"]]["price_reduction"]

@@ -433,6 +433,9 @@ def listing_analysis(request: Request, key: str, stage: str = "full", cache_only
                 out["decision"] = packet["decision"]
             except Exception:  # noqa: BLE001
                 pass
+    if allowed and stage == "full" and row.get("유형") in analysis.PRIVATE:
+        from realty_signal.services.listing_price_history import timeline
+        out["listing"]["asking_history"] = timeline(row)
     if profile_unavailable:
         out["buyer_fit"] = {"status": "unknown", "reason": "내 자금 프로필을 불러오지 못했습니다. 가격 근거와 별도로 다시 확인하세요."}
         out.setdefault("partial_failures", []).append("buyer_profile_unavailable")

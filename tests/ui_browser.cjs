@@ -275,6 +275,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           coordinate:url.searchParams.get('key')==='일반매물:location-auto'?[37.65,127.07]:null,
           naver_complex_no:naverMatched?'12345':null,
           asking_comparison:naverMatched?{상태:'관측비교',표본수:4,중앙값:53000,호가차이율:-5.7}:null,
+          asking_history:naverMatched?[
+            {observed_at:'2026-09-29T16:00:00+09:00',asking_manwon:50000},
+            {observed_at:'2026-09-29T09:00:00+09:00',asking_manwon:51000},
+            {observed_at:'2026-09-23T10:00:00+09:00',asking_manwon:49000}]:[],
           price_reduction:naverMatched?{상태:'수집호가인하관측',차이율:-2}:null},
         price:naverMatched?{'상태':'관측비교','표본수':3,'호가차이율':-3.8,'비교기준일':'2026-09-29',
           '중앙값':52000,'범위':[49000,55000],'거래월범위':'2026-07~2026-09',
@@ -1801,11 +1805,17 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     const unifiedEvidence=await page.locator('#v2ReportBody .v2-report-more').first().textContent();
     assert.match(unifiedEvidence,/같은 공급사의 현재 수집 호가 4건/);
     assert.match(unifiedEvidence,/같은 원천 매물의 수집 호가 변화/);
+    const changes=page.locator('#v2ReportBody .lr-asking-history tbody tr');
+    assert.equal(await changes.count(),3);
+    assert.match(await changes.first().innerText(),/09\.29 16:00\s+5억원\s+1,000만원 인하/);
+    assert.match(await changes.nth(1).innerText(),/09\.29 09:00\s+5억 1,000만원\s+2,000만원 인상/);
+    assert.equal(await changes.first().evaluate(el=>el.closest('details').scrollWidth<=el.closest('details').clientWidth+1),true);
     assert.match(unifiedEvidence,/단지 참고 신호 · 판단 보류/);
     assert.match(unifiedEvidence,/지역 신호 매수와 별개/);
     for (const [key,word] of [['stale-report','현재 호가를 먼저 확인'],['conflict-report','원천별 호가가 달라'],['thin-report','거래가 부족']]) {
       await page.evaluate(key=>SignalV2.openListing('일반매물:'+key),key);
       assert.match(await page.locator('#lrPrice').textContent(),new RegExp(word));
+      if (key !== 'thin-report') assert.equal(await page.locator('.lr-asking-history').count(),0);
       assert.equal(await page.locator('.lr-price-chart').count(),0);
       assert.doesNotMatch(await page.locator('#lrPrice').textContent(),/3.8% 낮아요/);
       if(key!=='thin-report') assert.equal(await page.locator('.lr-finance').count(),0);

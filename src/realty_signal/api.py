@@ -3605,7 +3605,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
             fetched = raw.get("fetched_at") or path.stat().st_mtime
             # A preserved-row marker describes renewal, not quote age. Keep the
             # original observation timestamp; never rewrite history as a new quote.
-            row.update(source="baroezip", fetched_at=fetched,
+            row.update(source="baroezip", fetched_at=fetched, preserved=bool(raw.get("stale")),
                        stale=not 0 <= time.time()-fetched <= _LISTING_PRICE_MAX_AGE,
                        refresh_due=bool(raw.get("stale") or radar_failed.get(kind)
                                         or time.time()-fetched >= _RADAR_MAX_AGE),

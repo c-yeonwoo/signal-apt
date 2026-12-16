@@ -130,3 +130,68 @@ def test_quicksale_refresh_records_only_a_successfully_published_scan(tmp_path, 
         assert c.execute("SELECT COUNT(*) FROM listing_price_history_v1").fetchone()[0] == 1
     finally:
         c.close()
+
+
+def test_history_is_bounded_newest_first_and_uses_korea_observation_time():
+    from datetime import datetime
+    from realty_signal.time_kst import KST
+    now = 1_800_000_000
+    for i in range(8):
+        at = now - (7-i)*100
+        listing_price_history.record_source_rows("baroezip", [_source_row(price=50_000 + i, observed=at)], now=now)
+    result = listing_price_history.timeline(_current_row(price=50_007), now=now)
+    assert [r["asking_manwon"] for r in result] == list(range(50_007, 50_001, -1))
+    assert result[0] == {"observed_at": datetime.fromtimestamp(now, KST).isoformat(), "asking_manwon": 50_007}
+    assert not listing_price_history.timeline(_current_row(price=50_006), now=now)
+    assert not listing_price_history.timeline(_current_row(price=50_007, observed=now - 1), now=now)
+
+
+def test_replay_after_unchanged_observation_never_creates_a_phantom_change():
+    now = 1_800_000_000
+    save = listing_price_history.record_source_rows
+    assert save("baroezip", [_source_row(observed=now-200)], now=now) == 1
+    assert save("baroezip", [_source_row(observed=now)], now=now) == 0
+    for at in [now - 100, now, now + 1, float("nan")]:
+        assert save("baroezip", [_source_row(price=45_000, observed=at)], now=now) == 0
+    assert len(listing_price_history.timeline(_current_row(), now=now)) == 1
+    then = now + listing_price_history.RETENTION_SECONDS
+    assert save("baroezip", [_source_row(observed=then)], now=then) == 1
+    assert len(listing_price_history.timeline(_current_row(observed=then), now=then)) == 1
+
+
+def test_conflicted_or_unverified_rows_cannot_inherit_a_siblings_price_evidence():
+    now = 1_800_000_000
+    save = listing_price_history.record_source_rows
+    assert save("baroezip", [_source_row(price=51_000, observed=now-10)], now=now) == 1
+    assert save("baroezip", [_source_row()], now=now) == 1
+    current = _current_row()
+    invalid = [{**current, **overrides} for overrides in [
+        {"stale": True}, {"preserved": True}, {"source_conflict": True}, {"refresh_failed": True},
+        {"price_kind": "transaction"}, {"fetched_at": float("nan")}, {"fetched_at": now+30},
+        {"ref": {"naver_id": "same-id", "전용면적": 84}}, {"source": "manual"}]]
+    rows = listing_price_history.attach([current, *invalid], now=now)
+    assert rows[0]["price_reduction"]["차액"] == -1_000
+    assert not any(r["price_reduction"] for r in rows[1:])
+    assert not any(listing_price_history.timeline(r, now=now) for r in invalid)
+
+
+def test_reused_ad_id_and_conflicting_batch_do_not_mix_unit_prices():
+    now = 1_800_000_000
+    first = _source_row(price=80_000, observed=now-100, 전용면적=84, 층=9)
+    next_unit = _source_row(price=50_000, observed=now, 전용면적=59, 층=9)
+    save = listing_price_history.record_source_rows
+    assert save("baroezip", [first, next_unit], now=now) == 0
+    assert save("baroezip", [first], now=now) == 1
+    assert save("baroezip", [next_unit], now=now) == 1
+    row = _current_row(ref={"naver_id": "same-id", "전용면적": 59.0, "층": "9"})
+    assert listing_price_history.attach([row], now=now)[0]["price_reduction"] is None
+    assert [r["asking_manwon"] for r in listing_price_history.timeline(row, now=now)] == [50_000]
+
+
+def test_history_outage_does_not_hide_a_quote(monkeypatch):
+    def unavailable():
+        raise RuntimeError("offline")
+    monkeypatch.setattr(db, "conn", unavailable)
+    now = 1_800_000_000
+    assert listing_price_history.timeline(_current_row(), now=now) == []
+    assert listing_price_history.attach([_current_row()], now=now)[0]["총액"] == 50_000

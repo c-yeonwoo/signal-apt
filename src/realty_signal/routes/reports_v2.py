@@ -129,7 +129,11 @@ def _listing_report(request: Request, key: str, *, cache_only: bool) -> JSONResp
               "development": base.get("development"),
               "partial_failures": base.get("partial_failures") or [],
               "next_actions": base.get("questions") or []}
+    # Keep ephemeral quote history out of persisted report snapshots and IDs.
+    history = listing.pop("asking_history", None)
     report["report_id"] = _id(report)
+    if history:
+        listing["asking_history"] = history
     return JSONResponse(report, headers=PRIVATE)
 
 
