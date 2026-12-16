@@ -119,6 +119,8 @@ CREATE TABLE IF NOT EXISTS listing_watch_price_targets_v2(
 CREATE TABLE IF NOT EXISTS listing_price_history_v1(
     listing_hash TEXT NOT NULL, observed_at INTEGER NOT NULL, price_manwon REAL NOT NULL,
     PRIMARY KEY(listing_hash,observed_at));
+CREATE TABLE IF NOT EXISTS listing_price_seen_v1(
+    listing_hash TEXT PRIMARY KEY, seen_at INTEGER NOT NULL, unit_hash TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_listing_price_history_observed
     ON listing_price_history_v1(observed_at);
 CREATE TABLE IF NOT EXISTS alert_outbox_v2(

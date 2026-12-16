@@ -1024,6 +1024,13 @@
   #v2ReportBody .v2-report-more > summary::after { content:'＋'; flex:none; font-size:20px; color:var(--dim); }
   #v2ReportBody .v2-report-more[open] > summary::after { content:'−'; }
   #v2ReportBody .v2-report-more[open] { padding-bottom:20px; }
+  .lr-asking-history { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  .lr-asking-history caption { text-align:left; font-weight:600; padding:8px 0; color:var(--dim); }
+  .lr-asking-history :is(th,td) { padding:9px 3px; text-align:right; border-bottom:1px solid var(--line); font-weight:400; }
+  .lr-asking-history th:first-child { text-align:left; }
+  .lr-asking-history th { color:var(--dim); }
+  .lr-asking-history tbody tr:first-child td { font-weight:700; }
+  .lr-asking-history + p { margin:8px 0 16px; }
   #v2ReportBody .v2-report-more h3 { font-size:16px; margin:20px 0 8px; }
   .lr-budget-answer { border:1px solid var(--line); border-radius:12px; padding:18px; }
   .lr-budget-answer > b { font-size:17px; }

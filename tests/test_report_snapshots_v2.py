@@ -193,3 +193,11 @@ def test_private_snapshots_do_not_hide_public_region_pages_when_access_revoked(i
     assert [item["kind"] for item in visible["items"]] == ["지역"]
     assert visible["next_cursor"] is None
     assert snapshots.get(7, "0" * 64, private_allowed=False) is None
+
+
+def test_live_asking_observations_do_not_extend_retention_in_snapshots():
+    original = _report()
+    original["subject"]["asking_history"] = [{"asking_manwon": 50000}]
+    snapshots.save(7, original)
+    assert original["subject"]["asking_history"]
+    assert "asking_history" not in snapshots.get(7, original["report_id"], private_allowed=True)["report"]["subject"]

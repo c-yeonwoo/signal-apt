@@ -179,6 +179,31 @@
       <p class="v2-muted">이 매물의 가격 적정성이나 매수 권고가 아닙니다. 매물별 실거래 비교는 위 근거를 따릅니다.</p></div>`;
   }
 
+  function askingHistory(item) {
+    const points = item.asking_history;
+    if (!Array.isArray(points) || !points.length || points.length > 6
+        || points[0]?.asking_manwon !== Number(item.asking_manwon)
+        || points.some((p,i) => !Number.isSafeInteger(p?.asking_manwon) || p.asking_manwon <= 0
+          || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+09:00$/.test(p.observed_at)
+          || !Number.isFinite(Date.parse(p.observed_at))
+          || (i && points[i-1].observed_at <= p.observed_at))) return '';
+    const rows = points.map((p,i) => {
+      const prior = points[i+1]?.asking_manwon;
+      const diff = prior ? p.asking_manwon - prior : 0;
+      const date = p.observed_at.slice(0,10);
+      const sameDay = points.some(q => q !== p && q.observed_at.startsWith(date));
+      const when = date.slice(5).replace('-', '.') + (sameDay ? ' '+p.observed_at.slice(11,16) : '');
+      const change = diff ? money(Math.abs(diff)) + (diff < 0 ? ' 인하' : ' 인상') : '기준 호가';
+      return `<tr><th scope="row"><time datetime="${esc(p.observed_at)}" title="${esc(date)}">${esc(when)}</time></th>
+        <td>${money(p.asking_manwon)}</td><td>${change}</td></tr>`;
+    }).join('');
+    return `<table class="lr-asking-history"><caption>같은 원천 매물의 수집 호가 변화 · 최근 90일</caption>
+      <thead><tr><th scope="col">관측일</th><th scope="col">호가</th><th scope="col">직전 대비</th></tr></thead>
+      <tbody>${rows}</tbody></table><p class="v2-muted">${points.length === 1
+        ? '비교할 이전 호가가 아직 없습니다.'
+        : '호가가 달라진 것을 확인한 날입니다. 실제 변경일이나 거래일과 다를 수 있습니다.'}</p>`;
+  }
+
   function listingSourcePriceFacts(item) {
     if (item.stale || item.source_conflict) return '<p class="v2-muted">원천 호가가 오래됐거나 서로 충돌해 다른 호가와의 비교도 보류합니다.</p>';
     const asking = item.asking_comparison || {};
@@ -194,7 +219,8 @@
       ? `<div class="v2-row"><b>같은 원천 매물의 수집 호가 변화</b>
           <p class="v2-muted">이전 관측보다 ${esc(Math.abs(Number(reduction['차이율'])))}% 낮게 수집됐습니다.
           실제 거래가·현재 판매 여부·인하 이유는 확인되지 않았습니다.</p></div>` : '';
-    return sample || drop ? sample + drop
+    const history = askingHistory(item);
+    return history || sample || drop ? (history || drop) + sample
       : '<p class="v2-muted">비교할 다른 매물 호가나 같은 매물의 가격 변화 관측이 아직 부족합니다.</p>';
   }
 

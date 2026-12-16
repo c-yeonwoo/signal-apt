@@ -57,6 +57,8 @@ def save(uid: int, report: dict) -> dict:
     else:
         key, kind = subject["key"], subject["kind"]
     report_id = report["report_id"]
+    if report.get("type") == "listing" and "asking_history" in subject:
+        report = {**report, "subject": {k: v for k, v in subject.items() if k != "asking_history"}}
     payload = json.dumps(report, ensure_ascii=False, sort_keys=True)
     if len(payload.encode("utf-8")) > 250_000:
         raise ValueError("report_too_large")
