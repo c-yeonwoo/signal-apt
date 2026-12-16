@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -2000,19 +2001,25 @@ def _radar_cache_stale(path, min_ver: int) -> bool:
         return True
 
 
+def _radar_due(path, min_ver, *, scope_version=None) -> bool:
+    refresh = _radar_refresh_status(path)
+    retry_at = refresh.get("retry_at")
+    if type(retry_at) in (int, float) and math.isfinite(retry_at):
+        return time.time() >= retry_at
+    return ((scope_version is not None and refresh.get("scope_version") != scope_version)
+            or _radar_cache_stale(path, min_ver))
+
+
 def _quicksale_stale() -> bool:
-    """급매 캐시가 없거나 옛 버전·1일 경과면 True."""
-    return _radar_cache_stale(QUICKSALE_FILE, _QUICKSALE_SCAN_VER)
+    return _radar_due(QUICKSALE_FILE, _QUICKSALE_SCAN_VER)
 
 
 def _certified_stale() -> bool:
-    """찐매물 캐시가 없거나 옛 버전·1일 경과면 True."""
-    return _radar_cache_stale(CERTIFIED_FILE, _CERTIFIED_SCAN_VER)
+    return _radar_due(CERTIFIED_FILE, _CERTIFIED_SCAN_VER)
 
 
 def _hanbang_stale() -> bool:
-    return (_radar_cache_stale(HANBANG_FILE, _HANBANG_SCAN_VER)
-            or _radar_refresh_status(HANBANG_FILE).get("scope_version") != _HANBANG_SCOPE_VER)
+    return _radar_due(HANBANG_FILE, _HANBANG_SCAN_VER, scope_version=_HANBANG_SCOPE_VER)
 
 
 def _radar_refresh_file(path):
@@ -2022,14 +2029,16 @@ def _radar_refresh_file(path):
 
 def _radar_refresh_status(path) -> dict:
     try:
-        return json.loads(_radar_refresh_file(path).read_text(encoding="utf-8"))
+        result = json.loads(_radar_refresh_file(path).read_text(encoding="utf-8"))
+        return result if isinstance(result, dict) else {}
     except Exception:  # noqa: BLE001
         return {}
 
 
 def _record_radar_refresh(path, status: dict) -> None:
     from realty_signal.storage import atomic_json
-    atomic_json(_radar_refresh_file(path), status)
+    from realty_signal.services.source_health import record_scan
+    atomic_json(_radar_refresh_file(path), record_scan(_radar_refresh_status(path), status))
 
 
 def _radar_cached_response(path, min_ver: int) -> dict:
@@ -2052,7 +2061,8 @@ def _radar_cached_response(path, min_ver: int) -> dict:
                 state = "stale"
             elif refresh.get("ok") is not True:
                 state = "unverified"
-            elif refresh.get("failed_requests") or refresh.get("limited_regions"):
+            elif (refresh.get("failed_requests") or refresh.get("limited_regions")
+                  or refresh.get("interrupted_regions") or refresh.get("skipped_regions")):
                 state = "partial" if count else "partial_empty"
             else:
                 state = "ready" if count else "empty"
@@ -3704,10 +3714,15 @@ def _listing_file_stamp(path) -> tuple:
     return (str(path), stat.st_mtime_ns, stat.st_size)
 
 
-def sale_source_version():
-    """Opaque change marker; checking it does not load inventory or trigger a crawl."""
+def sale_source_version() -> str | None:
+    """Check inventory and trade revisions without triggering a crawl."""
     paths = (HANBANG_FILE, QUICKSALE_FILE, CERTIFIED_FILE)
     stamps = [_listing_file_stamp(item) for path in paths for item in (path, _radar_refresh_file(path))]
+    # Source files can stay unchanged when only the matching transactions are renewed.
+    try:
+        stamps.append((today_kst().isoformat(), db.kv_get("revision:complex") or 0))
+    except (ValueError, OSError, sqlite3.Error):
+        return None
     return hashlib.sha256(repr(stamps).encode()).hexdigest()[:20]
 
 
@@ -3863,6 +3878,8 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                              "successful_regions": general_refresh.get("successful_requests"),
                              "interrupted_regions": len(general_refresh.get("interrupted_regions") or []),
                              "fresh_count": general_refresh.get("fresh_count")}
+            if general_refresh.get("retry_at"):
+                general_scope["retry_scheduled"] = True
         elif failed or limited:
             general_scope = {"failed_regions": failed, "page_limited_regions": limited}
     age = _data_age_days()
@@ -4195,7 +4212,7 @@ def hanbang_refresh(data: dict = Body(default={})):
     """한방 매매 갱신. 원천 실패는 정상 0건으로 덮어쓰지 않는다."""
     import time
     last = _radar_refresh_status(HANBANG_FILE).get("attempted_at") or 0
-    if time.time() - last < 600:
+    if type(last) in (int, float) and 0 <= time.time() - last < 600:
         return {"ok": False, "reason": "cooldown", "message": "10분 후 다시 수집할 수 있습니다."}
     requested = data.get("regions")
     known = set(_bundled_centroids())

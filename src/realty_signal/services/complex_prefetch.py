@@ -120,9 +120,12 @@ def run():
         return
     months = transaction_months(24)
     prepared = failed = districts = 0
-    for code, (identity, names) in _targets().items():
+    targets = _targets()
+    up_to_date = 0
+    for code, (identity, names) in targets.items():
         marker = f"prepared:v{cx.SCHEMA_VERSION}:{code}"
         if db.kv_get(marker, max_age=86400) == months[0]:
+            up_to_date += 1
             continue
         if transaction_source.quota_blocked(key) or not transaction_source.room_for_prefetch():
             failed += 1
@@ -136,6 +139,12 @@ def run():
             continue
         db.kv_set(marker, months[0])
         districts += 1
+    if targets:
+        db.kv_set("health:complex_prefetch", {
+            "through_month": months[0], "checked_at": int(time.time()),
+            "pending": len(targets) - up_to_date - districts,
+            "targeted": len(targets), "completed": up_to_date + districts,
+        })
     if districts:
         log.info("complex_prefetch districts=%d prepared=%d", districts, prepared)
     if failed:

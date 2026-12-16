@@ -41,6 +41,8 @@ def test_daily_district_prepares_multiple_complexes_and_both_area_samples(monkey
     monkeypatch.setattr(cx, "_items_parallel", fetch)
     assert warm.run() == {"ok": True, "prepared": 2, "districts": 1}
     assert warm.run()["prepared"] == 0
+    state = db.kv_get("health:complex_prefetch")
+    assert state["completed"] == state["targeted"] == 1 and state["pending"] == 0
     assert calls == [(cx._TRADE, 24, True), (cx._RENT, 12, True)]
     assert db.kv_get("revision:complex") == 1
     assert db.kv_get("complex:11350:동명") is None
@@ -72,6 +74,8 @@ def test_failed_rent_does_not_replace_previous_detail_or_mark_district_complete(
     monkeypatch.setattr(cx, "_items_parallel", broken)
     assert warm.run() == {"ok": False, "prepared": 0, "districts": 0}
     assert db.kv_get("complex:11350:주공1") == {"old": True}
+    state = db.kv_get("health:complex_prefetch")
+    assert state["pending"] == 1 and state["completed"] == 0 and "주공1" not in str(state)
     assert not db.kv_get(f"prepared:v{cx.SCHEMA_VERSION}:11350")
     assert not db.kv_get(warm.prices_key("11350", 84, warm.transaction_months(1)[0]))
 

@@ -363,3 +363,24 @@ def test_later_page_error_keeps_verified_rows_without_claiming_completion(monkey
                                          "ctpvNm": "서울특별시"}, max_pages=6, page_size=1)
     assert len(rows) == 2 and status["interrupted"] and not status["complete"]
     assert hanbang.normalize(_raw(hsmpNm="")) is None
+
+
+def test_repeated_page_is_interruption_and_not_a_normal_sample_limit(monkeypatch):
+    monkeypatch.setattr(hanbang.time, "sleep", lambda _: None)
+    monkeypatch.setattr(hanbang, "_request", lambda *args: {"data": {"group": [_raw(1)]}})
+    rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 2}, max_pages=6, page_size=1)
+    assert len(rows) == 1 and status["pages"] == 1
+    assert status["interrupted"] and not status["capped"] and not status["complete"]
+
+
+def test_unreadable_source_is_not_an_empty_or_complete_region(monkeypatch):
+    def broken(path, payload=None):
+        if not payload:
+            return {"data": {"locInfo": {"ctpvCdPk":1, "sggCdPk":2}}}
+        return {"data": {"group": [_raw(trdeAmt=None)]}}
+    monkeypatch.setattr(hanbang, "_request", broken)
+    rows, status = hanbang.fetch_region_with_status(37.6, 127.1)
+    assert not rows and not status["ok"] and status["phase"] == "list"
+    monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {}})
+    rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 2}, max_pages=6, page_size=1)
+    assert not rows and status["ok"] and status["complete"]

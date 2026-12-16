@@ -168,7 +168,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         const now=Date.parse('2026-10-03T12:00:00Z')/1000;
         data={now,'기준일':'2026-09-21',kb_fetch:{observation_check:{asof:'2026-09-21',previous_asof:'2026-09-21',changed:false,checked_at:now-3600}},sources:[
           {key:'signal',label:'시장 시그널 (KB)',asof:'2026-09-21',ts:now-3600,cycle:'주 1회',note:'KB 자료'},
-          {key:'trade',label:'국토부 실거래',ts:now-3600,cycle:'조회 시',note:'거래 자료'}]};
+          {key:'presale',label:'청약',ts:now-21601,last_refresh_ok:true,cycle:'조회 시 6시간 단위'},
+          {key:'hanbang',label:'일반 아파트 매매',ts:now-120,last_refresh_ok:true,interrupted_region_count:1,
+            attempts_7d:3,incomplete_7d:1,retry_at:now+600,last_attempt_at:now-30},
+          {key:'trade',label:'국토부 실거래',ts:now-3600,prefetch_state:'delayed',cycle:'조회 시',note:'거래 자료'}]};
       }
       if(url.pathname==='/api/v2/discovery/regions') data={status:'ready',regions:[
         {code:'11140',region_id:'kb:1114000000',sido:'서울',name:'테스트구',label:'서울 · 테스트구'},
@@ -594,6 +597,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#freshBox').getByText(/관측 12일 전/).waitFor();
     assert.match(await page.locator('#freshBox').textContent(),/관측 2026-09-21 · 최종 수집 1시간 전/);
     assert.match(await page.locator('#freshBox').textContent(),/최신 공표를 확인하기 전까지/);
+    assert.match(await page.locator('#freshBox').textContent(),/다음 조회 시 갱신/);
+    assert.match(await page.locator('#freshBox').textContent(),/일부 지역 수집 중단/);
+    assert.match(await page.locator('#freshBox').textContent(),/일부 지역 집계 지연/);
+    assert.match(await page.locator('#freshBox').textContent(),/10분 뒤부터 자동 재시도 · 최근 7일 3회 중 미완료 1회/);
     assert.match(await page.locator('#freshBox').textContent(),/최근 수집 확인에서도 새 관측일이 없었습니다/);
     assert.match(await page.locator('#sourceAsOf').textContent(),/KB 기준 2026-09-21/);
     await page.keyboard.press('Escape');

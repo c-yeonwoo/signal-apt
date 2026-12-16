@@ -46,7 +46,13 @@ def operations(request: Request):
     from realty_signal.services import report_narrative
     from realty_signal.ingest.pipeline import cache_health
     job_status = jobs.status()
+    from realty_signal.time_kst import transaction_months
+    coverage = db.kv_get("health:complex_prefetch", max_age=2*3600) or {}
+    if not isinstance(coverage, dict) or coverage.get("through_month") != transaction_months(1)[0]:
+        coverage = {}
     return {"jobs": job_status,
+            "trade_coverage": {k: coverage.get(k) for k in ("checked_at", "through_month",
+                               "targeted", "completed", "pending")} if coverage else None,
             "backup": {"configured": backup.enabled(),
                        "upload_job": next((job for job in job_status if job["name"] == "backup"), None)},
             "llm": llm.usage_summary(),
@@ -97,15 +103,9 @@ def _listing_refresh_summary(path) -> dict:
     """Expose only the outcome of a private listing scan, never its cache path or raw errors."""
     from realty_signal import api as app_api
 
-    refresh = app_api._radar_refresh_status(path)
-    attempted = refresh.get("attempted_at")
-    attempted_at = int(attempted) if type(attempted) in (int, float) and isfinite(attempted) and attempted > 0 else None
-    ok = refresh.get("ok") if type(refresh.get("ok")) is bool else None
-    failed = refresh.get("failed_requests")
-    limited = refresh.get("limited_regions")
-    return {"last_attempt_at": attempted_at, "last_refresh_ok": ok,
-            "failed_region_count": failed if type(failed) is int and failed > 0 else 0,
-            "page_limited_region_count": len(limited) if isinstance(limited, list) else 0}
+    from realty_signal.services.source_health import summary
+    import time
+    return summary(app_api._radar_refresh_status(path), time.time())
 
 
 @router.post("/api/refresh")
@@ -162,6 +162,14 @@ def freshness(request: Request):
     from realty_signal.auction import AUCTION_FILE
     from realty_signal import api as app_api
     kb_data = md.kb()
+    presale = db.kv_get("presale_fetch_status") or {}
+    if not isinstance(presale, dict):
+        presale = {}
+    prefetch = db.kv_get("health:complex_prefetch", max_age=2*3600) or {}
+    from realty_signal.time_kst import transaction_months
+    trade_state = None
+    if isinstance(prefetch, dict) and prefetch.get("through_month") == transaction_months(1)[0]:
+        trade_state = "delayed" if prefetch.get("pending") else "ready"
     last_date = str(kb_data.last_date.date())
     qs = getattr(app_api, "QUICKSALE_FILE", store.CACHE_DIR / "quicksale.json")
     cert = getattr(app_api, "CERTIFIED_FILE", store.CACHE_DIR / "certified.json")
@@ -175,7 +183,7 @@ def freshness(request: Request):
          "ts": db.kv_ts("last_kb_fetch"), "cycle": "주 1회 자동 · 관측 지연 시 6시간마다 확인",
          "note": "KB국민은행 주간 시계열로 전세수급·매수우위·매매모멘텀·국면을 산출. 기준일이 곧 분석 기준입니다."},
         {"key": "trade", "label": "국토부 실거래", "ts": db.kv_max_ts("complex:"),
-         "cycle": "우선 단지 매일 갱신 · 최대 7일 캐시",
+         "cycle": "우선 단지 매일 갱신 · 최대 7일 캐시", "prefetch_state": trade_state,
          "note": "최근 본 지역과 관심지역의 주요 단지를 미리 집계합니다. 매매 24개월·전세 12개월에 이번 달 신고분을 포함하며 추가 신고와 취소로 바뀔 수 있습니다."},
         {"key": "quicksale", "label": "급매 스캔", "ts": _file_mtime(qs),
          "cycle": "하루 1회 자동", "note": "BUY+·관심지역의 공급사 급매 표시(baroezip). 가격 우위 미검증. 캐시 1일."},
@@ -187,8 +195,11 @@ def freshness(request: Request):
         {"key": "auction", "label": "경매 물건", "ts": auction_ts,
          "cycle": "행크 목록 12시간 · 직접 등록은 그때그때",
          "note": "행크 진행 아파트(서울·경기, 유찰 1회 이하) 목록과 좌표. 권리·시세·전용면적이 없어 권장 입찰가는 비운다. 직접 등록 물건은 따로 둔다."},
-        {"key": "presale", "label": "청약", "ts": None, "cycle": "실시간",
-         "note": "청약홈(applyhome) API를 조회 시점에 실시간 반영."},
+        {"key": "presale", "label": "청약", "ts": db.kv_ts("presale_snapshot_v2"),
+         "last_refresh_ok": presale.get("ok") if type(presale.get("ok")) is bool else None,
+         "last_attempt_at": db.kv_ts("presale_fetch_status"),
+         "cycle": "조회 시 6시간 단위",
+         "note": "청약홈 갱신 실패 시 최대 7일 전 자료를 표시하며 5분 뒤부터 다시 조회합니다."},
         {"key": "redev", "label": "재건축·정비사업", "ts": db.kv_ts("redev_zones") or db.kv_max_ts("redev_cand:"),
          "cycle": "주 1회 자동", "note": "서울 정비사업 단계 + 국토부 실거래로 잠재력·가치를 산출."},
         {"key": "gongsi", "label": "공동주택 공시가격", "ts": db.kv_max_ts("gongsi:"),
