@@ -1200,21 +1200,30 @@ def _presale_status(d: dict, today: str) -> tuple[str, str | None]:
             return None
     sp_s, sp_e = ok(d.get("특공접수시작")), ok(d.get("특공접수마감"))
     r_s, r_e = ok(d.get("청약접수시작")), ok(d.get("청약접수마감"))
-    win, ct_e = ok(d.get("당첨발표")), ok(d.get("계약종료"))
-    starts = [x for x in (sp_s, r_s) if x]
-    ends = [x for x in (sp_e, r_e) if x]
-    first, last = (min(starts) if starts else None), (max(ends) if ends else None)
-    if first and today < first:
-        return "접수예정", first
-    if first and last and first <= today <= last:
-        return "접수중", last
+    win = ok(d.get("당첨발표"))
+    ct_s, ct_e = ok(d.get("계약시작")), ok(d.get("계약종료"))
+    # 시작 당일도 하나의 일정이다. 다음 마감으로 건너뛰면 D-0 알림이 누락된다.
+    windows = [(start, end) for start, end in ((sp_s, sp_e), (r_s, r_e))
+               if start and end and start <= end]
+    active = [(start, end) for start, end in windows if start <= today <= end]
+    if active:
+        return "접수중", min(day for pair in windows for day in pair if day >= today)
+    future = [start for start, end in ((sp_s, sp_e), (r_s, r_e))
+              if start and today < start and (not end or start <= end)]
+    if future:
+        return "접수예정", min(future)
     if win and today < win:
         return "발표대기", win
-    if win and ct_e and today <= ct_e:
-        return "계약중", ct_e
-    if ct_e and today > ct_e:
+    if today == win:
+        return "당첨발표", win
+    if ct_s and (not ct_e or ct_s <= ct_e):
+        if today < ct_s:
+            return "계약예정", ct_s
+        if ct_e and today <= ct_e:
+            return "계약중", ct_s if today == ct_s else ct_e
+    if ct_e and today > ct_e and (not ct_s or ct_s <= ct_e):
         return "완료", None
-    return "공고", win or last
+    return "공고", None
 
 
 @lru_cache(maxsize=1)
@@ -1278,7 +1287,7 @@ def _presale_current(row: dict) -> dict:
     item = dict(row)
     today = today_kst()
     if not any(item.get(key) for key in ("특공접수시작", "특공접수마감", "청약접수시작",
-                                         "청약접수마감", "당첨발표", "계약종료")):
+                                         "청약접수마감", "당첨발표", "계약시작", "계약종료")):
         if item.get("다음일정"):
             try:
                 item["Dday"] = (date.fromisoformat(item["다음일정"]) - today).days
@@ -1325,7 +1334,8 @@ def _same_presale_district(identity: dict | None, row: dict) -> bool:
 def presale_list(request: Request):
     """청약 단지 — 진행상태→확인된 동일 시군구→임박→안전한 시그널 순서."""
     sig_rank = {"STRONG_BUY": 0, "BUY": 1, "WATCH": 2, "NEUTRAL": 3, "SELL_RISK": 4, "HELD": 5}
-    st_rank = {"접수중": 0, "접수예정": 1, "발표대기": 2, "계약중": 3, "완료": 4, "공고": 5}
+    st_rank = {"접수중": 0, "접수예정": 1, "발표대기": 2, "당첨발표": 3,
+               "계약예정": 4, "계약중": 5, "완료": 6, "공고": 7}
     home = _verified_home_region(db.profile_get(_uid(request)))
 
     items = []
@@ -1334,28 +1344,18 @@ def presale_list(request: Request):
         items.append(d)
 
     def key(d):
-        return (st_rank.get(d["상태"], 6), 0 if d["거주지일치"] else 1,
+        return (st_rank.get(d["상태"], 8), 0 if d["거주지일치"] else 1,
                 d["Dday"] if d["Dday"] is not None else 999, sig_rank.get(d["시그널"], 5))
     return sorted(items, key=key)
 
 
 
 def presale_types(manage_no: str):
-    """단지 평형별 분양가·특별공급 + 주변시세(지역평단가) 대비 메리트."""
+    """공급면적 기준 분양가를 전용면적 지역 단가로 나누지 않는다."""
     from realty_signal.ingest import applyhome
     config.load_env()
     applyhome.set_key(config.public_data_key())
-    d = next((x for x in _presale() if str(x["관리번호"]) == str(manage_no)), None)
-    지역평단가 = d.get("지역평단가") if d else None
-    types = applyhome.fetch_types(manage_no)
-    for t in types:
-        # 메리트 = (분양평단가 − 지역평단가)/지역평단가. 음수 = 주변시세보다 싸다(안전마진)
-        if t["분양평단가"] and 지역평단가:
-            t["메리트"] = round((t["분양평단가"] / 지역평단가 - 1) * 100)
-        else:
-            t["메리트"] = None
-    return {"관리번호": manage_no, "지역평단가": 지역평단가, "types": types}
-
+    return {"관리번호": manage_no, "types": applyhome.fetch_types(manage_no)}
 
 
 def _max_purchase(capital: float, ltv: float, income: float | None, rate: float,
@@ -3099,7 +3099,7 @@ def save_checklist(request: Request, region: str, data: dict = Body(...)):
 
 
 def loan_scenarios(request: Request, capital: float | None = None, income: float | None = None,
-                   rate: float = 0.04, years: int = 30, price: float | None = None):
+                   rate: float | None = None, years: int = 30, price: float | None = None):
     """LTV 60/70/80 시나리오. capital 생략 시 프로필 가용자본."""
     from realty_signal import personal_layer as pl
     uid = _uid(request)
@@ -3110,16 +3110,18 @@ def loan_scenarios(request: Request, capital: float | None = None, income: float
             income = float(p["연소득"])
     if not capital or capital <= 0:
         return {"ok": False, "reason": "need_capital"}
-    # macro 금리 있으면 기본값으로
-    if rate == 0.04:
-        m = pl.macro_latest()
-        if m.get("대출금리"):
-            try:
-                rate = float(m["대출금리"]) / 100.0
-            except (TypeError, ValueError):
-                pass
+    source = "user"
+    if rate is None:
+        rate, source = 0.04, "example"
+        try:
+            market = float((pl.macro_latest() or {}).get("대출금리")) / 100
+            if 0 < market <= 1:
+                rate, source = market, "market"
+        except (TypeError, ValueError):
+            pass
     rows = pl.loan_scenarios(capital, income, rate, years, _max_purchase)
-    out = {"ok": True, "capital": capital, "income": income, "rate": rate, "years": years, "scenarios": rows}
+    out = {"ok": True, "capital": capital, "income": income, "rate": rate, "rate_source": source,
+           "years": years, "scenarios": rows}
     if price:
         out["목표가"] = price
         out["목표대비"] = [{"ltv": r["ltv"], "여유": round(r["매수가능가"] - price),

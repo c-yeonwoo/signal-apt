@@ -83,7 +83,7 @@ def fetch_types(house_manage_no: str) -> list[dict]:
     out = []
     for m in rows:
         try:
-            분양가 = int(m.get("LTTOT_TOP_AMOUNT") or 0)        # 만원
+            분양가 = int(str(m.get("LTTOT_TOP_AMOUNT") or 0).replace(",", ""))        # 만원
             면적 = float(m.get("SUPLY_AR") or 0)               # 공급면적 ㎡
         except (ValueError, TypeError):
             continue

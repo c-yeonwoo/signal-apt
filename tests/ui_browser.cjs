@@ -573,6 +573,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#listingFocus').getByRole('button',{name:/전체 보기/}).click();
     await page.getByText('일반·급매 매물은 지정된 개인 계정에서만 보입니다.',{exact:false}).waitFor();
     assert.match(await page.locator('#laStatus').textContent(),/지정된 개인 계정만/);
+    assert.equal(await page.locator('#laResults').isVisible(),false);
+    assert.doesNotMatch(await page.locator('#laList').textContent(),/위치를 확인/);
+    await page.locator('#laEmpty button').click();
+    await page.locator('#cxFindDlg[open]').waitFor();
+    await page.keyboard.press('Escape');
     await page.evaluate(()=>_laApplyResponse('일반매물',{
       listings:[],asof:'2026-09-28',meta:{private_access:true,general_refresh_failed:true}}));
     assert.equal(await page.locator('#laSourceWarning').isVisible(),true);
@@ -1188,6 +1193,19 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     assert(presaleToggle.height>=44 && presaleToggle.switchWidth>=40,
       `presale toggle touch target is too small: ${JSON.stringify(presaleToggle)}`);
+    const modelPrice=await page.evaluate(async()=>{
+      const previous=window.fetch, host=document.createElement('div');
+      host.id='psTypeFixture'; document.body.append(host);
+      try {
+        window.fetch=async()=>new Response(JSON.stringify({types:[
+          {주택형:'084A',공급면적:112,분양가:70000,메리트:-25,특공유형:{신혼부부:12}}
+        ]}));
+        await loadPsTypes('fixture',host.id);
+        return host.textContent;
+      } finally {window.fetch=previous; host.remove();}
+    });
+    assert.match(modelPrice,/최고 분양가.*084A.*70,000만원.*공급 112㎡/);
+    assert.doesNotMatch(modelPrice,/메리트|시세대비|25%|저렴/);
     const presaleLifecycle=await page.evaluate(()=>{
       const original=mapSplit, oldList=_presaleList, oldBuyOnly=_mtBuyOnly, oldGrades=_mtGradeSet, oldFocus=_focusRegion;
       const hadChoice=Object.hasOwn(_mtRegionChoice,'psMtFilter'), oldChoice=_mtRegionChoice.psMtFilter;
@@ -1195,7 +1213,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       try{
         delete _mtRegionChoice.psMtFilter;
         mapSplit=(listId,_mapId,rows)=>{if(listId==='psList') seen.push(rows.map(row=>row['상태']));};
-        _presaleList=['완료','접수예정','계약중','접수중','발표대기','공고'].map(status=>({
+        _presaleList=['완료','접수예정','계약중','접수중','계약예정','당첨발표','발표대기','공고'].map(status=>({
           단지명:status,지역:'테스트구',상태:status,시그널:'HELD'}));
         _mtBuyOnly=false; _mtGradeSet=new Set(['A','B','C','D','E']); _focusRegion=null;
         renderPresale();
@@ -1211,7 +1229,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     assert.deepEqual(presaleLifecycle,{seen:[
       ['접수예정'],
-      ['접수중','접수예정','발표대기','계약중','완료'],
+      ['접수중','접수예정','발표대기','당첨발표','계약예정','계약중','완료'],
       ['접수예정']
     ],enabledAria:'true',disabledAria:'false'});
     assert.match(await page.locator('#laList').textContent(),/전용 59㎡/);

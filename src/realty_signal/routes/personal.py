@@ -33,7 +33,8 @@ def save_checklist(request: Request, region: str, data: dict = Body(...)):
 
 @router.get("/api/loan-scenarios")
 def loan_scenarios(request: Request, capital: float | None = None, income: float | None = None,
-                   rate: float = 0.04, years: int = 30, price: float | None = None):
+                   rate: float | None = Query(None, ge=0, le=1), years: int = Query(30, ge=1, le=50),
+                   price: float | None = None):
     from realty_signal import api as app_api
     return app_api.loan_scenarios(request, capital, income, rate, years, price)
 

@@ -96,6 +96,11 @@
   .ms-row { padding:14px 16px; }
   .ms-row .nm { font-size:15px; font-weight:500; }
   .ms-row .sub { color:var(--dim); font-size:13px; }
+  #laEmpty:not(:empty) { padding:24px 0; font-size:15px; line-height:1.6; }
+  #laEmpty .btn,.ps-model .btn { min-height:44px; margin-top:8px; }
+  #laResults[hidden] { display:none; }
+  .ps-model { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:12px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.55; overflow-wrap:anywhere; }
+  .ps-model b { display:block; color:var(--txt); font-size:16px; }
   #laList .ms-row .r1,#laList .ms-group-head .r1 { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:4px 12px; }
   #laList .ms-row .nm,#laList .ms-group-head .nm { min-width:0; flex:initial; }
   #laList .ms-row .r1 > span:last-child,#laList .ms-group-head .r1 > span:last-child { text-align:right; }
@@ -1344,11 +1349,11 @@
     </div>
   </div>
   <div style="padding:0 20px 16px">
-    <div class="mapsplit">
+    <div id="laEmpty" role="status" aria-live="polite"></div>
+    <div class="mapsplit" id="laResults">
       <div class="ms-list" id="laList"></div>
       <div class="ms-map" id="laMap"></div>
     </div>
-    <p id="laEmpty" style="color:var(--dim)"></p>
   </div>
 </div>
 
@@ -1739,7 +1744,7 @@
     <label>상환기간(년)<br><input id="ln_yrs" type="number" value="30" oninput="calcLoan()" style="width:100%"></label>
   </div>
   <div id="loanOut" style="margin-top:14px"></div>
-  <p style="color:var(--dim);font-size:11px;margin-top:10px">원리금균등 기준. 취득세·중개비 등 부대비용은 제외(개략 계산).</p>
+  <p style="color:var(--dim);font-size:14px;margin-top:10px">원리금균등 기준입니다. 필요 현금에 예상 취득세와 중개비를 포함했습니다.</p>
 </dialog>
 
 <dialog id="histDlg" style="width:680px;max-width:92vw;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--txt)">
@@ -4549,9 +4554,22 @@ function renderAllListings(){
     _laPricePass(x) && _laSalePass(x));
   rows=rows.slice().sort(_laCompareRows);
   _laRenderHoldSummary(rows);
-  document.getElementById('laEmpty').textContent = rows.length?'':_laAccessDenied?
-    '일반·급매 매물은 지정된 개인 계정에서만 보입니다. 이 0건은 전체 매물이 없다는 뜻이 아닙니다.':
-    '조건에 맞는 매물이 없습니다. 유형·지역 가격대·가격 조건을 넓혀 보세요.';
+  const empty=document.getElementById('laEmpty'), results=document.getElementById('laResults');
+  empty.replaceChildren();
+  const wasHidden=results.hidden;
+  results.hidden=!rows.length;
+  if(!rows.length){
+    const message=document.createElement('div');
+    message.textContent=_laAccessDenied
+      ? '일반·급매 매물은 지정된 개인 계정에서만 보입니다. 단지를 검색해 실거래를 확인하세요.'
+      : '조건에 맞는 매물이 없습니다. 지역이나 가격 범위를 넓혀 보세요.';
+    const button=document.createElement('button');
+    button.type='button'; button.className='btn'; button.textContent='단지 실거래 찾기';
+    button.onclick=openComplexFind;
+    empty.append(message,button);
+  }else if(wasHidden){
+    requestAnimationFrame(()=>_ms.laMap?.map?.invalidateSize?.());
+  }
   const typeBadge=t=>`<span class="pill" style="background:transparent;color:${_LA_COLOR[t]};border-color:${_LA_COLOR[t]}33;font-size:10px;font-weight:600">${t}</span>`;
   const rowBadge=x=>`${_SALE_TYPES.includes(x['유형'])?'':typeBadge(x['유형'])} ${x['시그널']&&x['시그널']!=='HELD'?regionSignalBadge(x['시그널']):''}`;
   mapSplit('laList','laMap',rows,{
@@ -4652,6 +4670,7 @@ function renderMsList(mapId, indices){
   st.listGroups=groups;
   st.openGroupKeys=st.openGroupKeys||new Set();
   listEl.innerHTML='';
+  if(!items.length) return;
   const hint=document.createElement('div'); hint.className='ms-viewport-hint';
   const groupedCount=opt.groupKey?groups.filter(group=>group.indices.length>1).length:0;
   hint.textContent=`${st.locating?'매물':'지도 영역'} ${indices.length}건${groupedCount?` · ${groupedCount}개 묶음`:''}${showSections?' · 유형별로 정렬':''}${st.locating?' · 위치 표시 중':''}`;
@@ -5664,7 +5683,7 @@ function subAddr(addr, region){
 // 청약 진행상태 배지 (라이프사이클 색상 + D-day)
 function psStatusBadge(st, dday){
   if(!st) return '–';
-  const col = {'접수중':'#16a34a','접수예정':'var(--accent)','발표대기':'#ea580c','계약중':'#7c3aed','완료':'#64748b','공고':'#94a3b8'}[st]||'#94a3b8';
+  const col = {'접수중':'#16a34a','접수예정':'var(--accent)','발표대기':'#ea580c','당첨발표':'#315bb5','계약예정':'#7c3aed','계약중':'#7c3aed','완료':'#64748b','공고':'#94a3b8'}[st]||'#94a3b8';
   const dd = (dday!=null && dday>=0 && st!=='완료') ? ` D-${dday}` : '';
   return `<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;background:${col}22;color:${col};border:1px solid ${col}55">${st}${dd}</span>`;
 }
@@ -5676,9 +5695,9 @@ function renderPresale(){
   renderTeukgong();
   renderMtFilter('psMtFilter', renderPresale);
   const showPast = document.getElementById('psShowPast').checked;
-  const statusOrder = {'접수중':0,'접수예정':1,'발표대기':2,'계약중':3,'완료':4,'공고':5};
+  const statusOrder = {'접수중':0,'접수예정':1,'발표대기':2,'당첨발표':3,'계약예정':4,'계약중':5,'완료':6};
   const rows = _presaleList
-    .filter(r => showPast ? ['접수중','접수예정','발표대기','계약중','완료'].includes(r['상태'])
+    .filter(r => showPast ? Object.hasOwn(statusOrder,r['상태'])
       : r['상태']==='접수예정')
     .filter(r => inFocus(r['지역']||'') && _mtPass(r['시그널']||'HELD',r['지역급지']||null,r,'psMtFilter'))
     .sort((a,b)=>(statusOrder[a['상태']]??6)-(statusOrder[b['상태']]??6));
@@ -5702,24 +5721,41 @@ function renderPresale(){
     complexDetail:false,
   });
 }
-// 평형별 분양가·특공·메리트를 elId 컨테이너에 채움 (드릴다운용)
+// 공급면적과 주변 전용면적을 섞지 않고 공고의 최고 금액만 보여 준다.
 async function loadPsTypes(no, elId){
-  const d = await (await fetch('/api/presale/'+encodeURIComponent(no)+'/types')).json();
+  await Promise.resolve(); // 상세 행이 삽입된 뒤 해당 행만 갱신한다.
   const el=document.getElementById(elId); if(!el) return;
-  const eok=n=>(!n||n<=0)?'–':(n/10000).toFixed(2)+'억';
-  const ts=d.types||[];
-  if(!ts.length){ el.innerHTML='평형별 데이터가 없습니다.'; return; }
-  const rows=ts.map(t=>{ const m=t['메리트'];
-    const mtxt=m==null?'':`<span style="color:${m<0?'#16a34a':'#dc2626'};font-weight:700">시세대비 ${m>0?'+':''}${m}%</span>`;
-    const spc=Object.entries(t['특공유형']||{}).map(([k,v])=>`${k} ${v}`).join(' · ');
-    return `<tr><td class="l">${t['주택형']} <span style="color:var(--dim)">(${t['평']}평)</span></td>
-      <td><b>${eok(t['분양가'])}</b></td><td style="color:var(--dim)">${t['분양평단가']?t['분양평단가']+'만/평':'–'}</td>
-      <td>${mtxt}</td><td class="l" style="font-size:11px;color:var(--dim)">${spc||'일반 '+t['일반세대']}</td>
-      <td>${t['분양가']?loanBtn(t['분양가'],t['주택형']):''}</td></tr>`;}).join('');
-  const mref=d['지역평단가']?`주변시세 ${d['지역평단가']}만/평 기준 · 메리트 음수=저렴`:'주변시세 미상';
-  el.innerHTML=`<div style="font-size:11px;margin-bottom:4px">${mref}</div>
-    <table style="width:100%"><thead><tr style="font-size:11px;color:var(--dim)">
-    <th class="l">주택형</th><th>분양가</th><th>평단가</th><th>시세대비</th><th class="l">특별공급</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+  try {
+    const response=await fetch('/api/presale/'+encodeURIComponent(no)+'/types');
+    if(!response.ok) throw new Error();
+    const {types}=await response.json();
+    if(!Array.isArray(types)) throw new Error();
+    el.textContent=types.length?'주택형별 최고 분양가':'공고에 등록된 주택형이 없습니다.';
+    for(const type of types){
+      const row=document.createElement('div'), info=document.createElement('div'), title=document.createElement('b');
+      row.className='ps-model';
+      const amount=Number(type['분양가']), label=type['주택형']||'주택형 미표기';
+      const supply=Number(type['공급면적']);
+      title.textContent=label+' · '+(amount>0?amount.toLocaleString('ko-KR')+'만원':'가격은 공고 확인');
+      const details=Object.entries(type['특공유형']||{}).map(([key,n])=>key+' '+n+'세대');
+      if(supply>0) details.unshift('공급 '+supply+'㎡');
+      if(type['일반세대']>0) details.push('일반 '+type['일반세대']+'세대');
+      info.append(title,details.join(' · ')); row.append(info);
+      if(amount>0){
+        const action=document.createElement('button');
+        action.type='button'; action.className='btn'; action.textContent='대출 계산';
+        action.onclick=e=>{ e.stopPropagation(); openLoanCalc(amount,label); };
+        row.append(action);
+      }
+      el.append(row);
+    }
+  }catch{
+    el.textContent='분양가를 불러오지 못했습니다. ';
+    const retry=document.createElement('button');
+    retry.type='button'; retry.className='btn'; retry.textContent='다시 시도';
+    retry.onclick=e=>{ e.stopPropagation(); retry.disabled=true; loadPsTypes(no,elId); };
+    el.append(retry);
+  }
 }
 
 let _rpcGeneration=0, _rpcMapPrices={};
