@@ -101,6 +101,7 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False):
         if failure:
             return {"status": "failed", "items": [], "error": failure}
         items, total, pages = [], None, 0
+        fingerprints = set()
         deadline = time.monotonic() + 90
         error = None
         while pages < 100 and time.monotonic() < deadline:
@@ -127,8 +128,19 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False):
                     if error == "quota_exhausted":
                         db.kv_set(_quota_key(key), True)
                     break
-                total = int(root.findtext(".//totalCount"))
+                count = int(root.findtext(".//totalCount"))
+                reported = root.findtext(".//pageNo")
+                if (total is not None and total != count) or (reported and int(reported) != pages):
+                    error = "inconsistent_pages"
+                    break
+                total = count
                 batch = list(root.iter("item"))
+                if batch and (pages > 1 or len(batch) < count):
+                    fingerprint = sha256(b"".join(ET.tostring(row) for row in batch)).digest()
+                    if fingerprint in fingerprints:
+                        error = "repeated_page"
+                        break
+                    fingerprints.add(fingerprint)
                 items.extend(batch)
                 if len(items) == total:
                     break

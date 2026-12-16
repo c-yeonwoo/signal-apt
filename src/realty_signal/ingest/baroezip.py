@@ -59,17 +59,25 @@ def fetch_market_with_status(lat1: float, lng1: float, lat2: float, lng2: float,
         raw = urllib.request.urlopen(  # noqa: S310
             urllib.request.Request(
                 f"{_URL}?{urllib.parse.urlencode(q)}", headers=_HDR), timeout=25).read()
-        data = jsonx.loads(raw).get("data", [])
+        data = jsonx.loads(raw).get("data")
         if not isinstance(data, list):
             return [], "응답 data가 목록 형식이 아님"
     except Exception as e:  # noqa: BLE001 - 호출자는 원천 장애를 표시해야 한다
         return [], f"{type(e).__name__}: {str(e)[:160]}"
 
     out = []
+    eligible = 0
     for grp in data:
+        if (not isinstance(grp, dict) or not isinstance(grp.get("market_data"), list)
+                or not isinstance(grp.get("apt_list") or {}, dict)
+                or any(not isinstance(item, dict) for item in grp["market_data"])):
+            return [], "단지별 매물 응답 형식 오류"
         al = grp.get("apt_list", {}) or {}
         has_cert = bool(al.get("has_certified"))
         for m in grp.get("market_data", []) or []:
+            if m.get("trade_type") not in (None, "", "trade"):
+                continue
+            eligible += 1
             호가 = m.get("deal_amount")
             if not 호가:
                 continue
@@ -93,6 +101,8 @@ def fetch_market_with_status(lat1: float, lng1: float, lat2: float, lng2: float,
                 "lng": al.get("longitude") or m.get("longitude"),
                 "naver_id": m.get("original"),               # 네이버 매물 id
             }))
+    if eligible and not out:
+        return [], "매매 호가 누락"
     return out, None
 
 

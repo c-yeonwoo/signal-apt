@@ -109,3 +109,12 @@ def test_listing_timing_certified_status_is_not_price_bonus():
     assert "인증 표시" in r.reasons_text
     assert "동일 면적·조건 가격 비교 필요" in r.reasons_text
     assert r.confidence <= 0.5
+
+
+def test_missing_results_and_bad_rows_do_not_replace_good_cache_with_zero():
+    for payload in [{}, {"data": [None]}, {"data": [{}]}, {"data": [{"market_data":[{}]}]}]:
+        with patch("realty_signal.ingest.baroezip.urllib.request.urlopen", return_value=_fake_response(payload)):
+            rows, error = baroezip.fetch_market_with_status(1, 2, 3, 4)
+            assert not rows and error
+    with patch("realty_signal.ingest.baroezip.urllib.request.urlopen", return_value=_fake_response({"data":[]})):
+        assert baroezip.fetch_market_with_status(1, 2, 3, 4) == ([], None)

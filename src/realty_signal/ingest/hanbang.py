@@ -133,26 +133,33 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
             groups = _request("/mptl/atlfsl/atlfslList", payload)["data"]
             if not isinstance(groups, dict) or not all(isinstance(g, list) for g in groups.values()):
                 raise ValueError("매물 목록 형식이 예상과 다릅니다")
+            batch = [raw for group in groups.values() for raw in group]
+            raw_count = len(batch)
+            fresh = {}
+            for raw in batch:
+                if not isinstance(raw, dict):
+                    raise ValueError("매물 행 형식 오류")
+                item = normalize(raw)
+                if item is None:
+                    if raw.get("delYn") == "Y" or raw.get("useYn") == "N":
+                        continue
+                    if not raw.get("atlfslKndCd") or not raw.get("dlngSeCd") or (
+                            raw.get("atlfslKndCd") == "01" and raw.get("dlngSeCd") == "A1"):
+                        raise ValueError("매매 필수 정보 누락")
+                    continue
+                if item["hanbang_id"] not in seen:
+                    fresh[item["hanbang_id"]] = item
+            if page > 1 and raw_count and not fresh:
+                raise ValueError("다음 페이지의 새 매물을 확인하지 못했습니다")
         except Exception:
             if not listings:
                 raise
-            # Earlier pages remain usable but this district is not complete.
+            # Never publish a broken page as a completed region.
             return listings, {"ok": True, "pages": page - 1, "complete": False,
                               "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
                               "capped": False, "interrupted": True}
-        before = len(seen)
-        raw_count = 0
-        for group in groups.values():
-            raw_count += len(group)
-            for raw in group:
-                if not isinstance(raw, dict):
-                    continue
-                item = normalize(raw)
-                if item and item["hanbang_id"] not in seen:
-                    seen.add(item["hanbang_id"])
-                    listings.append(item)
-        if page > 1 and raw_count and len(seen) == before:
-            break
+        listings.extend(fresh.values())
+        seen.update(fresh)
         if raw_count < page_size:
             complete = True
             break
