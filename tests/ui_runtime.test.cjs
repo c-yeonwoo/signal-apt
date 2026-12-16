@@ -9,11 +9,20 @@ const extract = (start, end) => html.slice(html.indexOf(start), html.indexOf(end
 
 function reportFunctions() {
   const ctx=vm.createContext({});
-  vm.runInContext(signalV2.slice(signalV2.indexOf('const esc ='),signalV2.indexOf('const enabled =')) +
+  vm.runInContext(extract('function formatManwon(', 'const _eok =') +
+    signalV2.slice(signalV2.indexOf('const esc ='),signalV2.indexOf('const enabled =')) +
     signalV2.slice(signalV2.indexOf('function listingPriceSummary('),signalV2.indexOf('function listingComplexContext(')) +
     signalV2.slice(signalV2.indexOf('function listingBudgetSummary('),signalV2.indexOf('function showReportDrawer(')),ctx);
   return ctx;
 }
+
+test('asking prices, cash, and comparable medians retain their original precision', () => {
+  const ctx=reportFunctions();
+  for (const [value,display] of [[50000,'5억원'],[50001,'5억 1만원'],[50999.5,'5억 999.5만원'],
+    ['49870','4억 9,870만원'],[45,'45만원'],[0,'0원'],[null,'–'],['','–'],[true,'–'],[NaN,'–'],[-100,'–']]) {
+    assert.equal(ctx.formatManwon(value),display);
+  }
+});
 
 test('report price bars share a zero baseline and do not invent a recommendation', () => {
   const ctx=reportFunctions();
@@ -21,7 +30,7 @@ test('report price bars share a zero baseline and do not invent a recommendation
   const result=ctx.listingPriceChart({asking_manwon:45000},price);
   assert.match(result,/width:90%/);
   assert.match(result,/width:100%/);
-  assert.match(result,/이 매물 호가[\s\S]*4\.50억[\s\S]*실거래 중앙값[\s\S]*5\.00억/);
+  assert.match(result,/이 매물 호가[\s\S]*4억 5,000만원[\s\S]*실거래 중앙값[\s\S]*5억원/);
   assert.match(result,/적정 매수가를 뜻하지 않습니다/);
   for (const item of [{asking_manwon:45000,stale:true},{asking_manwon:45000,source_conflict:true},
     {asking_manwon:null},{asking_manwon:NaN},{asking_manwon:-1}]) {
@@ -48,7 +57,7 @@ test('report price states retain uncertainty and escape source-provided text', (
 test('report budget distinguishes no headroom, excess and profile outage', () => {
   const ctx=reportFunctions();
   assert.match(ctx.listingBudgetSummary({status:'within',gap_manwon:0},[]),/<strong>0원<\/strong> 남습니다/);
-  assert.match(ctx.listingBudgetSummary({status:'above',gap_manwon:-2000},[]),/2,000만 원/);
+  assert.match(ctx.listingBudgetSummary({status:'above',gap_manwon:-2000},[]),/2,000만원/);
   assert.match(ctx.listingBudgetSummary({status:'within',gap_manwon:null},[]),/내 자금을 입력/);
   assert.match(ctx.listingBudgetSummary({status:'within',gap_manwon:1000},['buyer_profile_unavailable']),/불러오지 못했어요/);
   const conflict=ctx.listingBudgetSummary({status:'unknown',reason_code:'source_conflict',reason:'원천 충돌'},[]);

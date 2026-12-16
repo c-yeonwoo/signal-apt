@@ -24,7 +24,8 @@ CLAUDE = REPO / "CLAUDE.md"
 # DESIGN.md §2 가 정본으로 옮겨 적어야 하는 토큰
 _TRACKED = [
     "--bg", "--panel", "--line", "--txt", "--dim",
-    "--accent", "--accent-ink",
+    "--accent", "--accent-ink", "--accent-hover", "--accent-weak",
+    "--ring", "--control-line", "--ink-blue", "--mint",
     "--sig-strong", "--sig-buy", "--sig-watch", "--sig-neutral", "--sig-sell",
     "--quick", "--success", "--danger", "--warn",
 ]
@@ -98,11 +99,46 @@ def test_docs_do_not_claim_demand_ladder_is_the_trigger():
         )
 
 
-def test_claude_md_describes_home_as_responsive_three_column_layout():
-    """CLAUDE.md 의 홈 서술이 실제 관심·시장·행동 3열 구조와 맞아야 한다."""
+def test_home_layout_matches_documentation():
     html = INDEX.read_text(encoding="utf-8")
-    assert "dash-col-me" in html and "dash-col-market" in html and "dash-actions" in html
-    assert 'grid-template-areas:"complex market actions"' in html
-    text = CLAUDE.read_text(encoding="utf-8")
-    assert "상단 3장이 주간 축" not in text, "홈을 '3장 세로'로 적은 옛 서술이 되살아났다"
-    assert "3열" in text, "CLAUDE.md 가 홈 3열 구조를 설명하지 않는다"
+    assert 'class="dash-primary"' in html and "dash-actions" not in html
+    assert 'grid-template-areas:"complex market"' in html
+    assert 'grid-template-areas:"complex" "market"' in html
+    home = CLAUDE.read_text(encoding="utf-8").split("## 홈 =", 1)[1].split("\n## ", 1)[0]
+    assert "**2열**" in home and "760px 이하" in home and "3열" not in home
+
+
+def _luminance(color: str) -> float:
+    def linear(pair: str) -> float:
+        srgb = int(pair, 16) / 255
+        return srgb / 12.92 if srgb <= 0.04045 else ((srgb + 0.055) / 1.055) ** 2.4
+
+    return sum(weight * linear(color[i:i + 2])
+               for i, weight in ((1, 0.2126), (3, 0.7152), (5, 0.0722)))
+
+
+@pytest.mark.parametrize("background", ["--panel", "--bg", "--accent-weak"])
+def test_palette_contrast(background):
+    root = _root_tokens()
+
+    def contrast(foreground, surface):
+        dark, light = sorted(_luminance(root[token]) for token in (foreground, surface))
+        return (light + 0.05) / (dark + 0.05)
+
+    for ink in ("--txt", "--dim", "--ink-blue", "--accent", "--accent-hover",
+                "--sig-strong", "--sig-buy", "--sig-watch", "--sig-neutral",
+                "--sig-sell", "--quick", "--success", "--danger", "--warn"):
+        assert contrast(ink, background) >= 4.5, (ink, background)
+    for edge in ("--ring", "--control-line"):
+        assert contrast(edge, background) >= 3, (edge, background)
+    for action in ("--accent", "--accent-hover"):
+        assert contrast("--accent-ink", action) >= 4.5
+
+
+def test_spacing_and_touch_scale():
+    root = _root_tokens()
+    assert [root["--space-" + name] for name in ("xs", "sm", "md", "lg", "xl", "xxl")] == [
+        "4px", "8px", "12px", "16px", "24px", "32px",
+    ]
+    assert root["--page-inset"] == "clamp(16px,3vw,40px)"
+    assert int(root["--touch"].removesuffix("px")) >= 44

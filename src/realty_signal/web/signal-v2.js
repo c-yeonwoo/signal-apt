@@ -3,10 +3,9 @@
   'use strict';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch =>
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  const money = value => Number.isFinite(Number(value)) && Number(value) > 0
-    ? `${(Number(value) / 10000).toFixed(2)}억` : '가격 미확인';
-  const gapMoney = value => Number(value) === 0 ? '0원' :
-    Number(value) < 10000 ? `${Math.round(Number(value)).toLocaleString('ko-KR')}만 원` : money(value);
+  const money = value => Number.isFinite(Number(value)) && Number(value)>0
+    ? formatManwon(value) : '가격 미확인';
+  const gapMoney = value => formatManwon(value);
   const enabled = name => window._featureFlags?.[name] !== false;
   const risks = {
     sale_weeks_incomplete:'최근 주간 가격 4주가 이어지지 않습니다',
@@ -218,14 +217,14 @@
        !item.exclusive_m2 || !['일반매물','급매','찐매물'].includes(item.kind) ||
        ![finance.cash,finance.monthly,finance.monthly_plus_one,finance.rate,finance.years]
          .every(v=>Number.isFinite(v)&&v>=0))return '';
-    const fmt=n=>Number(n).toLocaleString('ko-KR')+'만원';
+    const fmt=formatManwon;
     const caution=finance.needs_income?'소득 확인 필요 · ':finance.shortfall>0?'현금 '+fmt(finance.shortfall)+' 부족 · ':'';
     return '<section class="lr-finance" aria-label="저장한 자금 기준 추정">'+
       '<div>필요 현금 <strong>'+fmt(finance.cash)+'</strong></div>'+
-      '<div>기존 대출 포함 월 <strong>'+fmt(finance.monthly)+'</strong></div>'+
-      '<p>'+caution+'저장 금리 연 '+(finance.rate*100).toFixed(2)+'% · '+finance.years+
+      '<div>월 상환액 <strong>'+fmt(finance.monthly)+'</strong></div>'+
+      '<p>'+caution+'연 '+(finance.rate*100).toFixed(2)+'% · '+finance.years+
       '년 · 금리 1%p 상승 시 월 '+fmt(finance.monthly_plus_one)+'</p>'+
-      '<p>취득·이사·수리 비용을 포함한 추정입니다. 최신 규제·세율과 대출 승인은 별도 확인하세요.</p></section>';
+      '<p>저장한 조건으로 계산한 추정액입니다. 월 상환액은 기존 대출을, 필요 현금은 취득·이사·수리 비용을 포함합니다. 세율과 대출 가능 여부는 별도 확인하세요.</p></section>';
   }
 
   function showReportDrawer(origin) {
@@ -529,7 +528,7 @@
             <button type="button" class="btn" data-v2-explain="easy">쉽게 설명</button>
             <button type="button" class="btn" data-v2-explain="counterevidence">반대 근거</button>
             <div id="v2ListingExplanation" role="status" aria-live="polite"></div></div>` : ''}</details>`;
-      body.innerHTML = `<header class="v2-report-heading"><p class="v2-eyebrow">${isAuction ? '경매 후보 · 법원 원문 확인 전' : '매물 분석'}</p>
+      body.innerHTML = `<header class="v2-report-heading">${isAuction ? '<p class="v2-eyebrow">경매 후보 · 법원 원문 확인 전</p>' : ''}
         <h2>${esc(item.name || '매물')}</h2><p class="lr-address">${esc([item.region_sido, item.region].filter(Boolean).join(' ') || '지역 확인 필요')}</p>
         <div class="lr-heading-price"><div><span>${isAuction ? '최저매각가' : item.stale ? '지난 수집 호가' : item.source_conflict ? '확인 필요한 수집 호가' : '매매 호가'}</span><p class="v2-report-price">${money(item.asking_manwon)}</p></div>
           <div class="lr-property-facts">${item.exclusive_m2 ? `<b>전용 ${esc(item.exclusive_m2)}㎡</b><span>약 ${esc((Number(item.exclusive_m2) / 3.3058).toFixed(1))}평 · 전용 기준</span>` : ''}${item.floor != null ? `<span>${esc(item.floor)}층</span>` : ''}</div></div>
@@ -537,7 +536,7 @@
         ${!isAuction?listingFinance(report):''}
         <div class="lr-actions">${watchAction(item)}${isAuction
           ? '<button type="button" class="btn" id="v2AuctionCalc">내 입찰 상한 계산</button>'
-          : '<button type="button" class="btn" id="v2ListingCompare">비교함에 담기</button><button type="button" class="btn" id="v2OpenCompare">비교함 열기</button>'}</div></header>
+          : '<button type="button" class="btn primary" id="v2ListingCompare">비교함에 담기</button><button type="button" class="btn" id="v2OpenCompare">비교함 열기</button>'}</div></header>
         ${!isAuction ? `<nav class="lr-nav" aria-label="리포트 항목 바로가기">
           <button type="button" data-report-section="lrPrice">가격 비교</button><button type="button" data-report-section="lrBudget">내 예산</button>
           <button type="button" data-report-section="lrLocation">입지</button><button type="button" data-report-section="lrChecklist">체크리스트</button></nav>` : ''}
