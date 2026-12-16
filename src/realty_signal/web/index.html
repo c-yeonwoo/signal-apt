@@ -1171,6 +1171,48 @@
     .dash-primary { grid-template-columns:minmax(0,1fr); gap:14px; margin-bottom:18px; }
     .dash-layout { grid-template-areas:"complex" "market"; gap:14px; }
   }
+  #view-watch { padding:0; }
+  .find-start,.hc-actions,#hcFinance:not([hidden]),.hc-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .find-start,.hc-actions { margin:12px 0; }
+  #homeCompare,#cxFindDlg { font-size:15px; line-height:1.55; overflow-wrap:anywhere; }
+  #homeCompare { padding:0 0 22px; border-bottom:1px solid var(--line); }
+  #homeCompare :is(button,input),#cxFindDlg :is(summary,input,select,button),#laMapSwitch { min-height:44px; max-width:100%; font-size:15px; white-space:normal; }
+  #hcManual { margin-top:16px; }
+  #hcManual summary { cursor:pointer; color:var(--accent); }
+  #hcManualForm { display:grid; gap:10px; }
+  #hcManualForm label,#hcFinance label { display:grid; gap:4px; min-width:0; }
+  #hcManualForm :is(input,select),#hcFinance input { width:100%; min-width:0; font-size:16px; }
+  #hcFinance:not([hidden]) { margin:14px 0; align-items:end; }
+  #hcFinance label { flex:1 1 104px; max-width:180px; }
+  .hc-row { padding:10px 0; border-bottom:1px solid var(--line); }
+  .hc-row > :first-child { flex:1 1 180px; min-width:0; }
+  .hc-row .hc-pick { text-align:left; padding:8px; border:0; background:transparent; color:var(--txt); cursor:pointer; }
+  .hc-row small,.hc-note { display:block; color:var(--dim); font-size:14px; line-height:1.55; margin:4px 0; }
+  #hcResult table { width:100%; table-layout:fixed; font-size:15px; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  #hcResult :is(th,td) { padding:12px 8px; text-align:right; white-space:normal; overflow-wrap:anywhere; border-bottom:1px solid var(--line); }
+  #hcResult th:first-child { width:32%; text-align:left; font-weight:500; }
+  #hcResult .hc-key { background:var(--accent-weak); font-weight:600; }
+  #hcResult h3 { margin:20px 0 8px; font-size:20px; line-height:1.4; word-break:keep-all; text-wrap:balance; }
+  #laMapSwitch { display:none; }
+  @media (max-width:700px) {
+    #laMapSwitch:not([hidden]) { display:inline-flex; }
+    #groupSubTabs { display:flex; flex:1 1 100%; flex-wrap:nowrap; min-width:0; width:100%; }
+    #groupSubTabs .subtab { min-width:0; flex:1 1 0; padding:6px 2px; font-size:14px; white-space:normal; }
+    #groupSubTabs .subtab small { display:none; }
+    body:not(.v2-report-map) #laResults:not(.show-map) #laMap,#laResults.show-map #laList { display:none; }
+    #laResults.show-map #laMap { height:62dvh; flex:none; width:100%; }
+    #hcResult :is(th,td) { padding:10px 3px; font-size:14px; }
+    #hcResult h3 { font-size:18px; }
+    #homeCompare .hc-actions .btn { flex:1 1 120px; padding:8px; word-break:keep-all; }
+    #homeCompare .hc-actions .btn.primary { flex-basis:150px; }
+    .hc-row > :first-child { flex-basis:140px; }
+  }
+  @media (max-width:310px) {
+    #hcResult table,#hcResult tbody { display:block; }
+    #hcResult tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    #hcResult th:first-child { width:auto; grid-column:1/-1; }
+    #hcResult tr > :nth-child(2) { text-align:left; }
+  }
 </style>
 </head>
 <body class="tab-signal">
@@ -1191,9 +1233,9 @@
   </h1>
   <div class="tabs">
     <button class="tab on" data-group="home" aria-current="page" onclick="switchTab('dashboard')" title="다음 할 일과 확인할 후보">홈</button>
-    <button class="tab" data-group="market" onclick="switchTab('signal')" title="이번 주 동네 판정과 근거">시그널</button>
     <button class="tab" data-group="browse" onclick="switchTab('all')" title="일반·급매·경매·청약 후보를 지도에서 찾기">매물 찾기</button>
-    <button class="tab" data-group="mine" onclick="switchTab('mymap')" title="관심 지도에서 비교하고, 찜한 매물과 조건을 같이 봅니다">내 지도</button>
+    <button class="tab" data-group="mine" onclick="switchTab('watch')" title="직접 본 집과 찜한 매물 비교">비교함</button>
+    <button class="tab" data-group="market" onclick="switchTab('signal')" title="지역 시그널과 가격·수급">시장</button>
   </div>
   <div class="right">
     <button class="navlink" onclick="switchTab('about')" title="시그널 APT란? · 과거 비교·경기국면·용어·데이터출처">가이드</button>
@@ -1223,6 +1265,7 @@
 <div id="view-dashboard" style="display:none;padding:24px 28px 48px;max-width:1440px;margin:0 auto;height:calc(100dvh - var(--hh,70px));overflow:auto;box-sizing:border-box;width:100%">
   <div id="dashHello" style="font-size:24px;font-weight:600;letter-spacing:-0.03em;margin-bottom:6px"></div>
   <div id="dashSub" class="page-sub" style="margin-bottom:20px">관심 지역과 단지의 이번 주 변화</div>
+  <div class="hc-actions"><button type="button" id="dashCompare" class="btn primary" onclick="switchTab('watch')">두 집 비교하기</button></div>
   <div id="dashBody"></div>
 </div>
 
@@ -1296,7 +1339,8 @@
 <div id="view-all" style="display:none">
   <div style="padding:20px 20px 0">
     <h2 class="page-head">매물 찾기</h2>
-    <p class="page-sub">예산에 맞는 집을 찾고, 같은 면적 거래와 비교하세요.</p>
+    <div class="find-start"><button type="button" class="btn" onclick="openComplexFind()">단지 검색 · 호가 입력</button>
+      <button type="button" class="btn" id="laMapSwitch" aria-controls="laMap" aria-pressed="false" onclick="toggleSaleMap()">지도 보기</button></div>
     <div id="listingFocus" role="status" aria-live="polite" style="font-size:12px;color:var(--dim);display:none;margin-bottom:10px"></div>
     <div class="la-toolbar">
       <span id="laTypeChips" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"></span>
@@ -1306,7 +1350,7 @@
         <button type="button" class="chip on" id="laPriceQuickLabel" onclick="toggleLaMore(true)"></button>
         <button type="button" class="chip" aria-label="가격 필터 해제" onclick="resetLaPrice()">×</button>
       </span>
-      <button type="button" class="chip" onclick="SignalV2.openDiscovery()">내 조건으로 찾기</button>
+      <button type="button" class="chip" onclick="SignalV2.openDiscovery('',_mtSelectedRegions('laMtFilter'))">내 조건으로 찾기</button>
       <button type="button" class="chip" id="laMoreBtn" aria-expanded="false" aria-controls="laMoreFilters" onclick="toggleLaMore()">필터</button>
     </div>
     <div id="laSourceWarning" role="status" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;color:#9a3412;font-size:13px;line-height:1.5">
@@ -2063,7 +2107,20 @@
 <!-- 찜한 매물·청약 -->
 <div id="view-watch" style="display:none">
  <div style="max-width:1120px;margin:0 auto;padding:22px 18px 40px">
-  <div class="watch-heading"><h2 class="page-head">내 후보</h2>
+  <div class="watch-heading"><h2 class="page-head">두 집 비교</h2>
+    <section id="homeCompare" aria-label="직접 본 집 비교">
+      <div class="hc-actions"><button type="button" class="btn primary" onclick="openComplexFind()">단지 찾아 호가 입력</button>
+        <button type="button" class="btn" onclick="openBuyingPower()">내 예산 설정</button></div>
+      <div id="hcHomes"></div>
+      <form id="hcFinance" autocomplete="off" hidden>
+        <label>연 금리 (%)<input type="number" name="rate" inputmode="decimal" min="0" max="30" step="0.01" placeholder="저장값"></label>
+        <label>만기 (년)<input type="number" name="years" min="1" max="50" placeholder="저장값"></label>
+        <button type="submit" class="btn">다시 계산</button>
+      </form>
+      <div id="hcResult" role="status" aria-live="polite"></div>
+      <p class="hc-note">직접 입력한 호가는 이 탭에서만 보이며 새로고침하거나 로그아웃하면 지워집니다.</p>
+    </section>
+    <h2 class="page-head">찜한 후보</h2>
     <p class="page-sub" id="watchIntro">매매·청약·경매는 판단 근거가 다릅니다. 같은 유형의 후보끼리 비교하세요.</p>
   </div>
   <div id="watchStatus" role="status" style="font-size:13px;color:var(--dim);margin:10px 0"></div>
@@ -2227,10 +2284,19 @@
 <dialog id="cxFindDlg" style="width:480px;max-width:94vw;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--txt)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
     <h3 style="margin:0;font-size:18px">단지 찾기</h3>
-    <span class="btn" style="padding:2px 11px" onclick="document.getElementById('cxFindDlg').close()">✕</span>
+    <button type="button" class="btn" aria-label="단지 검색 닫기" onclick="document.getElementById('cxFindDlg').close()">닫기</button>
   </div>
-  <input id="cxFindInput" placeholder="단지명 입력 (예: 은마, 상계주공, 헬리오시티)" style="width:100%;margin-bottom:12px" oninput="cxFindDebounced()" onkeydown="if(event.key==='Enter')cxFind()">
-  <div id="cxFindResults" style="max-height:52vh;overflow:auto"></div>
+  <input id="cxFindInput" maxlength="80" aria-label="단지명" autocomplete="off" placeholder="단지명 입력 (예: 은마, 상계주공, 헬리오시티)" style="width:100%;margin-bottom:12px" oninput="cxFindDebounced()" onkeydown="if(event.key==='Enter')cxFind()">
+  <div id="cxFindResults" role="status" style="max-height:42vh;overflow:auto"></div>
+  <details id="hcManual"><summary>단지를 찾을 수 없나요? 직접 입력</summary>
+    <form id="hcManualForm" autocomplete="off">
+      <label>시·군·구<select name="region" required></select></label>
+      <label>단지명<input name="complex" required maxlength="80"></label>
+      <label>전용면적 (㎡)<input type="number" name="area" required min="0.01" max="2000" step="0.01"></label>
+      <label>호가 (만원)<input type="number" name="asking" required min="1" max="5000000"></label>
+      <button type="submit" class="btn primary">비교에 담기</button>
+    </form><div id="hcManualStatus" role="status"></div>
+  </details>
 </dialog>
 
 <dialog id="cmpDlg" style="width:760px;max-width:96vw;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--txt)">
@@ -2532,10 +2598,10 @@ const _GROUPS={
   home:     ['dashboard'],
   market:   ['signal','undervalued'],
   browse:   ['all'],
-  mine:     ['mymap','watch','mypage'],
+  mine:     ['watch','mymap','mypage'],
 };
 const _BROWSE_TOOLS=['auction','redev','general','quicksale','presale','tradeup','report'];
-const _GROUP_LABEL={market:'시장',browse:'매물 찾기', mine:'내 지도'};
+const _GROUP_LABEL={market:'시장',browse:'매물 찾기', mine:'비교함'};
 const _SUBMETA={
   signal:{l:'가격·수급',d:'지역별 추세'},
   undervalued:{l:'지역 가격 비교',d:'면적별 실거래'},
@@ -2591,7 +2657,7 @@ const _LOAD={
     if(window._signalAppReady) loadData().catch(()=>{});},
   undervalued:()=>loadUndervalued(),
   all:()=>loadAllListings(), general:()=>loadGeneralListings(), auction:()=>loadAuction(), quicksale:()=>loadQuicksale(), presale:()=>loadPresale(), redev:()=>loadRedev(),
-  tradeup:()=>tuPrefill(), watch:()=>loadListingWatch(), mymap:()=>drawMyMap(),
+  tradeup:()=>tuPrefill(), watch:()=>{renderHomeComparison();loadListingWatch();}, mymap:()=>drawMyMap(),
   report:()=>{applyProfileDefaults(); if(!document.getElementById('ccCards').children.length) loadConclusion();},
   glossary:()=>renderGlossary(), mypage:()=>fillMyPage(),
 };
@@ -2738,6 +2804,7 @@ async function loadDashboard(){
   if(!_weeklyOpenSent){ _weeklyOpenSent=true; track(EVENTS.WEEKLY_OPEN); }
   const nm=(_userEmail||'').split('@')[0]||'회원';
   document.getElementById('dashHello').textContent=`${nm}님, 이번 주`;
+  document.getElementById('dashCompare').textContent=manualHomes.length?'입력한 집 '+manualHomes.length+'곳 비교 이어보기':'두 집 비교하기';
   const sub=document.getElementById('dashSub');
   if(sub) sub.textContent='관심단지와 지역의 이번 주 변화를 모아 봅니다.';
   const favR=[...(_favs||[])].filter(k=>k.startsWith('region:')).map(k=>k.slice(7));
@@ -3475,9 +3542,10 @@ async function bpConfirm(){
   _profile['연소득']=p.income||0;
   document.getElementById('bpDlg').close();
   toast('매수력을 확정했습니다');
+  if(document.body.classList.contains('tab-watch') && manualHomes.length) calculateHomeComparison();
   if(document.getElementById('view-all')?.style.display!=='none') loadAllListings();
   // V1(타이밍) → V2(매물) 파이프가 실제로 이어지는지 재는 유일한 지점
-  track(EVENTS.BUYING_POWER_CONFIRM, {capital:p.capital, budget:d['매수력']||null});
+  track(EVENTS.BUYING_POWER_CONFIRM);
   _loadBuyingPower(); _loadAsks(); _loadPlan(); _loadLevers(); _loadDashBudget();
 }
 async function _loadAsks(){
@@ -4559,6 +4627,8 @@ function renderAllListings(){
   empty.replaceChildren();
   const wasHidden=results.hidden;
   results.hidden=!rows.length;
+  document.getElementById('laMapSwitch').hidden=!rows.length;
+  document.querySelector('#view-all .find-start button').hidden=!rows.length;
   if(!rows.length){
     const message=document.createElement('div');
     message.textContent=_laAccessDenied
@@ -4764,8 +4834,23 @@ function _msListGroups(items,indices,opt){
   });
   return groups;
 }
+function toggleSaleMap(){
+  const results=document.getElementById('laResults'),button=document.getElementById('laMapSwitch');
+  const show=results.classList.toggle('show-map');
+  button.textContent=show?'목록 보기':'지도 보기';
+  button.setAttribute('aria-pressed',String(show));
+  if(show)requestAnimationFrame(()=>{
+    const st=_ms.laMap;
+    if(!st?.map)return;
+    st.map.invalidateSize?.();
+    if(!st._vpLocked && Object.keys(st.coords||{}).length) st.map.fitBounds(Object.values(st.coords),{maxZoom:15,padding:[24,24]});
+  });
+}
 function applyViewportFilter(mapId, opts){
   const st=_ms[mapId]; if(!st||!st.map||!st.items) return;
+  if(mapId==='laMap' && !document.getElementById('laMap').offsetWidth && !st._vpLocked){
+    st.viewIndices=st.items.map((_,i)=>i); renderMsList(mapId,st.viewIndices); return;
+  }
   st._selectionGen=(st._selectionGen||0)+1;
   opts=opts||{};
   st._vpApplying=true;
@@ -4773,11 +4858,7 @@ function applyViewportFilter(mapId, opts){
   const prevSel=st.sel;
   const b=st.map.getBounds(), indices=[];
   (st.items||[]).forEach((it,i)=>{ const c=st.coords&&st.coords[i];
-    if(c&&b.contains(L.latLng(c[0],c[1]))) indices.push(i); });
-  // 좌표가 아직 없으면(청약·centroid 실패) 뷰포트로 전부 걸러지지 않게 전체 표시
-  if(!indices.length && (st.items||[]).length && !Object.keys(st.coords||{}).length){
-    for(let i=0;i<st.items.length;i++) indices.push(i);
-  }
+    if(!c||b.contains(L.latLng(c[0],c[1]))) indices.push(i); });
   const nextBoundsKey=_boundsKey(b);
   if(st.lastBoundsKey!==nextBoundsKey) st.listLimit=60;
   st.viewIndices=indices; st.lastBoundsKey=nextBoundsKey;
@@ -4859,8 +4940,8 @@ async function mapSplit(listId, mapId, items, opt){
   // 지도 핀을 개선하는 후속 작업이며 첫 카드 표시를 막아서는 안 된다.
   st.coords=coords; st.locating=!!need.length;
   renderMsList(mapId, items.map((_,i)=>i));
-  // 1) 지역중심 폴백 먼저 — 모든 단지에 즉시 핀(클릭/포커스 보장). 지오코딩(느림) 기다리지 않음.
-  if(opt.regionOf && need.length){
+  // 통합 매물은 미확인 위치에 임의 핀을 찍지 않는다. 좌표가 없어도 목록은 유지한다.
+  if(mapId!=='laMap' && opt.regionOf && need.length){
     const miss=[...new Set(need.map(n=>opt.regionOf(items[n.i])).filter(Boolean))];
     if(miss.length){
       try{ const cr=await (await fetch('/api/region-centroids?regions='+encodeURIComponent(miss.join(',')))).json();
@@ -4884,7 +4965,7 @@ async function mapSplit(listId, mapId, items, opt){
       if(gen!==_ms[mapId]._mapSplitGen) return;
       let changed=false;
       need.forEach(n=>{ if(r.coords[n.q]){ coords[n.i]=r.coords[n.q]; fb.delete(n.i); changed=true; } });
-      if(changed){ plotPins(mapId, items, coords, opt, {keepView:true}); applyViewportFilter(mapId); }
+      if(changed){ plotPins(mapId, items, coords, opt, {keepView:mapId!=='laMap'||!!st._vpLocked}); applyViewportFilter(mapId); }
     }catch(e){}
   }
 }
@@ -7049,29 +7130,172 @@ function _sparkMini(vals){
   const pts=vals.map((v,i)=>`${(pad+i*(w-2*pad)/(vals.length-1)).toFixed(1)},${(h-pad-(v-mn)/rng*(h-2*pad)).toFixed(1)}`).join(' ');
   return `<svg viewBox="0 0 ${w} ${h}" width="72" height="18" style="vertical-align:middle;flex-shrink:0"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>`;
 }
+// 직접 본 매물은 계정, URL, 브라우저 저장소에 남기지 않는다.
+const manualHomes=[];
+let hcGeneration=0, hcSearchGeneration=0;
+function hcMoney(n){
+  if(n<10000) return Number(n).toLocaleString('ko-KR')+'만원';
+  const rest=n%10000;
+  return Math.floor(n/10000)+'억'+(rest?' '+rest.toLocaleString('ko-KR')+'만원':'원');
+}
+function addManualHome(candidate,status){
+  if(manualHomes.some(x=>x.name===candidate.name && x.region===candidate.region &&
+      x.region_id===candidate.region_id && x.asking===candidate.asking &&
+      x.exclusive_m2===candidate.exclusive_m2 && x.floor===candidate.floor)){
+    status.textContent='이미 담은 집입니다.'; return;
+  }
+  if(manualHomes.length>=2){status.textContent='비교함에서 한 집을 뺀 뒤 추가해 주세요.';return;}
+  manualHomes.push(candidate);
+  for(const id of ['cxFindDlg','complexDlg']) document.getElementById(id).close();
+  switchTab('watch');
+}
+async function hcRequest(url,body){
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!response.ok) throw new Error(String(response.status));
+  return response.json();
+}
+async function hcEvidence(home,node){
+  const {region,name,asking,exclusive_m2,floor}=home;
+  if(home.manual){node.textContent='직접 입력 · 단지 실거래 미대조';return;}
+  node.textContent='같은 전용면적 거래 확인 중…';
+  try{
+    const q=await hcRequest('/api/complex/'+encodeURIComponent(region)+'/'+encodeURIComponent(name)+'/quote-check',
+      {asking,exclusive_m2,floor});
+    if(q.상태!=='관측비교'||q.입력호가!==asking){
+      node.textContent=q.이유||'같은 면적의 거래 근거가 부족합니다.'; return;
+    }
+    const delta=q.호가차액;
+    node.textContent='거래 '+q.표본수+'건 중앙값 '+hcMoney(q.중앙값)+' · 호가가 '+
+      (delta===0?'같음':hcMoney(Math.abs(delta))+(delta<0?' 낮음':' 높음'))+' · '+(q.거래월범위||'거래월 미확인');
+  }catch{ node.textContent='실거래를 불러오지 못했습니다. 자금 계산은 계속합니다.'; }
+}
+function renderHomeComparison(){
+  const host=document.getElementById('hcHomes'), form=document.getElementById('hcFinance');
+  hcGeneration++;
+  host.replaceChildren();
+  form.hidden=!manualHomes.length;
+  form.onsubmit=e=>{e.preventDefault(); calculateHomeComparison();};
+  document.getElementById('hcResult').replaceChildren();
+  if(!manualHomes.length){
+    form.reset();
+    host.textContent='직접 본 집의 호가를 입력하면 필요한 현금과 월 상환액을 비교할 수 있습니다.';
+    return;
+  }
+  manualHomes.forEach((home,i)=>{
+    const row=document.createElement('div'), title=document.createElement('div'), addr=document.createElement('small');
+    const evidence=document.createElement('small'), remove=document.createElement('button');
+    row.className='hc-row';
+    const letter=i?'B':'A';
+    title.textContent=letter+' · '+home.name+' · '+hcMoney(home.asking);
+    addr.textContent=(home.sido||'')+' '+home.region+' · 전용 '+home.exclusive_m2+'㎡'+(home.floor?' · '+home.floor+'층':'');
+    title.append(addr,evidence);
+    remove.className='btn'; remove.type='button'; remove.textContent='빼기';
+    remove.setAttribute('aria-label',letter+' '+home.name+' 빼기');
+    remove.onclick=()=>{
+      manualHomes.splice(i,1); renderHomeComparison();
+      document.querySelector('#homeCompare .hc-actions button').focus();
+    };
+    row.append(title,remove);host.append(row);hcEvidence(home,evidence);
+  });
+  calculateHomeComparison();
+}
+async function calculateHomeComparison(){
+  const generation=++hcGeneration, form=document.getElementById('hcFinance');
+  const host=document.getElementById('hcResult');
+  const rate=form.elements.rate.value,years=form.elements.years.value;
+  const homes=manualHomes.map(({asking,region,region_id,exclusive_m2})=>({price:asking,region,region_id,exclusive_m2}));
+  host.textContent='같은 자금 조건으로 계산 중…';
+  try{
+    const d=await hcRequest('/api/buying-power/compare',{homes,
+      ...(rate!==''?{rate:Number(rate)/100}:{}),...(years!==''?{years:Number(years)}:{})});
+    if(generation!==hcGeneration) return;
+    if(!d.ready){host.textContent='내 예산 설정에서 사용할 현금을 입력하면 월 부담을 계산할 수 있습니다.';return;}
+    const rows=d.homes;
+    if(rows.length!==homes.length) throw new Error('incomplete');
+    const line=(name,values,key=false)=>'<tr'+(key?' class="hc-key"':'')+'><th scope="row">'+name+
+      '</th>'+values.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>';
+    const amount=key=>rows.map(r=>hcMoney(r[key]));
+    const difference=(k,label)=>{
+      const diff=rows[0][k]-rows[1][k];
+      return label+(diff===0?' 같음':' '+(diff<0?'A':'B')+'가 '+hcMoney(Math.abs(diff))+' 적음');
+    };
+    const title=rows.length===1?'한 집 더 담으면 차이를 비교할 수 있습니다':
+      difference('cash','필요 현금')+' / '+difference('monthly','월 상환액');
+    const source=({manual:'직접 입력',saved:'저장한 금리',example:'예시 금리'})[d.rate_source]||'가정';
+    const note=rows.map(r=>[r.needs_income?'소득 확인':'',r.over_monthly?'월 한도 초과':'',r.shortfall?'현금 부족':''].filter(Boolean).join(' · ')||'은행 확인');
+    const table='<table aria-label="같은 자금 조건으로 본 집별 예상 비용"><thead><tr><th scope="col">구분</th>'+
+      manualHomes.map((h,i)=>'<th scope="col">'+(i?'B':'A')+' · '+esc(h.name)+'</th>').join('')+'</tr></thead><tbody>'+
+      line('호가',homes.map(h=>hcMoney(h.price)))+line('필요 현금',amount('cash'),true)+
+      line('비상금 제외',rows.map(r=>hcMoney(Math.abs(r.remaining))+(r.remaining<0?' 부족':' 남음')))+
+      line('예상 대출',amount('loan'))+line('월 상환액',amount('monthly'),true)+
+      line('금리 +1%p 시 월',amount('monthly_plus_one'))+line('확인할 점',note)+'</tbody></table>';
+    const costs=Object.keys(rows[0].costs||{}).filter(k=>k!=='합계').map(k=>line(esc(k),rows.map(r=>hcMoney(r.costs[k])))).join('');
+    host.innerHTML='<h3>'+esc(title)+'</h3><p class="hc-note">'+source+' 연 '+(d.rate*100).toFixed(2)+'% · '+d.years+
+      '년 · 같은 대출액으로 금리 변화를 비교합니다.</p>'+table+
+      '<p class="hc-note">월 상환액에는 기존 대출을 포함합니다. 최신 대출 규정과 승인 조건은 은행에 확인하세요.</p>'+
+      (costs?'<details><summary>필요 현금 세부 항목</summary><table aria-label="필요 현금 세부 항목"><tbody>'+costs+'</tbody></table></details>':'');
+  }catch(error){
+    if(generation===hcGeneration) host.textContent=error.message==='422'?'지역이나 입력 조건을 다시 확인해 주세요.':'자금 계산을 불러오지 못했습니다. 다시 계산을 눌러 주세요.';
+  }
+}
 // ===== 단지 통합 검색 =====
 let _cxFindT;
 function openComplexFind(){
-  document.getElementById('cxFindResults').innerHTML='<div style="color:var(--dim);font-size:12px">단지명을 입력하세요.</div>';
-  document.getElementById('cxFindDlg').showModal();
-  setTimeout(()=>document.getElementById('cxFindInput').focus(),50);
+  hcSearchGeneration++;clearTimeout(_cxFindT);
+  const input=document.getElementById('cxFindInput');
+  input.value='';
+  document.getElementById('cxFindResults').textContent='단지명을 두 글자 이상 입력하세요.';
+  const manual=document.getElementById('hcManual');
+  manual.open=false;
+  manual.ontoggle=async()=>{
+    if(!manual.open)return;
+    const form=document.getElementById('hcManualForm'),field=form.elements.region,status=document.getElementById('hcManualStatus');
+    form.reset();form.onsubmit=e=>e.preventDefault();
+    form.elements.complex.value=input.value.trim();
+    field.replaceChildren(new Option('지역 선택',''));status.textContent='지역 확인 중…';
+    try{
+      const response=await fetch('/api/v2/discovery/regions');
+      const regions=(await response.json()).regions.filter(r=>r.region_id);
+      if(!response.ok||!regions.length)throw new Error();
+      field.replaceChildren(new Option('지역 선택',''),...regions.map(r=>new Option(r.label,r.region_id)));
+      status.textContent='';
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const r=regions.find(r=>r.region_id===field.value),name=form.elements.complex.value.trim();
+        if(!r||!name){status.textContent='지역과 단지명을 확인해 주세요.';return;}
+        addManualHome({name,region:r.name,sido:r.sido,region_id:r.region_id,manual:true,
+          asking:Number(form.elements.asking.value),exclusive_m2:Number(form.elements.area.value),floor:null},status);
+      };
+    }catch{status.textContent='지역을 확인하지 못했습니다. 잠시 후 다시 열어 주세요.';}
+  };
+  document.getElementById('cxFindDlg').showModal();input.focus();
 }
-function cxFindDebounced(){ clearTimeout(_cxFindT); _cxFindT=setTimeout(cxFind,350); }
+function cxFindDebounced(){ hcSearchGeneration++;clearTimeout(_cxFindT);_cxFindT=setTimeout(cxFind,350); }
 async function cxFind(){
+  clearTimeout(_cxFindT);
+  const generation=++hcSearchGeneration;
   const q=document.getElementById('cxFindInput').value.trim();
   const el=document.getElementById('cxFindResults');
-  if(q.length<2){ el.innerHTML='<div style="color:var(--dim);font-size:12px">2글자 이상 입력하세요.</div>'; return; }
-  el.innerHTML='<div style="color:var(--dim);font-size:12px">검색 중…</div>';
-  let d; try{ d=await (await fetch('/api/complex-search?q='+encodeURIComponent(q))).json(); }catch(e){ el.innerHTML='<div style="color:#dc2626">검색 실패</div>'; return; }
-  if(!(d.results||[]).length){ el.innerHTML='<div style="color:var(--dim);font-size:12px">결과가 없습니다. (실거래 있는 아파트만)</div>'; return; }
-  el.innerHTML=d.results.map(r=>{const n=(r.name||'').replace(/['"\\]/g,''), rg=(r.region||'').replace(/['"\\]/g,'');
-    return `<div style="padding:9px 8px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <div onclick="document.getElementById('cxFindDlg').close();openComplex('${n}','${rg}')" style="cursor:pointer;flex:1;min-width:0">
-        <b style="font-size:14px">${r.name}</b><div style="font-size:11px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.address}</div></div>
-      <span class="pill" style="font-size:11px;color:var(--dim)">${r.region}</span>
-      <span class="btn" style="padding:4px 10px;background:var(--accent);color:#fff;white-space:nowrap" onclick="event.stopPropagation();addToCompare('${n}','${rg}')">＋비교</span>
-      <span class="btn" style="padding:4px 10px;white-space:nowrap" onclick="document.getElementById('cxFindDlg').close();openComplex('${n}','${rg}')">상세 ›</span>
-    </div>`;}).join('');
+  if(q.length<2){el.textContent='두 글자 이상 입력하세요.';return;}
+  el.textContent='단지 검색 중…';
+  try{
+    const response=await fetch('/api/complex-search?q='+encodeURIComponent(q));
+    const data=await response.json();
+    if(generation!==hcSearchGeneration)return;
+    if(!response.ok||data.status==='unavailable')throw new Error();
+    if(!data.results.length){el.textContent='일치하는 단지가 없습니다. 지역을 붙여 검색하거나 직접 입력하세요.';return;}
+    el.replaceChildren();
+    for(const r of data.results){
+      const row=document.createElement('div'),pick=document.createElement('button'),addr=document.createElement('small');
+      row.className='hc-row';pick.type='button';pick.className='hc-pick';
+      pick.textContent=r.name+' · 실거래와 호가 보기';addr.textContent=r.address;pick.append(addr);
+      pick.onclick=()=>{document.getElementById('cxFindDlg').close();openComplex(r.name,r.region,null,r.region_id);};
+      const compare=document.createElement('button');
+      compare.type='button';compare.textContent='단지 비교';compare.className='btn';
+      compare.onclick=()=>addToCompare(r.name,r.region);
+      row.append(pick,compare);el.append(row);
+    }
+  }catch{if(generation===hcSearchGeneration)el.textContent='검색 서비스에 연결하지 못했습니다. 아래에서 직접 입력하세요.';}
 }
 // ===== 단지 비교 =====
 let _cxCur={name:'',region:''};
@@ -7396,15 +7620,16 @@ function _cxSigBanner(cs){
     ${note}
   </div>`;
 }
-async function openComplex(name, region, quote=null){
-  _cxCur={name,region};
+async function openComplex(name, region, quote=null, regionId=null){
+  const current=_cxCur={name,region,regionId};
   updateCxFavBtn();
   const body=document.getElementById('cxBody');
   document.getElementById('cxTitle').textContent=name;
   body.innerHTML='<div style="color:var(--dim);padding:8px 0">국토부 실거래 불러오는 중… (최초 1회 수십초, 이후 7일 캐시)</div>';
   document.getElementById('complexDlg').showModal();
   let d; try{ d=await (await fetch(`/api/complex/${encodeURIComponent(region)}/${encodeURIComponent(name)}`)).json(); }
-  catch(e){ body.innerHTML='<div style="color:#dc2626">불러오기 실패</div>'; return; }
+  catch(e){ if(_cxCur===current) body.textContent='실거래를 불러오지 못했습니다.'; return; }
+  if(_cxCur!==current) return;
   if(d['지원안함']){ body.innerHTML='<div style="color:var(--dim)">이 지역은 실거래 단지 조회를 지원하지 않습니다. (수도권 시군구 위주)</div>'; return; }
   if(d.status==='ambiguous'||d.status==='failed'){
     body.innerHTML=`<p>${esc(d.message||'자료를 확인하지 못했습니다. 거래가 없다는 뜻은 아닙니다.')}</p>`; return;
@@ -7459,9 +7684,10 @@ async function openComplex(name, region, quote=null){
       <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:end">
         <label style="font-size:11px">전용면적<br><select id="cxQuoteArea" class="ctrl">${quoteOpts}</select></label>
         <label style="font-size:11px">매물 층(선택)<br><input id="cxQuoteFloor" type="number" min="1" max="200" step="1" inputmode="numeric" placeholder="예: 12" style="width:85px"></label>
-        <label style="font-size:11px">호가(만원)<br><input id="cxQuoteAmount" type="number" min="1" step="100" inputmode="numeric" placeholder="예: 80000" style="width:120px"></label>
+        <label style="font-size:11px">호가(만원)<br><input autocomplete="off" id="cxQuoteAmount" type="number" min="1" step="100" inputmode="numeric" placeholder="예: 80000" style="width:120px"></label>
         <button id="cxQuoteBtn" type="button" class="btn">거래 근거와 비교</button>
       </div>
+      <button type="button" class="btn primary" id="cxAddHome">두 집 비교에 담기</button>
       <div id="cxQuoteResult" role="status" aria-live="polite" style="font-size:12px;line-height:1.6;margin-top:8px"></div>
     </details>
     <div style="font-size:11px;color:var(--dim);margin-top:10px">국토부 실거래 집계 · 전용면적 반올림 일치, 거래월 차이 3개월 이내만 전세가율·차액 비교. 층·상태 미통제. 갭은 필요현금·실투자금이 아닙니다${d['cached']?' · 캐시(7일)':''}</div>
@@ -7477,6 +7703,21 @@ async function openComplex(name, region, quote=null){
       <div style="font-size:11px;color:var(--dim);margin-top:6px">유튜브·블로그를 모아 요약합니다. 누를 때만 불러오며 결과는 30일 캐시됩니다.</div>
     </div>
     <div id="cxAgents" style="margin-top:6px"></div>`;
+  body.querySelector('#cxAddHome').onclick=()=>{
+    const asking=Number(body.querySelector('#cxQuoteAmount').value);
+    const area=Number(body.querySelector('#cxQuoteArea').value);
+    const raw=body.querySelector('#cxQuoteFloor').value.trim();
+    const floor=raw?Number(raw):null;
+    const status=body.querySelector('#cxQuoteResult');
+    if(!Number.isSafeInteger(asking)||asking<=0||asking>5000000||!(area>0&&area<=2000)){
+      status.textContent='전용면적과 호가를 만원 단위로 확인해 주세요.'; return;
+    }
+    if(floor!==null&&(!Number.isInteger(floor)||floor<1||floor>200)){
+      status.textContent='층은 1~200 사이의 정수로 입력해 주세요.';return;
+    }
+    const candidate={name,region,asking,exclusive_m2:area,floor,region_id:current.regionId||null};
+    addManualHome(candidate,status);
+  };
   body.querySelector('#cxQuoteBtn').onclick=async()=>{
     const result=body.querySelector('#cxQuoteResult');
     const asking=Number(body.querySelector('#cxQuoteAmount').value);
@@ -7502,6 +7743,10 @@ async function openComplex(name, region, quote=null){
         <span style="color:var(--dim)">${q['입력층']==null?'층·':'±2층 이외 층 차이·'}집 상태·거래 시점·취득비용 미보정. 차이가 곧 할인율이나 매수 권고는 아닙니다.</span>`;
     }catch(e){result.textContent='비교 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.';}
   };
+  if(regionId&&!quote){
+    body.querySelector('#cxQuoteDetails').open=true;
+    body.querySelector('#cxQuoteAmount').focus();
+  }
   if(quote){
     body.querySelector('#cxQuoteDetails').open=true;
     const result=body.querySelector('#cxQuoteResult');
@@ -8348,7 +8593,7 @@ async function authSubmit(){
   if(signup) track('signup');
   await startApp(signup);
 }
-async function logout(){ await fetch('/api/auth/logout',{method:'POST'}); location.reload(); }
+async function logout(){ manualHomes.length=0; renderHomeComparison(); await fetch('/api/auth/logout',{method:'POST'}); location.reload(); }
 function saveOnboarding(){
   const v=id=>document.getElementById(id).value;
   _profile={주택수:+v('ob_own'), 무주택기간:+v('ob_nohouse'), 가용자본:+v('ob_capital')||0,
@@ -9377,7 +9622,9 @@ async function startApp(needOnboard){
     <form id="v2DiscoverForm" class="v2-form">
       <div class="v2-discover-primary">
         <label>호가 상한 · 만원<input name="max_price_manwon" type="number" min="1" step="1" placeholder="예: 60000"></label>
-        <div><label>지역<select name="region_code" aria-describedby="v2DiscoverRegionStatus"><option value="">전체 지역 · 선택 안 함</option></select></label>
+        <div><label>지역 선택<select name="region_code" aria-describedby="v2DiscoverRegionStatus"><option value="">전체 지역 · 선택 안 함</option></select></label>
+          <button id="v2RegionAdd" class="btn" type="button">지역 추가</button>
+          <div id="v2RegionChips" class="region-picks" aria-label="추가한 지역"></div>
           <p class="v2-muted" id="v2DiscoverRegionStatus" role="status">지역 목록을 확인합니다.</p></div>
         <label>지역 조건<select name="region_mode"><option value="prefer">선호 · 다른 지역도 보기</option><option value="must">필수 · 이 지역만</option></select></label>
       </div>

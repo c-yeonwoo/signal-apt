@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Request, Query
+from fastapi import APIRouter, Body, HTTPException, Request, Query
+from pydantic import BaseModel, ConfigDict, Field
 
 router = APIRouter(tags=["personal"])
 
@@ -74,6 +75,54 @@ def price_scenario(request: Request, price: float = Query(ge=0, le=5_000_000),
     p = app_api._buyer_params(profile, region=name, ltv=ltv, rate=rate, years=years, sido=sido)
     return {**buying_power.for_price(price, p), "ready": p.capital > 0,
             "안내": buying_power.notes(p, price), "지역식별": status, "지역코드": code}
+
+
+class HomeCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    price: int = Field(gt=0, le=5_000_000)
+    exclusive_m2: float = Field(gt=0, le=2000)
+    region: str = Field(min_length=1, max_length=80)
+    region_id: str | None = Field(default=None, pattern=r"^kb:[0-9]{10}$")
+
+
+class HomeComparison(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    homes: list[HomeCandidate] = Field(min_length=1, max_length=2)
+    rate: float | None = Field(default=None, ge=0, le=0.3)
+    years: int | None = Field(default=None, ge=1, le=50)
+
+
+@router.post("/api/buying-power/compare")
+def compare_homes(request: Request, data: HomeComparison):
+    """Compare at most two manually entered homes under one read of the same profile."""
+    from realty_signal import api as app_api, buying_power, db
+    uid = app_api._uid(request)
+    if not uid:
+        raise HTTPException(401, "로그인이 필요합니다.")
+    profile = db.profile_get(uid) or {}
+    params = app_api._buyer_params(profile, rate=data.rate, years=data.years)
+    if not params.capital:
+        return {"ready": False, "reason": "capital_required"}
+    rows = []
+    for home in data.homes:
+        region, sido, code, status = app_api._finance_region_choice(home.region, home.region_id)
+        if status != "verified":
+            raise HTTPException(422, "집의 시·군·구를 다시 확인해 주세요.")
+        actual = app_api._buyer_params(profile, rate=params.rate, years=params.years,
+                                       region=region, sido=sido, big_area=home.exclusive_m2 > 85)
+        result = buying_power.for_price(home.price, actual)
+        payment = buying_power.monthly_payment(result["대출"], actual.rate + .01, actual.term())
+        rows.append({"region_id": code, "cash": result["필요현금"], "shortfall": result["부족"],
+                     "remaining": -result["부족"] if result["부족"] else result["잔여현금"] - result["비상자금"],
+                     "monthly": result["총월상환"], "loan": result["대출"],
+                     "monthly_plus_one": round(payment + actual.existing_debt_annual / 12),
+                     "needs_income": result["확인필요"], "costs": result["비용"],
+                     "over_monthly": actual.monthly_budget is not None
+                     and result["총월상환정밀"] > actual.monthly_budget})
+    saved_rate = ((profile.get("매수력") or {}).get("가정") or {}).get("금리")
+    return {"ready": True, "homes": rows, "rate": params.rate, "years": params.term(),
+            "rate_source": "manual" if data.rate is not None else "saved" if saved_rate else "example",
+            "policy": result["정책검증"]}
 
 
 @router.post("/api/buying-power/confirm")

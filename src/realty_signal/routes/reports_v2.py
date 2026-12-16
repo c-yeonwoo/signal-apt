@@ -316,8 +316,12 @@ def _discovery_regions() -> list[dict]:
         name = next(iter(names))
         source_sido = md.SIDO_LABELS.get(code[:2])
         if source_sido:
-            options.append({"code": code, "name": name, "sido": source_sido,
-                            "label": f"{source_sido} · {name}"})
+            row = {"code": code, "name": name, "sido": source_sido,
+                   "label": f"{source_sido} · {name}"}
+            raw = str(source.codes[name])
+            if len(raw) == 10 and raw.isdigit():
+                row["region_id"] = f"kb:{raw}"
+            options.append(row)
     options.sort(key=lambda item: (item["label"], item["code"]))
     return options
 
@@ -335,7 +339,8 @@ def _canonical_discovery_region(spec: dict) -> dict:
     options = _discovery_regions()
     by_code = {option["code"]: option for option in options}
     for key in ("region_code", "prefer_region_code"):
-        if key in spec and spec[key] not in by_code:
+        codes = spec.get(key, [])
+        if any(code not in by_code for code in (codes if isinstance(codes, list) else [codes])):
             raise HTTPException(422, "현재 지역 코드를 확인할 수 없습니다. 지역을 다시 선택해 주세요.")
     for old, new in (("region", "region_code"), ("prefer_region", "prefer_region_code")):
         if not spec.get(old):
@@ -434,7 +439,7 @@ def discovery(request: Request, data: dict = Body(...)):
     if commute_context:
         fingerprint.update(commute=commute_context.get("identity"), commute_status=commute_context["status"])
     region_hint = None
-    if selected_code := spec.get("region_code"):
+    if isinstance(selected_code := spec.get("region_code"), str) and selected_code:
         region_hint = next(({"name": option["name"], "sido": option["sido"]}
                             for option in _discovery_regions() if option["code"] == selected_code), None)
     occupancy = {}

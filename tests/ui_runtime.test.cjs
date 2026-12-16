@@ -329,7 +329,7 @@ test('GTX evidence is opt-in, coexists with map overlays, and separates operatin
 test('inline app scripts parse and signal/listing navigation are separate tasks', () => {
   const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   scripts.filter(Boolean).forEach(script => assert.doesNotThrow(() => new vm.Script(script)));
-  assert.match(html, /data-group="market" onclick="switchTab\('signal'\)"[^>]*>시그널<\/button>/);
+  assert.match(html, /data-group="market" onclick="switchTab\('signal'\)"[^>]*>시장<\/button>/);
   assert.match(html, /data-group="browse" onclick="switchTab\('all'\)"[^>]*>매물 찾기<\/button>/);
   const targets = {groupSubLabel: {}, groupSubTabs: {}, listingFocus: {style: {}}};
   const ctx = vm.createContext({document: {getElementById: id => targets[id]}, location: {hash: '#all'}});
@@ -1085,7 +1085,7 @@ test('listing price filter and budget sort require server-validated buyer fit', 
   assert.doesNotMatch(html, /언제·어디를 볼지/);
   assert.match(html, /시그널·지역 가격 비교<\/b> — 가격·수급 추세와 판정 근거를 먼저 보고/);
   assert.match(html, /id="sigMap"/);
-  assert.match(html, /onclick="switchTab\('signal'\)"[^>]*>시그널</);
+  assert.match(html, /onclick="switchTab\('signal'\)"[^>]*>시장</);
 });
 
 test('mixed listing kinds stay in separate groups before any ranking metric', () => {

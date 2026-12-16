@@ -300,3 +300,31 @@ def test_shortlist_uses_confirmed_budget(client, monkeypatch):
     assert d["확정예산"] is True
     assert d["candidates"][0]["단지"] == "상계주공"
     assert d["candidates"][0]["자금"]["월상환"] > 0
+
+
+def test_home_comparison_uses_same_profile_selected_regions_and_user_rate(client, monkeypatch):
+    from realty_signal import buying_power
+    c, uid = client, db.user_by_email("buyer@example.com")["id"]
+    profile = {"가용자본": 30000, "연소득": 8000, "기대출연원리금": 1200, "비상자금": 4000}
+    db.profile_set(uid, profile)
+    monkeypatch.setattr(md, "current_region_identity", lambda code:
+                        {"name": "노원구", "sido": "서울", "region_id": code, "code": "1135000000"})
+    a = {"region": "노원구", "region_id": "kb:1135000000", "price": 50000, "exclusive_m2": 84.9}
+    b = {**a, "price": 65000, "exclusive_m2": 114.9}
+    url = "/api/buying-power/compare"
+    result = c.post(url, json={"homes": [a, b], "rate": 0.04, "years": 30})
+    assert result.status_code == 200
+    data = result.json()
+    assert data["rate"] == .04 and data["rate_source"] == "manual"
+    for row, home in zip(data["homes"], (a, b)):
+        p = buying_power.params_from_profile(profile, region="노원구", sido="서울", rate=.04,
+                                              years=30, big_area=home["exclusive_m2"] > 85)
+        expected = buying_power.for_price(home["price"], p)
+        assert row["cash"] == expected["필요현금"]
+        assert row["remaining"] == (-expected["부족"] if expected["부족"] else expected["잔여현금"] - 4000)
+        assert row["monthly"] == expected["총월상환"]
+        assert row["monthly_plus_one"] > row["monthly"]
+    assert db.profile_get(uid) == profile
+    assert c.post(url, json={"homes": [a, a, b]}).status_code == 422
+    assert c.post(url, json={"homes": [{**a, "region": "다른구"}]}).status_code == 422
+    assert c.post(url, json={"homes": [a], "rate": 4}).status_code == 422

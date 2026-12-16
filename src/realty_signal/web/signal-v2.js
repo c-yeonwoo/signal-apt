@@ -901,13 +901,38 @@
   });
   document.getElementById('onbDlg')?.addEventListener('close', openInitialLink);
 
-  async function loadDiscoveryRegions(requested = '') {
+  const extraRegions = new Map();
+  function showRegionPicks(){
+    const host=document.getElementById('v2RegionChips');
+    host.replaceChildren();
+    for (const [code,label] of extraRegions){
+      const button=document.createElement('button');
+      button.type='button'; button.className='chip'; button.textContent=label+' ×';
+      button.setAttribute('aria-label',label+' 선택 해제');
+      button.onclick=()=>{ extraRegions.delete(code); showRegionPicks(); };
+      host.append(button);
+    }
+  }
+
+  async function loadDiscoveryRegions(requested = '', selected = []) {
     const generation = ++discoveryRegionGeneration;
     const form = document.getElementById('v2DiscoverForm');
     const field = form.elements.region_code;
     const submit = form.querySelector('[type="submit"]');
     const status = document.getElementById('v2DiscoverRegionStatus');
-    const previous = requested ? '' : field.value;
+    const previous = requested || selected.length ? '' : field.value;
+    if (requested || selected.length) extraRegions.clear();
+    const allowReset = () => {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn'; button.textContent = '지역 조건 없이 찾기';
+      button.onclick = () => {
+        field.value = ''; extraRegions.clear(); showRegionPicks(); submit.disabled = false;
+        status.textContent = '지역 조건을 제외하고 검색합니다.';
+      };
+      status.append(' ', button);
+    };
+    document.getElementById('v2RegionAdd').disabled=true;
+    showRegionPicks();
     field.disabled = true;
     submit.disabled = true;
     status.textContent = '지역 목록을 확인하고 있습니다…';
@@ -925,31 +950,39 @@
         options.filter(option => option.code === previous);
       if (chosen.length === 1) field.value = chosen[0].code;
       field.disabled = !options.length;
-      submit.disabled = !!(requested && chosen.length !== 1);
-      status.textContent = !options.length ? '지역 코드가 확인되지 않아 지역 필터를 잠시 사용할 수 없습니다.' :
-        requested && chosen.length !== 1 ? '선택한 지역을 확인할 수 없습니다. 목록에서 다시 선택해 주세요.' :
-        '서울·인천처럼 이름이 같은 지역도 코드로 구별합니다.';
-      if (!options.length && requested) {
-        const button = document.createElement('button');
-        button.type = 'button'; button.className = 'btn'; button.textContent = '지역 조건 없이 찾기';
-        button.onclick = () => { submit.disabled = false; status.textContent = '지역 조건을 제외하고 검색합니다.'; };
-        status.append(' ', button);
+      let unmatched = false;
+      if (selected.length) {
+        form.elements.region_mode.value='must';
+        for (const key of selected) {
+          const [sido, name] = JSON.parse(key);
+          const matched = options.filter(o=>(!sido || (o.sido || o.label.split(' · ')[0])===sido) &&
+            (o.name===name || (sido && o.name===sido+' '+name)));
+          if (matched.length!==1) unmatched=true;
+          else extraRegions.set(matched[0].code,matched[0].label);
+        }
       }
+      const missing = unmatched || ((requested || previous) && chosen.length !== 1) ||
+        [...extraRegions.keys()].some(code=>!options.some(item=>item.code===code));
+      for(const code of extraRegions.keys()){
+        if(!options.some(item=>item.code===code)) extraRegions.delete(code);
+      }
+      showRegionPicks();
+      document.getElementById('v2RegionAdd').disabled=field.disabled;
+      submit.disabled = !!missing;
+      status.textContent = !options.length ? '지역 코드가 확인되지 않아 지역 필터를 잠시 사용할 수 없습니다.' :
+        missing ? '선택한 지역을 확인할 수 없습니다. 목록에서 다시 선택해 주세요.' :
+        '서울·인천처럼 이름이 같은 지역도 코드로 구별합니다.';
+      if (missing) allowReset();
     } catch (_) {
       if (generation !== discoveryRegionGeneration || !document.getElementById('v2DiscoverDlg').open) return;
       field.disabled = true;
-      submit.disabled = !!requested;
+      submit.disabled = !!requested || !!selected.length || extraRegions.size>0 || !!previous;
       status.textContent = '지역 목록을 불러오지 못했습니다. 다시 열어 주세요.';
-      if (requested) {
-        const button = document.createElement('button');
-        button.type = 'button'; button.className = 'btn'; button.textContent = '지역 조건 없이 찾기';
-        button.onclick = () => { submit.disabled = false; status.textContent = '지역 조건을 제외하고 검색합니다.'; };
-        status.append(' ', button);
-      }
+      if (submit.disabled) allowReset();
     }
   }
 
-  function openDiscovery(region = '') {
+  function openDiscovery(region = '', selected = []) {
     if (!enabled('discovery_v2_enabled')) {
       if (typeof window.focusListings === 'function') window.focusListings(region);
       else if (typeof window.switchTab === 'function') window.switchTab('all');
@@ -962,7 +995,7 @@
     if (!dialog.open) dialog.showModal();
     syncDiscoveryCompareAction();
     updateDiscoveryExtraSummary();
-    loadDiscoveryRegions(region);
+    loadDiscoveryRegions(region,selected);
     document.getElementById('v2DiscoverResults').textContent = '조건을 입력하면 현재 수집된 매물을 비교합니다.';
     form.elements.max_price_manwon.focus();
   }
@@ -1195,8 +1228,9 @@
       if (value) spec[field] = Number(value);
     }
     if (form.elements.move_in_by.value) spec.move_in_by = form.elements.move_in_by.value;
-    if (form.elements.region_code.value) spec[form.elements.region_mode.value === 'prefer' ?
-      'prefer_region_code' : 'region_code'] = form.elements.region_code.value;
+    const selectedCodes=[...new Set([...extraRegions.keys(),form.elements.region_code.value].filter(Boolean))];
+    if (selectedCodes.length) spec[form.elements.region_mode.value === 'prefer' ?
+      'prefer_region_code' : 'region_code'] = selectedCodes.length===1?selectedCodes[0]:selectedCodes;
     if (form.elements.priority.value !== 'balanced') spec.priority = form.elements.priority.value;
     if (form.elements.include_exceeded.checked) spec.include_exceeded = true;
     if (cursor) spec.cursor = cursor;
@@ -1229,7 +1263,8 @@
           data.source_state === 'partial_empty' ? '원천 일부가 실패하거나 제한돼 0건을 확정할 수 없습니다.' :
           data.source_state === 'partial' ? '일부 원천이 실패·제한됐습니다. 아래 후보는 전체 시장이 아닙니다.' :
           data.source_state === 'empty' ? '이번 수집분은 0건입니다. 전체 시장의 매물 수는 아닙니다.' : '';
-        const requested = form.elements.region_code.selectedOptions[0]?.dataset.regionName;
+        const requested = selectedCodes.length===1
+          ? [...form.elements.region_code.options].find(o=>o.value===selectedCodes[0])?.dataset.regionName : '';
         const outside = requested && regions.length && !regions.includes(requested) ?
           `<p class="v2-muted">${esc(requested)}은(는) 현재 확인된 수집 지역에 없습니다.</p>` : '';
         const financeNotice = spec.max_monthly_manwon ?
@@ -1391,6 +1426,13 @@
   document.getElementById('v2DiscoverForm')?.addEventListener('change', updateDiscoveryExtraSummary);
   document.getElementById('v2DiscoverCompare')?.addEventListener('click', () => {
     listingCompareOpen();
+  });
+  document.getElementById('v2RegionAdd')?.addEventListener('click', () => {
+    const field=document.getElementById('v2DiscoverForm').elements.region_code;
+    if(!field.value){ field.focus(); return; }
+    extraRegions.set(field.value,field.selectedOptions[0].textContent);
+    field.value=''; showRegionPicks(); field.focus();
+    document.getElementById('v2DiscoverRegionStatus').textContent='추가한 지역에서 함께 찾습니다. ×를 누르면 해제합니다.';
   });
   document.getElementById('v2DiscoverForm')?.elements.region_code.addEventListener('change', () => {
     document.getElementById('v2DiscoverForm').querySelector('[type="submit"]').disabled = false;
