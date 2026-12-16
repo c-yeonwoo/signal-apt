@@ -1340,3 +1340,21 @@ test('merged watch button preserves existing aliases and removes only that listi
   assert.equal(calls[2][1],'POST');
   assert.equal(button.textContent,'★ 찜함');
 });
+
+
+test('weekly issue timestamps and article count agree with the expanded list', async () => {
+  const now = Date.parse('2026-12-16T15:00:00Z');
+  const items = Array.from({length:12}, (_,i)=>({topic:'재건축',title:'정비구역 '+i,
+    pubdate:new Date(now-(i+1)*60000).toUTCString(),link:'https://example.org/'+i}));
+  const wrap = {};
+  const ctx = vm.createContext({Date:{now:()=>now,parse:Date.parse},document:{getElementById:()=>wrap},
+    _dashCard:s=>s,_dashH:s=>s,_dashMore:(name,html)=>html,esc:String,
+    fetch:async()=>({ok:true,json:async()=>({days:7,items})})});
+  vm.runInContext(extract('function _ago(pubdate)', '// ===== 매수력 확정서'),ctx);
+  await ctx._loadIssues();
+  assert.equal((wrap.innerHTML.match(/<a /g)||[]).length,12);
+  assert.match(wrap.innerHTML,/12건/);
+  assert.match(wrap.innerHTML,/정비사업/);
+  assert.match(wrap.innerHTML,/12분 전/);
+  assert.equal(ctx._ago(new Date(now+60000).toUTCString()),'');
+});
