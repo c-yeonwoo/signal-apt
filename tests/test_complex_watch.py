@@ -181,8 +181,7 @@ def test_verified_code_complex_watch_reads_only_its_code_cache(monkeypatch):
         "status": "ready", "name": "중구", "code": "1114000000", "sido": "서울"}
         if region == "kb:1114000000" else {"status": "needs_reselection"})
     keys = []
-    monkeypatch.setattr(db, "kv_get", lambda key, **_kw: keys.append(key) or {"매매추이": [], "평형별": []})
-    monkeypatch.setattr(db, "kv_ts", lambda key: 1_700_000_000)
+    monkeypatch.setattr(db, "kv_get_stamped", lambda key: keys.append(key) or (None, None))
     data, _ts = cw.cache_loader()("kb:1114000000", "검증단지")
     assert data is not None
     assert keys == ["complex:11140:검증단지"]
@@ -215,3 +214,47 @@ def test_telegram_complex_template_keeps_reporting_lag_caveat():
     src = inspect.getsource(telegram_templates.render_updates)
     assert "관심단지 변화" in src
     assert "_LAG_NOTE" in src
+
+
+def _watch_sample(monkeypatch):
+    from realty_signal.ingest import complex as cx
+    from realty_signal.time_kst import today_kst
+    monkeypatch.setattr(db, "complex_favorite_region", lambda region: {
+        "status": "ready", "name": "노원구", "code": "1135000000"})
+    month = today_kst().strftime("%Y-%m")
+    return {**_data(months=[(month, 3)], ppy=4200, amt=74000),
+            "through_month": month, "identity_status": "single_observed", "schema_version": cx.SCHEMA_VERSION}
+
+
+@pytest.mark.parametrize("age,fields,retry", [
+    (94*86400, {}, True), (7*86400+1, {}, True), (-60, {}, True),
+    (10, {"schema_version": 5}, True), (10, {"through_month": "2020-01"}, True),
+    (10, {"degraded": True}, True), (10, {"status": "failed"}, True),
+    (10, {"identity_status": "ambiguous"}, False), (10, {"거래없음": True}, False),
+    (10, {"단지명": "다른단지"}, False)])
+def test_invalid_cached_favorite_is_not_quiet_or_a_new_baseline(monkeypatch, age, fields, retry):
+    sample = _watch_sample(monkeypatch)
+    at = int(cw.time.time()) - age
+    monkeypatch.setattr(db, "kv_get_stamped", lambda k: ({**sample, **fields}, at))
+    key = "노원구|테스트아파트"
+    previous = {key: {"months": {"2026-01": 1}, "amt": 50000}}
+    cw.mark_seen(1, previous)
+    out = cw.compute(1, [("노원구", "테스트아파트")], cw.cache_loader())
+    assert not out["_snaps"] and not out["items"] and not out["moved_total"]
+    assert out["unavailable"][0]["can_retry"] == retry
+    assert out["checked"] == 0 and "비교할 수 있는" in out["quiet_reason"]
+    cw.mark_seen(1, out["_snaps"])
+    assert db.kv_get(cw.KV_PREFIX + "1")["items"] == previous
+
+
+def test_stamped_cache_read_and_checked_count_recover_after_refresh(monkeypatch):
+    sample = _watch_sample(monkeypatch)
+    key = "complex:11350:테스트아파트"
+    db.kv_set(key, sample)
+    value, ts = db.kv_get_stamped(key)
+    assert value == sample and ts == db.kv_ts(key)
+    out = cw.compute(1, [("노원구", "테스트아파트"), ("노원구", "누락단지")], cw.cache_loader())
+    assert out["total"] == 2 and out["checked"] == 1
+    assert out["items"][0]["거래가"] == 74000
+    assert out["unavailable"][0]["can_retry"] is True
+    assert len(out["revision"]) == 64 and out["items"][0]["data_days"] == 0

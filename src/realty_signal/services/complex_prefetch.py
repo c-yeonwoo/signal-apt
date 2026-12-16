@@ -34,12 +34,13 @@ def _targets():
         if name and name not in names:
             names.append(name)
 
+    # Reserve daily preparation slots for verified favorites before browsing traffic.
+    for ref, name in db.all_fav_complexes():
+        include(db.verified_region_favorite_identity(ref), name.strip())
     for (key,) in recent:
         sample = db.kv_get(key)
         if isinstance(sample, dict) and not sample.get("prefetched"):
             include(md.current_region_identity(sample.get("region_id")))
-    for ref, name in db.all_fav_complexes():
-        include(db.verified_region_favorite_identity(ref), name.strip())
     for region in db.all_fav_regions():
         include(md.current_region_identity(f"kb:{md.code_of(region)}"))
     return result
@@ -83,7 +84,8 @@ def _prepare(identity, favorites, key, months):
     # Only precompute unambiguous official names. A speculative fuzzy lookup must
     # never displace an existing result. Include additional recently traded homes.
     official = {cx._canon(row.findtext("aptNm") or "") for row in sales}
-    names.extend(name for name in favorites + _listed_names(identity) if cx._canon(name) in official)
+    names = [name for name in favorites if cx._canon(name) in official] + names
+    names.extend(name for name in _listed_names(identity) if cx._canon(name) in official)
     names.extend((row.findtext("aptNm") or "").strip() for row in recent)
     names = list(dict.fromkeys(name for name in names if cx._canon(name)))[:COMPLEXES]
     if not names:

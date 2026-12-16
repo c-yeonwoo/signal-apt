@@ -197,10 +197,15 @@ def test_complex_watch_is_consumed_only_by_seen_ack(client, monkeypatch):
     payload = {"매매추이": [{"ym": "2026-07", "건수": 1}], "평형별": [], "최근평단가": 4000}
     monkeypatch.setattr(cw, "cache_loader", lambda: lambda region, name: (payload, 1_700_000_000))
 
-    assert client.get("/api/complex-watch").json()["ready"] is True
+    report = client.get("/api/complex-watch").json()
+    assert report["ready"] is True and "_snaps" not in report
     assert db.kv_get(cw.KV_PREFIX + str(uid)) is None
-
-    assert client.post("/api/complex-watch/seen").json()["ok"] is True
+    payload["매매추이"][0]["건수"] = 2
+    assert client.post("/api/complex-watch/seen", json={"revision": report["revision"]}).status_code == 409
+    assert client.post("/api/complex-watch/seen").status_code == 409
+    assert db.kv_get(cw.KV_PREFIX + str(uid)) is None
+    updated = client.get("/api/complex-watch").json()
+    assert client.post("/api/complex-watch/seen", json={"revision": updated["revision"]}).json()["ok"] is True
     assert db.kv_get(cw.KV_PREFIX + str(uid))["items"]
 
 

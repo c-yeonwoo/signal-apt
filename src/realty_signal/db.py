@@ -970,6 +970,21 @@ def alert_prefs_set(uid: int, prefs: dict) -> dict:
 
 
 
+def kv_get_stamped(k: str):
+    """Read the content and its timestamp from the same SQLite snapshot."""
+    c = conn()
+    try:
+        row = c.execute("SELECT v, ts FROM kv WHERE k=?", (k,)).fetchone()
+    finally:
+        c.close()
+    if not row:
+        return None, None
+    try:
+        return json.loads(row[0]), row[1]
+    except (TypeError, ValueError):
+        return None, row[1]
+
+
 def kv_get(k: str, max_age: int | None = None):
     """캐시 값(JSON 역직렬화). 없거나 max_age(초) 초과 시 None."""
     c = conn()

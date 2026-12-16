@@ -821,6 +821,17 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorInventory+1);
     assert.equal(await page.locator('#laSourceScope').isVisible(),false);
     await page.unroute('**/api/listings/sale-version');
+    let transientReads=0;
+    await page.route('**/api/listings/all?*',route=>{
+      transientReads++;
+      return transientReads===1?route.fulfill({status:502,body:'temporary gateway failure'})
+        :route.fulfill({json:{listings:[],asof:'2026-09-21',meta:{private_access:false}}});
+    });
+    await page.evaluate(async()=>{_laCache.clear();await loadAllListings();});
+    assert.equal(transientReads,2);
+    assert.match(await page.locator('#laStatus').textContent(),/필터 결과 0건/);
+    assert.doesNotMatch(await page.locator('#laEmpty').textContent(),/불러오지 못했어요/);
+    await page.unroute('**/api/listings/all?*');
     await page.evaluate(()=>_laApplyResponse('일반매물',{
       listings:[],asof:'2026-09-28',meta:{private_access:true,general_refresh_failed:true}}));
     assert.equal(await page.locator('#laSourceWarning').isVisible(),true);
@@ -995,7 +1006,29 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           foldedRows:details?.querySelectorAll('.dash-more-body > div').length||0,folded:details?.open===false};
       } finally { window.fetch=originalFetch; }
     });
+    assert.doesNotMatch(manyUnavailable.html,/관심단지의 최근 변화가 없습니다|실거래 조회/);
     assert.match(manyUnavailable.html,/확인이 필요한 나머지 2곳 보기/);
+    const staleFavorite=await page.evaluate(async()=>{
+      const originalFetch=window.fetch, originalOpen=openComplex;
+      const wrap=document.getElementById('dashCxWrap');
+      let opened;
+      window.fetch=async(input,...args)=>String(input)==='/api/complex-watch'
+        ? {ok:true,json:async()=>({ready:true,quiet:true,items:[],total:4,
+          unavailable:[1,2,3,4].map(i=>({key:'kb:1135000000|아파트'+i,'단지명':'아파트'+i,'지역':'노원구',
+            reason:'최근 7일 내에 수집한 자료가 없습니다.',can_retry:i===4}))})}
+        : originalFetch(input,...args);
+      openComplex=(...args)=>{opened=args;};
+      try {
+        await _loadComplexWatch();
+        const detail=wrap.querySelector('details');
+        detail.open=true;
+        wrap.querySelector('[data-watch-retry]').click();
+        return {opened,buttons:wrap.querySelectorAll('[data-watch-retry]').length,text:wrap.textContent};
+      } finally { window.fetch=originalFetch;openComplex=originalOpen; }
+    });
+    assert.equal(staleFavorite.buttons,1);
+    assert.deepEqual(staleFavorite.opened,['아파트4','노원구',null,'kb:1135000000']);
+    assert.doesNotMatch(staleFavorite.text,/변화가 없습니다/);
     assert.equal(manyUnavailable.topRows,3,'only the first three unavailable favorites are initially visible');
     assert.equal(manyUnavailable.foldedRows,2,'the remaining unavailable favorites are retained');
     assert.equal(manyUnavailable.folded,true,'remaining unavailable favorites are folded but retained');
