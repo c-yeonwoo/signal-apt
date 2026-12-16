@@ -83,14 +83,16 @@ def region_median_pyeong(lawd5: str, key: str, months: int = 6) -> float | None:
 
 
 def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6, *, items=None) -> dict:
-    """Completed-month apartment sales in one exclusive-area band, not an appraisal.
+    """Reported apartment sales including the open month in one exclusive-area band, not an appraisal.
 
     The shared MOLIT source excludes cancelled deals. We deliberately do not mix
     59㎡ and 84㎡ apartments or use a listing asking price as a transaction.
     """
     from realty_signal.ingest.complex import _items_parallel
 
-    requested = _recent_yms(months)
+    from realty_signal.time_kst import transaction_months
+
+    requested = transaction_months(months)
     prices: list[int] = []
     observed: list[str] = []
     identities: dict[str, set] = {}
@@ -98,6 +100,9 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
     labels: dict[str, str] = {}
     if items is None:
         items = _items_parallel(_BASE, lawd5, key, requested)
+        if transaction_months(1)[0] != requested[0]:
+            from realty_signal.ingest.complex import SourceUnavailable
+            raise SourceUnavailable("month_changed")
     for it in items:
         try:
             area = float(it.findtext("excluUseAr"))
@@ -136,6 +141,7 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
         "count": count,
         "median_manwon": round(statistics.median(prices)) if count >= 5 else None,
         "area_band_m2": [target_area - 5, target_area + 5],
+        "through_month": requested[0][:4] + "-" + requested[0][4:],
         "requested_months": [requested[-1], requested[0]],
         "observed_months": [min(observed), max(observed)] if observed else None,
     }

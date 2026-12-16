@@ -4,7 +4,7 @@ from bisect import bisect_left
 from math import isfinite
 
 from realty_signal import db
-from realty_signal.ingest.complex import SCHEMA_VERSION as COMPLEX_SCHEMA_VERSION
+from realty_signal.ingest.complex import current_summary
 from realty_signal.services import quote_check, property_analysis
 from realty_signal.services import listing_price_history
 from realty_signal.services.listing_inventory import SALE_KINDS
@@ -106,7 +106,7 @@ def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[d
             out.append(row)
             continue
         detail = details.get(_cache_key(row))
-        if not isinstance(detail, dict) or detail.get("schema_version") != COMPLEX_SCHEMA_VERSION:
+        if not current_summary(detail):
             detail = {"status": "unavailable"}
         comparison = quote_check.assess_listing(detail, property_analysis.snapshot(row))
         out.append({**row, "price_comparison": comparison})

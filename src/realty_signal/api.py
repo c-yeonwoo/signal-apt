@@ -32,7 +32,7 @@ _OPEN_PATHS = ("/api/backtest", "/api/client-version")
 
 from realty_signal.routes import deps
 from realty_signal.services import market_data as md
-from realty_signal.ingest.complex import SCHEMA_VERSION as COMPLEX_SCHEMA_VERSION
+from realty_signal.ingest.complex import SCHEMA_VERSION as COMPLEX_SCHEMA_VERSION, current_summary
 from realty_signal.services.quote_check import MAX_SOURCE_AGE_DAYS
 
 _uid = deps.uid
@@ -277,10 +277,12 @@ async def _auto_refresh_loop():
     ]
     # Each loop owns a renewable lease and its own retry/due clock.
     async def serve(name, fn, interval):
+        first = True
         while True:
             try:
                 await asyncio.to_thread(jobs.run, name, fn, interval=interval, retry=3600,
-                                        expedite=(name == "kb" and _kb_due_now()) or
+                                        expedite=(name == "complex_prefetch" and first) or
+                                                 (name == "kb" and _kb_due_now()) or
                                                  (name == "hanbang" and bool(config.personal_listing_email())
                                                   and _hanbang_stale()) or
                                                  (name == "quicksale" and _quicksale_stale()) or
@@ -288,6 +290,7 @@ async def _auto_refresh_loop():
                                                  (name == "hank" and hank_due()))
             except Exception:
                 log.error("job state failure: %s", name)
+            first = False
             await asyncio.sleep(60)
     tasks = [asyncio.create_task(serve(*spec)) for spec in specs]
     try:
@@ -1151,9 +1154,9 @@ def region_trade_prices(region_ref: str, area: int = 84):
     if identity is None or identity["code"][2:5] == "000":
         return {"status": "region_unverified"}
     code = identity["code"][:5]
-    from realty_signal.auction import _recent_yms
+    from realty_signal.time_kst import transaction_months
     from realty_signal.services.complex_prefetch import prices_key, prices_result
-    cache_key = prices_key(code, area, _recent_yms(1)[0])
+    cache_key = prices_key(code, area, transaction_months(1)[0])
     cached = db.kv_get(cache_key, max_age=6 * 3600)
     if cached is not None:
         return cached
@@ -2531,7 +2534,7 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
         out = {**d, "region": region, "급지": grade, "시그널": signal}
         if d.get("status") in {"ambiguous", "failed", "stale", "unavailable"}:
             return out
-        ratio = None
+        ratio = gpy = None
         try:                                                     # 공시가격 먼저 → 단지시그널 가격 성분에 사용
             g = _gongsi_for(region, name, cache_only=True)
             if not g and not cache_only and d.get("총거래"):
@@ -2546,7 +2549,11 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
             log.warning("공시가격 조회 실패 %s/%s: %s", region, name, e)
         out.update(region_price_context(region, out.get("최근평단가")))
         if not d.get("지원안함") and (d.get("총거래") or d.get("매매추이")):
-            out["단지시그널"] = _complex_signal(region, out, signal, ratio)
+            basis = out.pop("completed_basis", None)
+            if basis is not None:
+                last = basis.get("최근평단가")
+                ratio = round(last / gpy, 2) if last and gpy else None
+            out["단지시그널"] = _complex_signal(region, d, signal, ratio)
         return out
 
     code = _code_of(region)
@@ -2555,12 +2562,12 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
     lawd5 = code[:5]
     ckey = f"complex:{lawd5}:{name}"
     cached = db.kv_get(ckey, max_age=_COMPLEX_TTL)
-    if isinstance(cached, dict) and cached.get("schema_version") == COMPLEX_SCHEMA_VERSION:
+    if current_summary(cached):
         return deco({**cached, "cached": True})
     if cache_only:
         previous = db.kv_get(ckey)
         return deco({**previous, "status": "stale", "degraded": True}
-                    if isinstance(previous, dict) and previous.get("schema_version") == COMPLEX_SCHEMA_VERSION else
+                    if isinstance(previous, dict) and previous.get("schema_version") in (5, COMPLEX_SCHEMA_VERSION) else
                     {"단지명": name, "status": "unavailable", "평형별": [], "매매추이": []})
     from realty_signal.ingest import complex as cx
     config.load_env()
@@ -2570,13 +2577,13 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
     with _complex_locks[hash(ckey) % len(_complex_locks)]:
         # Multiple tabs can open the same cold report during a district refresh.
         cached = db.kv_get(ckey, max_age=_COMPLEX_TTL)
-        if isinstance(cached, dict) and cached.get("schema_version") == COMPLEX_SCHEMA_VERSION:
+        if current_summary(cached):
             return deco({**cached, "cached": True})
         try:
             data = cx.fetch_complex(lawd5, name, pk)
         except cx.SourceUnavailable:
             previous = db.kv_get(ckey)
-            if not isinstance(previous, dict) or previous.get("schema_version") != COMPLEX_SCHEMA_VERSION:
+            if not isinstance(previous, dict) or previous.get("schema_version") not in (5, COMPLEX_SCHEMA_VERSION):
                 previous = None
             return deco({**(previous or {"단지명": name, "평형별": [], "매매추이": []}),
                          "status": "stale" if previous else "failed", "degraded": True,
@@ -2631,7 +2638,7 @@ def _complex_backtest(sample: int = 30, months: int = 36) -> dict:
     n_cx, L = 0, 6
     for lawd5, r, n in pool:
         try:
-            d = cx.fetch_complex(lawd5, n, pk, trade_months=months, rent_months=1)
+            d = cx.fetch_complex(lawd5, n, pk, trade_months=months, rent_months=1, completed_only=True)
         except Exception:  # noqa: BLE001
             continue
         ps = [x["평단가"] for x in (d.get("매매추이") or []) if x.get("평단가")]
@@ -2695,11 +2702,12 @@ def warm_favorite_complex(region: str, name: str) -> dict:
         return {"status": "unavailable", "reason": "sido_level"}
     ckey = f"complex:{code[:5]}:{name}"
     cached = db.kv_get(ckey, max_age=_COMPLEX_TTL)
-    if isinstance(cached, dict) and cached.get("schema_version") == COMPLEX_SCHEMA_VERSION:
+    if current_summary(cached):
         return {"status": "skipped"}
     try:
         data = cx.fetch_complex(code[:5], name, pk)
-        data["region"] = identity["name"]
+        from realty_signal.time_kst import now_kst
+        data.update(region=identity["name"], prepared_at=now_kst().isoformat())
         db.kv_set(ckey, data)
         return {"status": "warmed"}
     except Exception as e:  # noqa: BLE001

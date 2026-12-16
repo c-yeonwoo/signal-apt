@@ -995,18 +995,25 @@ def kv_set(k: str, v) -> None:
         c.close()
 
 
-def put_complex_batch(updates: dict) -> None:
+def put_complex_batch(updates: dict, *, samples: dict | None = None) -> None:
     """Publish one district atomically and invalidate the shared listing model once."""
     if not updates:
         return
     if not all(k.startswith("complex:") for k in updates):
         raise ValueError("expected complex summaries")
+    if samples and not all(k.startswith("region_trade_prices:v2:") for k in samples):
+        raise ValueError("expected regional samples")
     now = int(time.time())
     rows = [(key, json.dumps(value, ensure_ascii=False), now) for key, value in updates.items()]
     c = conn()
     try:
         with c:
             c.executemany("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)", rows)
+            # A foreground read can finish while the rental months are still being loaded.
+            for key, sample in (samples or {}).items():
+                c.execute("INSERT INTO kv(k,v,ts) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE "
+                          "SET v=excluded.v, ts=excluded.ts WHERE kv.ts < ?",
+                          (key, json.dumps(sample, ensure_ascii=False), now, now - 6 * 3600))
             c.execute("INSERT INTO kv(k,v,ts) VALUES('revision:complex','1',?) "
                       "ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1,ts=excluded.ts", (now,))
     finally:
