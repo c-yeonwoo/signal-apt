@@ -789,6 +789,25 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#laEmpty button').click();
     await page.locator('#cxFindDlg[open]').waitFor();
     await page.keyboard.press('Escape');
+    // The large inventory should be fetched only when the owner's source files changed.
+    const priorInventory=calls.filter(path=>path==='/api/listings/all').length;
+    let observedVersion='version-1';
+    await page.route('**/api/listings/sale-version',route=>route.fulfill({json:{version:observedVersion}}));
+    await page.evaluate(()=>{
+      const types=[..._laSel].join(',');
+      const data={listings:[],meta:{private_access:true,sale_version:'version-1',
+        general_scope:{fresh_count:12,successful_regions:1}}};
+      _laCache.set(types,{at:Date.now(),data});
+      _laApplyResponse(types,data);
+    });
+    await page.evaluate(()=>checkVisibleSaleVersion());
+    assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorInventory);
+    observedVersion='version-2';
+    await page.evaluate(()=>checkVisibleSaleVersion());
+    await page.waitForFunction(()=>!_laRevalidating.size && _laAccessDenied);
+    assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorInventory+1);
+    assert.equal(await page.locator('#laSourceScope').isVisible(),false);
+    await page.unroute('**/api/listings/sale-version');
     await page.evaluate(()=>_laApplyResponse('일반매물',{
       listings:[],asof:'2026-09-28',meta:{private_access:true,general_refresh_failed:true}}));
     assert.equal(await page.locator('#laSourceWarning').isVisible(),true);

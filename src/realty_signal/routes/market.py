@@ -175,14 +175,15 @@ def freshness(request: Request):
          "ts": db.kv_ts("last_kb_fetch"), "cycle": "주 1회 자동 · 관측 지연 시 6시간마다 확인",
          "note": "KB국민은행 주간 시계열로 전세수급·매수우위·매매모멘텀·국면을 산출. 기준일이 곧 분석 기준입니다."},
         {"key": "trade", "label": "국토부 실거래", "ts": db.kv_max_ts("complex:"),
-         "cycle": "조회 시 · 14일 캐시", "note": "단지 조회 시 국토부 실거래를 수집(14일 캐시), 관심단지는 주 1회 자동 프리페치."},
+         "cycle": "우선 단지 매일 갱신 · 최대 7일 캐시",
+         "note": "최근 본 지역과 관심지역의 주요 단지를 미리 집계합니다. 그 외 단지는 처음 열 때 매매 24개월과 전세 12개월을 조회합니다."},
         {"key": "quicksale", "label": "급매 스캔", "ts": _file_mtime(qs),
          "cycle": "하루 1회 자동", "note": "BUY+·관심지역의 공급사 급매 표시(baroezip). 가격 우위 미검증. 캐시 1일."},
         {"key": "certified", "label": "찐매물 스캔", "ts": _file_mtime(cert),
          "cycle": "하루 1회 자동", "note": "바로이집 내집등록·인증 매물(scope=all). 캐시 1일."},
         {"key": "hanbang", "label": "일반 아파트 매매", "ts": _file_mtime(hanbang),
-         "cycle": "하루 1회 자동 · 관심단지 · 지역당 3페이지",
-         "note": "개인 계정의 관심단지가 있는 시군구만 받아 두고, 그 단지만 남깁니다. 최신 3페이지 밖은 빠집니다."},
+         "cycle": "하루 1회 · 지역별 최신 6페이지",
+         "note": "관심지역과 관심단지 소재지 최대 16곳의 한방 매매 호가입니다. 현재 판매 여부는 중개사에게 확인하세요."},
         {"key": "auction", "label": "경매 물건", "ts": auction_ts,
          "cycle": "행크 목록 12시간 · 직접 등록은 그때그때",
          "note": "행크 진행 아파트(서울·경기, 유찰 1회 이하) 목록과 좌표. 권리·시세·전용면적이 없어 권장 입찰가는 비운다. 직접 등록 물건은 따로 둔다."},
@@ -329,6 +330,13 @@ def series(region: str):
     if vol:
         out["volume"] = vol
     return out
+
+
+@router.get("/api/listings/sale-version")
+def sale_version(request: Request):
+    from realty_signal import api as app_api
+    version = app_api.sale_source_version() if deps.personal_listings_allowed(request) else None
+    return JSONResponse({"version": version}, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/listings/all")

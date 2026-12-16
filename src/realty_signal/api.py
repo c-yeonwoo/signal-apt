@@ -3693,6 +3693,13 @@ def _listing_file_stamp(path) -> tuple:
     return (str(path), stat.st_mtime_ns, stat.st_size)
 
 
+def sale_source_version():
+    """Opaque change marker; checking it does not load inventory or trigger a crawl."""
+    paths = (HANBANG_FILE, QUICKSALE_FILE, CERTIFIED_FILE)
+    stamps = [_listing_file_stamp(item) for path in paths for item in (path, _radar_refresh_file(path))]
+    return hashlib.sha256(repr(stamps).encode()).hexdigest()[:20]
+
+
 def _listing_assembly_key(types: set[str], include_private: bool):
     """디스크 원본이 그대로면 같은 키. 청약·재건축과 테스트는 캐시하지 않는다."""
     if os.environ.get("PYTEST_CURRENT_TEST") or not types or types - _LISTING_CACHEABLE:
@@ -3773,6 +3780,8 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     if "경매" in requested_types:
         from realty_signal.ingest import external
         external.schedule_hank_refresh()
+    # Read before assembly. A publish racing this response will be picked up on the next check.
+    sale_version = sale_source_version() if private_access and "일반매물" in requested_types else None
     out, source_record_count = _assembled_listings(requested_types, private_access)
     uid = _uid(request)
     if uid and private_access:
@@ -3845,6 +3854,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                                        (db.kv_get("presale_fetch_status") or {}).get("ok") is False),
             "general_refresh_failed": general_refresh.get("ok") is False,
             "general_scope": general_scope,
+            "sale_version": sale_version,
             "source_record_count": source_record_count,
             "duplicate_records_collapsed": source_record_count - len(out),
             "signal_hold_reasons": hold_reasons,
