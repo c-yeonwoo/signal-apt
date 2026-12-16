@@ -18,6 +18,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from http.client import HTTPException
 from typing import Any, Callable
 
 from realty_signal import jsonx, store
@@ -58,7 +59,7 @@ class DirectTransport:
                 return jsonx.loads(res.read().decode())
         except urllib.error.HTTPError as exc:
             raise FetchError(f"HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        except (OSError, HTTPException, ValueError) as exc:
             raise FetchError(type(exc).__name__) from exc
 
 
@@ -121,24 +122,46 @@ def collect_hank(transport: DirectTransport, *, regions: tuple[str, ...] = _HANK
     seen: set = set()
     truncated = False
     for region in regions:
+        region_ids = set()
+        expected = None
         for page in range(1, max_pages + 1):
             query = urllib.parse.urlencode({
                 "page": page, "page_size": page_size, "type": "real",
                 "category": "아파트", "addr1": region, "status": "진행", "failure_max": 1,
             })
             data = transport.get_json(f"{_HANK}/auction/search/map?{query}")
-            batch = data.get("results") or []
+            batch = data.get("results") if isinstance(data, dict) else None
+            if not isinstance(batch, list) or any(not isinstance(r, dict) for r in batch):
+                raise FetchError("invalid_page")
+            if not batch and (page > 1 or data.get("next")):
+                raise FetchError("missing_page")
+            if "count" in data:
+                count = data["count"]
+                if type(count) is not int or count < 0 or (expected is not None and count != expected):
+                    raise FetchError("invalid_count")
+                expected = count
+            if any(type(r.get("id")) not in (str, int) or not str(r["id"]).strip() for r in batch):
+                raise FetchError("invalid_listing_id")
+            ids = {str(r["id"]) for r in batch}
+            if batch and not (ids - region_ids):
+                raise FetchError("invalid_or_repeated_page")
+            region_ids.update(ids)
+            usable = False
             for raw in batch:
                 row = hank_row(raw, region)
                 if not row:
                     continue
-                key = row.get("id")
-                if key is not None and key in seen:
+                usable = True
+                key = str(row["id"])
+                if key in seen:
                     continue
-                if key is not None:
-                    seen.add(key)
+                seen.add(key)
                 rows.append(row)
+            if batch and not usable:
+                raise FetchError("unusable_page")
             if not data.get("next"):
+                if expected is not None and len(region_ids) != expected:
+                    raise FetchError("incomplete_result")
                 break
             if page == max_pages:
                 truncated = True
@@ -191,7 +214,8 @@ def write_hank_cache(result: SourceResult, path=None) -> None:
         "truncated": result.truncated,
         "rows": result.rows,
     }
-    target.write_text(jsonx.dumps(payload), encoding="utf-8")
+    from realty_signal.storage import atomic_json
+    atomic_json(target, payload)
 
 
 def manwon(value: Any) -> int | None:
@@ -342,25 +366,30 @@ def _read_cache(path=None) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _age_seconds(payload: dict) -> float | None:
-    raw = payload.get("fetched_at")
-    if not isinstance(raw, str):
-        return None
-    try:
-        stamp = datetime.fromisoformat(raw)
-    except ValueError:
-        return None
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - stamp).total_seconds()
+def hank_snapshot(path=None) -> dict:
+    """Only the source timestamp counts. A manual edit or a copied file is not a refresh."""
+    data = _read_cache(path) or {}
+    rows = data.get("rows")
+    raw = data.get("fetched_at")
+    valid = (isinstance(rows, list) and bool(rows) and all(isinstance(r, dict) for r in rows)
+             and data.get("count", len(rows)) == len(rows))
+    ts = None
+    if valid and isinstance(raw, str):
+        try:
+            stamp = datetime.fromisoformat(raw)
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            if 0 < stamp.timestamp() <= datetime.now(timezone.utc).timestamp():
+                ts = int(stamp.timestamp())
+        except (ValueError, OverflowError, OSError):
+            pass
+    return {"ts": ts, "max_age_seconds": _HANK_TTL,
+            "truncated": bool(ts and data.get("truncated"))}
 
 
 def hank_due(path=None) -> bool:
-    payload = _read_cache(path)
-    if not payload or not payload.get("rows"):
-        return True
-    age = _age_seconds(payload)
-    return age is None or age > _HANK_TTL
+    stamp = hank_snapshot(path)["ts"]
+    return stamp is None or datetime.now(timezone.utc).timestamp() - stamp > _HANK_TTL
 
 
 def read_hank_cards() -> list[dict]:

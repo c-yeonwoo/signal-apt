@@ -2099,9 +2099,8 @@ def _radar_verified_rows(path, min_ver: int) -> list[dict]:
 REGION_GEO_FILE = store.CACHE_DIR / "region_geo.json"
 
 
-@lru_cache(maxsize=1)
 def _redev_zones():
-    """서울 정비구역(재건축/재개발) — upisRebuild. DB 영구 캐시(90일) → 인메모리."""
+    """서울 정비구역(재건축/재개발) — upisRebuild. 90일 캐시. 미완료 수집은 정상본으로 발행하지 않는다."""
     from realty_signal import db
     cached = db.kv_get("redev_zones", max_age=90 * 86400)
     if cached is not None:
@@ -2109,28 +2108,34 @@ def _redev_zones():
     from realty_signal.ingest import redev as rd
     config.load_env()
     key = config.seoul_key()
-    zones = rd.fetch_zones(key) if key else []
+    if not key or db.kv_get("redev_zones_retry", max_age=300):
+        return []
+    zones = rd.fetch_zones(key)
     if zones:
         db.kv_set("redev_zones", zones)
+    else:
+        db.kv_set("redev_zones_retry", True)
     return zones
 
 
 def redev_zones(type: str | None = None, q: str | None = None):
     """정비구역 목록. type=재건축/재개발/..., q=위치·구역명 검색."""
-    zones = _redev_zones()
+    all_zones = _redev_zones()
+    if not all_zones:
+        return {"status": "unavailable", "total": None, "by_type": {}, "zones": []}
+    zones = all_zones
     if type:
         zones = [z for z in zones if z["구분"] == type]
     if q:
         zones = [z for z in zones if q in z["위치"] or q in z["구역명"]]
     from collections import Counter
-    return {"total": len(zones), "by_type": dict(Counter(z["구분"] for z in _redev_zones())),
+    return {"status": "ready", "total": len(zones), "by_type": dict(Counter(z["구분"] for z in all_zones)),
             "zones": zones[:500]}
 
 
 
-@lru_cache(maxsize=64)
 def _redev_candidates(region: str):
-    """지역 재건축 잠재력 단지 — DB 영구 캐시(30일) → 인메모리. 미스만 라이브 계산."""
+    """지역 재건축 잠재력 단지 — 30일 캐시. 미스만 라이브 계산."""
     from realty_signal import db
     cached = db.kv_get(f"redev_cand:{region}", max_age=30 * 86400)
     if cached is not None:

@@ -190,6 +190,18 @@ test('KB freshness uses the Korean date at midnight rather than elapsed UTC hour
   assert.match(box.innerHTML,/background:#94a3b8/);
 });
 
+test('a failed zone request is distinct from a valid empty filtered search', async () => {
+  const st={}, rows={}, data={status:'unavailable',zones:[],total:null};
+  const ctx=vm.createContext({document:{getElementById:id=>id==='rdZoneStatus'?st:rows},
+    URLSearchParams,fetch:async()=>({ok:true,json:async()=>data})});
+  vm.runInContext(extract('let _rdZoneGeneration=', 'let _hbList='),ctx);
+  await ctx.loadRedevZones();
+  assert.match(st.textContent,/확인하지 못했습니다/);
+  data.status='ready';data.total=0;
+  await ctx.loadRedevZones();
+  assert.equal(st.textContent,'검색 결과 0건');
+});
+
 test('private listing freshness separates scan failure, limited scope and quote age', async () => {
   const box={innerHTML:''};
   const now=Date.parse('2026-10-17T00:00:00Z')/1000;
