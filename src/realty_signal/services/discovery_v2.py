@@ -74,9 +74,12 @@ def validate(spec: dict) -> dict:
     for key in ("region_code", "prefer_region_code"):
         if spec.get(key) is not None:
             code = spec[key]
-            if not isinstance(code, str) or len(code) != 5 or not code.isdigit():
+            codes = code if isinstance(code, list) else [code]
+            if not 1 <= len(codes) <= 100 or not all(
+                    isinstance(c, str) and len(c) == 5 and c.isascii() and c.isdigit() for c in codes):
                 raise ValueError("invalid_region_code")
-            cleaned[key] = code
+            unique = sorted(set(codes))
+            cleaned[key] = unique[0] if len(unique) == 1 else unique
     if sum(bool(cleaned.get(key)) for key in ("region", "prefer_region", "region_code", "prefer_region_code")) > 1:
         raise ValueError("conflicting_region_conditions")
     priority = spec.get("priority", "balanced")
@@ -148,7 +151,7 @@ def _preference(listing: dict, spec: dict) -> dict:
     region_code = spec.get("prefer_region_code")
     region_value = _region_code(listing) if region_code else listing["region"]
     definitions = (("region", "선호 지역", region_code or spec.get("prefer_region"),
-                    region_value, bool(region_value), lambda v, target: v == target),
+                    region_value, bool(region_value), lambda v, target: v in target if isinstance(target, list) else v == target),
                    ("price", "선호 호가", spec.get("prefer_max_price_manwon"),
                     listing["asking_manwon"], listing["asking_manwon"] is not None and not listing["stale"],
                     lambda v, target: v <= target),
@@ -233,7 +236,9 @@ def classify(row: dict, spec: dict, *, finance: dict | None = None,
                        "value": listing["region"], "limit": spec["region"]})
     if "region_code" in spec:
         region_code = _region_code(listing)
-        status = "pass" if region_code == spec["region_code"] else "fail" if region_code else "unknown"
+        target = spec["region_code"]
+        codes = target if isinstance(target, list) else [target]
+        status = "pass" if region_code in codes else "fail" if region_code else "unknown"
         if status == "unknown" and region_hint:
             # A missing code cannot establish a match, but a source-verified
             # different district/province can safely rule one out.

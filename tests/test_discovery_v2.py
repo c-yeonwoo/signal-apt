@@ -329,3 +329,23 @@ def test_cursor_cannot_change_conditions_or_seek_outside_results():
                   {**spec, "cursor": cursor + "x"}):
         with pytest.raises(ValueError, match="invalid_cursor"):
             discovery.discover(rows, query)
+
+
+def test_multiple_region_codes_are_or_within_filter_and_and_with_price(monkeypatch):
+    spec = {"region_code": ["28110", "11140", "11140"], "max_price_manwon": 55000,
+            "include_exceeded": True}
+    rows = [{**_row(name, price=price), "지역코드": code}
+            for name, code, price in (("서울", "11140", 50000), ("인천", "28110", 51000),
+                                      ("다른구", "11170", 30000), ("가격초과", "28110", 58000))]
+    result = discovery.discover(rows, spec)
+    assert {x["listing"]["name"] for x in result["groups"]["matched"]} == {"서울", "인천"}
+    assert len(result["groups"]["exceeded"]) == 2
+    assert discovery.validate(spec)["region_code"] == ["11140", "28110"]
+    preferred = discovery.discover(rows, {"prefer_region_code": ["11140", "28110"]})
+    assert sorted(x["preference"]["score"] for x in preferred["groups"]["explore"]) == [0, 100, 100, 100]
+    monkeypatch.setattr(reports_v2, "_discovery_regions", lambda: [{"code": "11140"}])
+    with pytest.raises(HTTPException):
+        reports_v2._canonical_discovery_region(spec)
+    for value in ([], [""], [["11140"]], ["11140", None]):
+        with pytest.raises(ValueError):
+            discovery.validate({"region_code": value})

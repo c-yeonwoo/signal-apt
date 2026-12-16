@@ -2302,27 +2302,29 @@ def complex_search(q: str):
     if not key:
         config.load_env()
         key = config.kakao_key()
-    if not key or not q.strip():
-        return {"results": []}
-    codes = _kb().codes
+    if not key or not q.strip() or len(q) > 80:
+        return {"results": [], "status": "unavailable" if not key else "invalid"}
     url = "https://dapi.kakao.com/v2/local/search/keyword.json?" + urllib.parse.urlencode(
         {"query": q if "아파트" in q else q + " 아파트", "size": 12})
     try:
         data = _json.loads(urllib.request.urlopen(  # noqa: S310
             urllib.request.Request(url, headers={"Authorization": f"KakaoAK {key}"}), timeout=8).read())
-    except Exception as e:
-        log.warning("단지검색 실패: %s", e)
-        return {"results": []}
+    except Exception:
+        log.warning("단지검색 원천 응답 실패")
+        return {"results": [], "status": "unavailable"}
     seen, out = set(), []
     for d in data.get("documents", []):
         addr = d.get("road_address_name") or d.get("address_name") or ""
-        # 주소에 포함된 코드키 중 가장 구체적인 것(시군구 > 시도) 선택 — '서울'보다 '강남구' 우선
-        region = max((k for k in codes if k in addr), key=len, default=None)
-        nm = d.get("place_name", "")
-        if not region or (nm, region) in seen:
+        identity = _address_region_identity(addr)
+        nm = str(d.get("place_name") or "").strip()
+        if not identity or not nm:
             continue
-        seen.add((nm, region))
-        out.append({"name": nm, "region": region, "address": addr})
+        region = identity["name"]
+        if (nm, region, addr) in seen:
+            continue
+        seen.add((nm, region, addr))
+        out.append({"name": nm, "region": region, "address": addr,
+                    "region_id": identity["region_id"], "sido": identity["sido"]})
         if len(out) >= 6:
             break
     return {"results": out}
