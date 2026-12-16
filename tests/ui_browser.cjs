@@ -440,6 +440,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.goto('http://buyer.test/');
     await page.waitForSelector('body[data-auth="1"]');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'authEmail');
+    await page.locator('#authGate').getByRole('heading',{name:'언제, 어디에, 어떤 집을 살까?'}).waitFor();
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'authPw');
     await page.getByRole('button',{name:'비밀번호를 잊으셨나요?'}).click();
@@ -484,6 +485,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.unroute('**/api/cycle?*');
     await page.evaluate(()=>{document.getElementById('cycleRegion').value='서울';});
     assert.equal(await page.locator('#dashNotify').getByRole('button',{name:'텔레그램 연결'}).count(),0);
+    await page.getByRole('button',{name:'이용 가이드',exact:true}).click();
+    await page.locator('.guide h2').waitFor();
+    assert.equal(await page.locator('.guide button').count(),8);
+    await page.locator('.guide').getByRole('button',{name:/홈 · 지금 시장/}).press('Enter');
+    await page.locator('#marketBrief').waitFor();
     // Catch accidental hiding of nested controls and overflow with long account names.
     for(const viewport of [180,320,360,760,768,1280]){
       await page.setViewportSize({width:viewport,height:800});
