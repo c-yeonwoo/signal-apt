@@ -89,3 +89,26 @@ def test_authenticated_query_area_reaches_handler(tmp_path, monkeypatch):
     assert response.json() == {"region_ref": "kb:1135000000", "area": 84}
     assert client.get("/api/region-trade-prices/kb%3A1135000000?area=59").json()["area"] == 59
     assert client.get("/api/region-trade-prices/kb%3A1135000000?area=invalid").status_code == 422
+
+
+def test_district_candidates_only_count_brokered_sales_at_one_address(monkeypatch):
+    def sale(name, amount, *, land="19", size="84", method="중개거래"):
+        row = _deal(size, str(amount))
+        for tag, value in (("aptNm", name), ("umdNm", "상계동"), ("jibun", land),
+                           ("dealingGbn", method)):
+            ET.SubElement(row, tag).text = value
+        return row
+
+    rows = ([sale("푸른집", x) for x in (78000, 80000, 85000)]
+            + [sale("바다", 60000) for _ in range(4)]
+            + [sale("동명", 70000) for _ in range(3)]
+            + [sale("거래부족", 85000) for _ in range(2)]
+            + [sale("동명", 30000, land="20", size="59"),
+               sale("푸른집", 40000, size="59"), sale("푸른집", 93000, method="직거래"),
+               sale("거래부족", 55000, method="")])
+    monkeypatch.setattr(complex, "_items_parallel", lambda *_: rows)
+    result = complex_grade.region_trade_prices("11350", "test-key", 84)
+    assert result["complexes"] == [
+        {"name": "바다", "dong": "상계동", "count": 4, "median_manwon": 60000},
+        {"name": "푸른집", "dong": "상계동", "count": 3, "median_manwon": 80000},
+    ]

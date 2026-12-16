@@ -87,7 +87,7 @@ test('region and complex price tiers share one five-step wording with explicit s
 
 test('stale KB cycle keeps the last calculation separate from the current phase', () => {
   const ctx=vm.createContext({esc:x=>String(x)});
-  vm.runInContext(extract('function _cycleUnavailableHtml(', '// 순환주기 사인곡선'),ctx);
+  vm.runInContext(extract('function _cycleUnavailableHtml(', 'function cycleInsight(phase){'),ctx);
   const held=ctx._cycleUnavailableHtml({status:'held',observed_phase:'상승기',asof:'2026-10-01',
     reason:'KB 자료 확인 필요'});
   assert.match(held,/현재 국면 판단 보류/);

@@ -77,3 +77,16 @@ def test_missing_region_does_not_borrow_seoul_bands(monkeypatch):
     monkeypatch.setattr(api, "_kb", lambda: RegionalKB([0.2] * 80))
     result = api.cycle_history("경기")
     assert result == {"region": "경기", "bands": []}
+
+
+def test_brief_chart_uses_actual_dated_observations_and_omits_stale_series():
+    kb = WeeklyKB([0.2] * 68 + [-0.135, 0.112] * 6)
+    day = kb.sale.index[-1].date()
+    data = current_phase(kb, today=day)
+    assert data["phase_basis"] == {"recent": 0.102, "previous": 0.2, "previous_count": 26}
+    weekly = data["price"]["weekly"]
+    assert len(weekly) == 12
+    assert weekly[0] == {"date": kb.sale.index[-12].date().isoformat(), "change": -0.135}
+    assert weekly[-1] == {"date": data["asof"], "change": 0.112}
+    stale = current_phase(kb, today=day + timedelta(days=MAX_KB_OBSERVATION_AGE_DAYS + 1))
+    assert "price" not in stale and stale["status"] == "held"

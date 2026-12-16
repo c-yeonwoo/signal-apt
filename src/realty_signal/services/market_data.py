@@ -121,6 +121,10 @@ def assessed_signal_labels(today: str) -> dict[str, dict]:
             "assessment_id": assessment["assessment_id"],
             "region_id": assessment["region_id"],
             "risk_flags": assessment["risk_flags"],
+            # Use the same verified criteria as the full report. Do not round and re-grade in JS.
+            "passed_drivers": ([r["reason_id"] for r in assessment.get("reasons", [])
+                                if r.get("role") == "driver" and r.get("passing")]
+                               if assessment["assessment_status"] == "ready" else []),
         }
     return labels
 

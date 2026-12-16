@@ -1148,7 +1148,7 @@ def region_trade_prices(region_ref: str, area: int = 84):
         return {"status": "region_unverified"}
     code = identity["code"][:5]
     from realty_signal.auction import _recent_yms
-    cache_key = f"region_trade_prices:v1:{code}:{area}:{_recent_yms(1)[0]}"
+    cache_key = f"region_trade_prices:v2:{code}:{area}:{_recent_yms(1)[0]}"
     cached = db.kv_get(cache_key, max_age=6 * 3600)
     if cached is not None:
         return cached

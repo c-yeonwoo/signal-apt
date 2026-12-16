@@ -93,20 +93,43 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6)
     requested = _recent_yms(months)
     prices: list[int] = []
     observed: list[str] = []
+    identities: dict[str, set] = {}
+    samples: dict[str, list[int]] = {}
+    labels: dict[str, str] = {}
     for it in _items_parallel(_BASE, lawd5, key, requested):
         try:
             area = float(it.findtext("excluUseAr"))
             amount = int((it.findtext("dealAmount") or "").replace(",", "").strip())
         except (ValueError, TypeError, OverflowError):
             continue
+        name = (it.findtext("aptNm") or "").strip()
+        normalized = "".join(name.split())
+        dong = (it.findtext("umdNm") or "").strip()
+        land = (it.findtext("jibun") or "").strip()
+        seq = (it.findtext("aptSeq") or "").strip()
+        # Include other sizes in the identity check. A name can span two addresses.
+        if normalized:
+            identities.setdefault(normalized, set()).add((seq, dong, land))
+            labels.setdefault(normalized, name)
         if not (abs(area - target_area) <= 5 and amount > 0):
             continue
         prices.append(amount)
+        if (normalized and (seq or (dong and land))
+                and (it.findtext("dealingGbn") or "").strip() == "중개거래"):
+            samples.setdefault(normalized, []).append(amount)
         year, month = (it.findtext("dealYear") or "").strip(), (it.findtext("dealMonth") or "").strip()
         if year.isdigit() and month.isdigit():
             observed.append(f"{year}-{int(month):02d}")
     count = len(prices)
+    candidates = [
+        {"name": labels[name], "dong": next(iter(identities[name]))[1],
+         "count": len(values), "median_manwon": round(statistics.median(values))}
+        for name, values in samples.items()
+        if len(values) >= 3 and len(identities[name]) == 1
+    ]
+    candidates.sort(key=lambda item: (-item["count"], item["name"]))
     return {
+        "complexes": candidates[:5] if count >= 5 else [],
         "status": "ready" if count >= 5 else "insufficient_sample",
         "count": count,
         "median_manwon": round(statistics.median(prices)) if count >= 5 else None,
