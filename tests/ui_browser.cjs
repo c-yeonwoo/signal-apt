@@ -472,6 +472,45 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.unroute('**/api/cycle?*');
     await page.evaluate(()=>{document.getElementById('cycleRegion').value='서울';});
     assert.equal(await page.locator('#dashNotify').getByRole('button',{name:'텔레그램 연결'}).count(),0);
+    // Catch accidental hiding of nested controls and overflow with long account names.
+    for(const viewport of [180,320,360,760,768,1280]){
+      await page.setViewportSize({width:viewport,height:800});
+      const account=page.getByRole('button',{name:'계정 메뉴'});
+      await account.click({timeout:2500});
+      assert.equal(await account.getAttribute('aria-expanded'),'true');
+      const layout=await page.evaluate(()=>{
+        const menu=document.getElementById('acctMenu'), email=document.getElementById('acctEmail');
+        const previous=email.textContent;
+        email.textContent='long-account-name'.repeat(4)+'@example.org';
+        const rect=menu.getBoundingClientRect();
+        const out={
+          inBounds:rect.left>=-1 && rect.right<=innerWidth+1 && menu.scrollWidth<=menu.clientWidth+1,
+          scroll:document.documentElement.scrollWidth,
+          touch:['acctBtn','alertBtn','date'].every(id=>{
+            const r=document.getElementById(id).getBoundingClientRect();
+            return r.width>=44 && r.height>=44;
+          }),
+          grids:['.dash-primary','.dash-layout'].map(sel=>getComputedStyle(document.querySelector(sel)).gridTemplateColumns.split(' ').length),
+          title:parseFloat(getComputedStyle(document.querySelector('#view-dashboard .page-head')).fontSize),
+        };
+        email.textContent=previous;
+        return out;
+      });
+      assert(layout.inBounds && layout.touch && layout.scroll<=viewport && layout.title>=24,
+        'home header at '+viewport+': '+JSON.stringify(layout));
+      assert.deepEqual(layout.grids,viewport>760?[2,2]:[1,1]);
+      await page.keyboard.press('Escape');
+      assert.equal(await account.getAttribute('aria-expanded'),'false');
+      assert(await page.locator('#acctMenu').isHidden());
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'acctBtn');
+    }
+    await page.setViewportSize({width:360,height:800});
+    for(const [id,title] of [['dashCxWrap','관심단지 변화'],['dashFavRegionWrap','관심 지역'],
+                            ['dashWeeklyWrap','이번 주 변화'],['dashPlanWrap','지금 확인할 일']]){
+      const heading=page.locator('#'+id).getByRole('heading',{name:title,exact:true});
+      assert.equal(await heading.count(),1,'one visible heading per card: '+title);
+      assert(await heading.isVisible());
+    }
     const homeOrder=await page.evaluate(()=>Object.fromEntries(
       ['dashPlanWrap','dashWeeklyWrap','dashCxWrap','dashFavRegionWrap']
         .map(id=>[id,document.getElementById(id).getBoundingClientRect().top])));
@@ -525,7 +564,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#hcManualForm input[name=asking]').fill('50000');
     await page.locator('#hcManualForm input[name=area]').fill('59.98');
     await page.locator('#hcManualForm button').click();
+    await page.locator('#hcResult').getByText(/예시 금리 연 4.20%/).waitFor();
+    assert.equal(await page.locator('#hcFinance input[name=years]').getAttribute('placeholder'),'30');
     await page.locator('#hcFinance input[name=rate]').fill('4.00');
+    assert.equal(await page.locator('#hcResult table').count(),0,'edited terms must not show old results');
     await page.locator('#hcFinance button').click();
     await page.locator('#hcResult').getByText(/직접 입력 연 4.00%/).waitFor();
     assert.match(await page.locator('#hcResult').textContent(),/월 상환액 A가 20만원 적음/);
@@ -581,7 +623,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#view-signal #sigMap').count(),0);
     assert.match(await page.locator('#sigMapLegend').textContent(),/선택 지역/);
     assert.match(await page.locator('#sigMapLegend').textContent(),/적정가 판정은 아닙니다/);
-    await page.locator('#rpcCards').getByText('8.0억').waitFor();
+    await page.locator('#rpcCards').getByText('8억원').waitFor();
     assert.equal(await page.evaluate(()=>{
       const controls=document.getElementById('rpcRegionA').closest('.rpc-controls');
       const cards=document.getElementById('rpcCards');
@@ -592,8 +634,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#rpcCards').textContent(),/서울 테스트구[\s\S]*8건.*2026-04~2026-09/);
     assert.equal(await page.locator('#rpcRegionA option[value="kb:2811000000"]').textContent(),'인천 중구');
     await page.locator('#rpcRegionB').selectOption('kb:1115000000');
-    await page.locator('#rpcCards').getByText('7.0억').waitFor();
-    assert.match(await page.locator('#rpcCompare').textContent(),/중앙값 차이 1.0억.*저평가됐다는 뜻은 아닙니다/);
+    await page.locator('#rpcCards').getByText('7억원').waitFor();
+    assert.match(await page.locator('#rpcCompare').textContent(),/중앙값 차이 1억원.*저평가됐다는 뜻은 아닙니다/);
     await page.locator('#rpcArea').selectOption('59');
     await page.locator('#rpcCards').getByText('중앙값 보류').first().waitFor();
     assert.equal(await page.locator('#rpcCards .rpc-median').count(),2);
@@ -823,7 +865,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#hbStatus').textContent(),/전체 매물 아님/);
     assert.equal(await page.locator('#view-general .watch-btn').count(),1);
     await page.evaluate(()=>switchTab('watch'));
-    await page.getByText('찜 당시보다 하락 1.0억').waitFor();
+    await page.getByText('찜 당시보다 하락 1억원').waitFor();
     assert.equal(await page.locator('.watch-card-head .watch-btn').count(),0,
       'primary favorite card offers only the candidate action');
     assert.equal(await page.locator('.watch-card-more > summary').textContent(),'알림·찜 관리');
@@ -1289,7 +1331,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       ['접수예정']
     ],enabledAria:'true',disabledAria:'false'});
     assert.match(await page.locator('#laList').textContent(),/전용 59㎡/);
-    assert.match(await page.locator('#laList').textContent(),/호가 5.0억.*전용 59㎡/);
+    assert.match(await page.locator('#laList').textContent(),/호가 5억원.*전용 59㎡/);
     assert.match(await page.locator('#laList').textContent(),/서울 테스트구 상계동/);
     assert.doesNotMatch(await page.locator('#laList').textContent(),/바로이집|공급사 인증 표시/);
     assert.match(await page.locator('#laList').textContent(),/같은 전용면적·인근 층 실거래 중앙값 대비 차이 없음/);
@@ -1397,14 +1439,21 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     const singleSale=page.locator('#laList > .ms-row');
     assert.equal(await groupedSale.count(),1);
     assert.equal(await singleSale.count(),1);
-    assert.match(await groupedSale.textContent(),/통합인증단지.*2건 묶음.*호가 5\.0억~8\.0억.*전용 59~84㎡.*서울 테스트구/);
-    assert.match(await singleSale.textContent(),/통합일반단지.*호가 5\.0억.*전용 59㎡.*서울 테스트구 상계동/);
+    assert.match(await groupedSale.textContent(),/통합인증단지.*2건 묶음.*호가 5억원~8억원.*전용 59~84㎡.*서울 테스트구/);
+    assert.match(await singleSale.textContent(),/통합일반단지.*호가 5억원.*전용 59㎡.*서울 테스트구 상계동/);
     assert.match(await page.locator('#laList .ms-viewport-hint').textContent(),/3건 · 1개 묶음/);
     const partialGroup=await page.evaluate(()=>{
       const rows=_laData.slice(0,2);
       return _ms.laMap.opt.groupSummary([rows[0],{...rows[1],총액:null}]).right;
     });
-    assert.match(partialGroup,/호가 5\.0억.*1\/2건 확인/);
+    assert.match(partialGroup,/호가 5억원.*1\/2건 확인/);
+    const precision=await page.evaluate(()=>{
+      const rows=_laData.slice(0,2);
+      const quotes=rows.map((r,i)=>({...r,총액:50234+i}));
+      return [_ms.laMap.opt.groupSummary(quotes).right,_laRowPrice(quotes[0])];
+    });
+    assert.match(precision[0],/5억 234만원~5억 235만원/);
+    assert.match(precision[1],/5억 234만원/);
     assert.equal(await groupedSale.getAttribute('aria-expanded'),'false');
     await groupedSale.click();
     assert.equal(await groupedSale.getAttribute('aria-expanded'),'true');
@@ -1535,11 +1584,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#v2ReportBody .v2-field-link').first().getAttribute('href'),
       'https://new.land.naver.com/complexes/12345');
     assert.match(await page.locator('#v2ReportBody .v2-report-section').first().textContent(),/3.8% 낮아요/);
-    assert.match(await page.locator('#lrBudget').textContent(),/3,000만 원 남습니다/);
+    assert.match(await page.locator('#lrBudget').textContent(),/3,000만원 남습니다/);
     assert.equal(await page.locator('#lrPrice .v2-fact-grid').isVisible(),true);
-    assert.match(await page.locator('.lr-finance').textContent(),/26,000만원.*138만원.*4.37%.*157만원/);
-    assert.match(await page.locator('#lrPrice').textContent(),/중앙값5\.20억/);
+    assert.match(await page.locator('.lr-finance').textContent(),/2억 6,000만원.*월 상환액.*138만원.*4.37%.*157만원/);
+    assert.match(await page.locator('#lrPrice').textContent(),/중앙값5억 2,000만원/);
     assert.equal(await page.locator('#lrPrice .lr-price-row').count(),2);
+    assert.equal(await page.locator('.v2-report-price').textContent(),'5억원');
+    assert.match(await page.locator('.lr-finance').textContent(),/기존 대출/);
     assert.equal(await page.locator('.lr-actions .watch-btn').count(),1);
     assert.equal(await page.locator('#v2ReportBody .watch-btn').count(),1);
     // Report hierarchy, keyboard jump links and widths are tested independently of the map.
@@ -1596,7 +1647,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       }
     }
     await page.evaluate(()=>SignalV2.openListing('일반매물:above-report'));
-    assert.match(await page.locator('#lrBudget').textContent(),/상한보다 2,000만 원 높습니다/);
+    assert.match(await page.locator('#lrBudget').textContent(),/상한보다 2,000만원 높습니다/);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#v2ReportDlg').evaluate(el=>el.open),false);
     const nickCallsBeforeLegacyReport=nickPayloads.length;
@@ -1680,7 +1731,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         timing:[],nbhd:[],changes:[],digest:[],unread:1,prefs:{listing_price:true,new_alternative:true}});
       document.getElementById('alertsDlg').showModal();
     });
-    assert.match(await page.locator('#alertsBody').textContent(),/확인된 호가 5.0억 → 4.7억/);
+    assert.match(await page.locator('#alertsBody').textContent(),/확인된 호가 5억원 → 4억 7,000만원/);
     assert.match(await page.locator('#alertsBody').textContent(),/다음 일정이 오늘\(2026-10-04\)/);
     assert.equal(await page.locator('#alertsBody').getByRole('button',{name:'청약 일정 목록 보기'}).count(),1);
     assert.match(await page.locator('#alertsBody').textContent(),/과거 발행 기록은 현재 매수 신호가 아닙니다/);
@@ -2019,14 +2070,14 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#v2DiscoverForm').getByRole('button',{name:'후보 찾기'}).click();
     const staleCard=page.locator('#v2DiscoverResults [data-v2-group="verify"] [data-v2-card]');
     await staleCard.waitFor();
-    assert.match(await staleCard.textContent(),/지난 수집 호가 12\.00억 · 현재 호가 미확인/);
+    assert.match(await staleCard.textContent(),/지난 수집 호가 12억원 · 현재 호가 미확인/);
     assert.match(await staleCard.textContent(),/판정 보류 이유: 지난 수집 호가는 설정한 상한보다 높았습니다/);
     assert.match(await page.locator('#v2DiscoverResults').textContent(),/지난 호가가 예산을 넘는 후보는 뒤로/);
     await maxPriceInput.fill('62000');
     await page.locator('#v2DiscoverForm').getByRole('button',{name:'후보 찾기'}).click();
     const conflictCard=page.locator('#v2DiscoverResults [data-v2-group="verify"] [data-v2-card]');
     await conflictCard.waitFor();
-    assert.match(await conflictCard.textContent(),/원천 정보 충돌 · 표시 호가 12\.00억 · 현재 호가 미확인/);
+    assert.match(await conflictCard.textContent(),/원천 정보 충돌 · 표시 호가 12억원 · 현재 호가 미확인/);
     assert.match(await conflictCard.textContent(),/판정 보류 이유: 같은 원천 ID/);
     assert.doesNotMatch(await conflictCard.textContent(),/양보할 점: 현재 알려진 조건/);
     assert.match(await conflictCard.textContent(),/판매 여부와 실제 호가/);

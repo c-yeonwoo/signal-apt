@@ -18,8 +18,10 @@ def test_dashboard_prioritizes_actions_and_verified_changes():
     weekly = markup.index('id="dashWeeklyWrap"')
     plan = markup.index('id="dashPlanWrap"')
     assert plan < weekly < complex_watch < favorite_regions
-    assert '관심단지' in markup
-    assert '관심 지역과 주간 변화' in markup
+    # 섹션 제목은 각 카드에만 있다. 주간 변화는 관심 지역과 독립된 상단 카드다.
+    assert 'class="dash-col-label"' not in markup
+    for title in ("관심단지 변화", "관심 지역", "이번 주 변화"):
+        assert f"_dashH('{title}')" in HTML
     assert "_dashH('지금 확인할 일')" in HTML
     assert 'id="dashExtra"' not in markup
     assert 'id="dashShortlistWrap"' not in markup
