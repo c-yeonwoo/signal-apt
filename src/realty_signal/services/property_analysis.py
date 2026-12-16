@@ -76,6 +76,45 @@ def _rooms(value: object) -> int | None:
     return count if str(value).strip() == str(count) and 1 <= count <= 15 else None
 
 
+def complex_asks(rows: list[dict], district: str, name: str, max_age: int) -> list[dict]:
+    """Only observed sale asks, stripped of supplier IDs and private listing metadata."""
+    import time
+    from realty_signal.services.listing_prices import _asking_group
+
+    now = time.time()
+    target = "".join(name.split())
+    result = []
+    buildings: dict[str, set] = {}
+    for row in rows:
+        if (row.get("지역식별상태") != "matched" or str(row.get("지역코드")) != district
+                or "".join((row.get("단지명") or "").split()) != target
+                or row.get("유형") not in PRIVATE):
+            continue
+        ref = row.get("ref") or {}
+        for field, value in (("dong", row.get("동")), ("naver", ref.get("complex_no")),
+                             ("hanbang", ref.get("hanbang_complex_id"))):
+            if value:
+                buildings.setdefault(field, set()).add(str(value).strip())
+        fetched = _number(row.get("fetched_at"))
+        group = _asking_group(row)
+        if (not group or not fetched or not 0 <= now - fetched <= max_age
+                or row.get("refresh_failed") or isinstance(row.get("총액"), bool)
+                or isinstance(ref.get("전용면적"), bool)):
+            continue
+        item = snapshot(row)
+        amount, area = item["asking_manwon"], item["exclusive_m2"]
+        if (not area or not 0 < area <= 2000 or not amount or not 0 < amount <= 5000000
+                or int(amount) != amount):
+            continue
+        floor = _number(item["floor"])
+        result.append({"asking": int(amount), "exclusive_m2": area, "area_group": round(area, 1),
+                       "floor": int(floor) if floor and 1 <= floor <= 200 and int(floor) == floor else None,
+                       "source": item["source"], "collected_at": _date(fetched)})
+    if any(len(ids) > 1 for ids in buildings.values()):
+        return []
+    return sorted(result, key=lambda item: (item["exclusive_m2"], item["asking"]))
+
+
 def snapshot(row: dict) -> dict:
     """LLM/브라우저에 전달할 검증된 최소 매물 정보."""
     ref = row.get("ref") or {}
@@ -109,6 +148,7 @@ def snapshot(row: dict) -> dict:
         "collected_at": _date(row.get("fetched_at")), "stale": bool(row.get("stale")),
         "refresh_due": bool(row.get("refresh_due")),
         "refresh_failed": bool(row.get("refresh_failed")),
+        "degraded": bool(row.get("degraded")),
         "coordinate": coords,
         "location_quality": "listing_point_unverified_entrance" if coords else "unknown",
         "complex_source_id": ref.get("hanbang_complex_id") or ref.get("complex_no"),

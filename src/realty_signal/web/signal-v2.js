@@ -491,6 +491,9 @@
         && !item.stale && !item.source_conflict && Number(item.asking_manwon) > 0
         && Number.isFinite(Number(item.exclusive_m2)) && Number(item.exclusive_m2) > 0
         && item.region_identity_status === 'matched' && !!item.region;
+      const fundsAvailable = costEligible && /^\d{5}$/.test(item.region_code || '')
+        && item.collected_at && !item.refresh_failed && !item.degraded && Number.isSafeInteger(item.asking_manwon)
+        && item.asking_manwon <= 5000000 && item.exclusive_m2 <= 2000 && item.name;
       const costSlot = costEligible && typeof txCostsSlot === 'function'
         ? txCostsSlot(item.asking_manwon, item.region, null, item.exclusive_m2) : '';
       const isAuction = item.kind === '경매';
@@ -553,6 +556,7 @@
             ? '세금·중개비·이사·수리비까지 펼쳐서 계산해 보세요.'
             : '현재 호가·면적·지역을 먼저 확인해야 해 비용 추정을 보류합니다.'}</p>
           ` : ''}
+          ${fundsAvailable ? '<button type="button" id="v2Funds" class="btn primary">이 호가로 자금 비교</button><div role="status" id="v2FundsStatus"></div>' : ''}
           ${costSlot}</section>` : ''}
         <section id="lrLocation" class="v2-report-section v2-report-location" aria-label="교통 학교 생활권" tabindex="-1"><p class="lr-kicker">${isAuction ? '주변 환경' : '03 · 입지'}</p><h3>교통·학교·생활권</h3>
         <p class="v2-muted">매물 표시 좌표 기준입니다. 실제 출입구·통학 배정은 확인하세요.</p>
@@ -598,6 +602,18 @@
       if (auctionCalc) auctionCalc.onclick = () => {
         dialog.close();
         window.openCalc?.(key.slice('경매:'.length));
+      };
+      const funds = body.querySelector('#v2Funds');
+      if (funds) funds.onclick = () => {
+        const floor = Number(item.floor);
+        const added = window.addManualHome({
+          name: item.name, region: item.region, sido: item.region_sido,
+          region_id: 'kb:' + item.region_code + '00000',
+          asking: item.asking_manwon, exclusive_m2: Number(item.exclusive_m2),
+          floor: Number.isInteger(floor) && floor >= 1 && floor <= 200 ? floor : null,
+          priceLabel: '매물 호가 · ' + item.collected_at
+        }, body.querySelector('#v2FundsStatus'));
+        if (added) dialog.close();
       };
       const compareAdd = body.querySelector('#v2ListingCompare');
       if (compareAdd) compareAdd.onclick = event => {

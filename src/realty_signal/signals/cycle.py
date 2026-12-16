@@ -62,7 +62,12 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
 
     return {
         "region": region, "phase": phase, "status": "ready", "reasons": reasons,
-        "price": {"dir": price_dir, "mom": round(mom, 2), "accel": accel},
+        "phase_basis": {"recent": round(float(sale.tail(26).mean()), 3),
+                        "previous": round(float(sale.iloc[-52:-26].mean()), 3),
+                        "previous_count": len(sale.iloc[-52:-26])},
+        "price": {"dir": price_dir, "mom": round(mom, 3), "accel": accel,
+                  "weekly": [{"date": day.date().isoformat(), "change": round(float(value), 3)}
+                             for day, value in sale.tail(12).items()]},
         "demand": {"dir": demand_dir, "now": round(bs_now) if bs_now is not None else None},
         "jeonse": jsv,
         "asof": asof.isoformat(),

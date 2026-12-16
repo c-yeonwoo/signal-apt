@@ -72,3 +72,64 @@ def test_quote_ui_requires_explicit_input_and_discloses_limitations():
     assert 'id="cxQuoteFloor"' in html
     assert "quote-check" in html and "method:'POST'" in html
     assert "차이가 곧 할인율이나 매수 권고는 아닙니다" in html
+
+
+def test_comparison_reference_requires_current_single_identified_trade_sample(monkeypatch):
+    from realty_signal.routes import complex as routes
+
+    for detail, expected in [
+        (_detail(), True), (_detail(n=2), False), (_detail(identity="unverified"), False),
+        (_detail(asof=(today_kst() - timedelta(days=8)).isoformat()), False),
+        (_detail(asof=(today_kst() + timedelta(days=1)).isoformat()), False),
+        ({**_detail(), "degraded": True}, False),
+        ({**_detail(), "status": "stale"}, False),
+    ]:
+        monkeypatch.setattr(api, "complex_detail", lambda *_: detail)
+        row = routes.complex_detail("노원구", "테스트")["평형별"][0]
+        assert bool(row.get("reference_ready")) is expected
+        assert "reference_ready" not in detail["평형별"][0]
+
+
+def test_private_asking_feed_checks_access_before_inventory_and_never_caches(monkeypatch):
+    import time
+    from realty_signal.routes import deps
+    from realty_signal.services import market_data
+
+    calls = []
+    now = time.time()
+    example = {"단지명": "테스트 1단지", "유형": "일반매물", "지역코드": "11350",
+               "지역식별상태": "matched", "총액": 48000, "source": "hanbang",
+               "price_kind": "asking", "fetched_at": now,
+               "ref": {"전용면적": 84.92, "층": "11", "hanbang_complex_id": "do-not-send"}}
+    inventory = [example] + [{**example, **change} for change in [
+        {"지역코드": "11140"}, {"지역식별상태": "held"}, {"단지명": "테스트10단지"},
+        {"source_conflict": True}, {"stale": True}, {"refresh_failed": True},
+        {"ref": {"전용면적": 84.92}}, {"source": "unknown"}, {"총액": True},
+        {"유형": "경매"}, {"총액": -10}, {"총액": 3.14}, {"ref": {}},
+        {"fetched_at": now - api._LISTING_PRICE_MAX_AGE - 1}, {"fetched_at": now + 3600},
+    ]]
+    def assembled(types, include_private):
+        calls.append((types, include_private))
+        return inventory, len(inventory)
+
+    monkeypatch.setattr(api, "_assembled_listings", assembled)
+    monkeypatch.setattr(api, "_uid", lambda *_: 1)
+    monkeypatch.setattr(market_data, "current_region_identity", lambda ref: {
+        "name": "노원구", "code": "1135000000"} if ref == "kb:1135000000" else None)
+    client = TestClient(api.app)
+    endpoint = "/api/complex/노원구/테스트1단지/asking?region_ref=kb:1135000000"
+    monkeypatch.setattr(deps, "personal_listings_allowed", lambda *_: False)
+    denied = client.get(endpoint)
+    assert denied.json() == {"status": "personal_only", "items": []}
+    assert "no-store" in denied.headers["cache-control"]
+    monkeypatch.setattr(deps, "personal_listings_allowed", lambda *_: True)
+    assert client.get(endpoint.replace("노원구", "다른구")).json()["status"] == "unverified"
+    assert client.get(endpoint.replace("11350", "11000")).json()["status"] == "unverified"
+    assert not calls
+    response = client.get(endpoint)
+    assert calls == [({"일반매물", "급매", "찐매물"}, True)]
+    assert "no-store" in response.headers["cache-control"] and "do-not-send" not in response.text
+    item, = response.json()["items"]
+    assert (item["asking"], item["area_group"], item["exclusive_m2"], item["floor"]) == (48000, 84.9, 84.92, 11)
+    inventory.append({**example, "ref": {**example["ref"], "hanbang_complex_id": "another"}})
+    assert client.get(endpoint).json()["items"] == []

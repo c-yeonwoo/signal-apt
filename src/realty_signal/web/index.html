@@ -6,7 +6,7 @@
 <meta name="signal-apt-client-version" content="__SIGNAL_APT_CLIENT_VERSION__" />
 <title>Signal APT</title>
 <meta name="theme-color" content="#ffffff" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2211%22%20fill%3D%22%232554b8%22/%3E%0A%20%20%20%20%20%20%3Cpath%20d%3D%22M8%2019%2020%209l8%206.7M10%2023v7m7-11v11m7-8v8m7-11v11%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2231%22%20cy%3D%2214%22%20r%3D%223.1%22%20fill%3D%22%2365dfc3%22/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2211%22%20fill%3D%22%23006859%22/%3E%0A%20%20%20%20%20%20%3Cpath%20d%3D%22M8%2019%2020%209l8%206.7M10%2023v7m7-11v11m7-8v8m7-11v11%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2231%22%20cy%3D%2214%22%20r%3D%223.1%22%20fill%3D%22%23a7f0ce%22/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
@@ -15,10 +15,10 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <style>
   :root {
-    --bg:#f4f6fa; --panel:#ffffff; --line:#dce3ee; --txt:#18283f; --dim:#53647a;
-    --accent:#2554b8; --accent-hover:#194299; --accent-ink:#ffffff; --accent-weak:#eaf0ff;
-    --ring:#3365cb; --control-line:#7789a1; --ink-blue:#153363; --mint:#65dfc3;
-    --sig-strong:#075441; --sig-buy:#096a50; --sig-watch:#954a0b; --sig-neutral:#53647a; --sig-sell:#ad303b;
+    --bg:#f5f7f6; --panel:#ffffff; --line:#dfe6e3; --txt:#172e2c; --dim:#536561;
+    --accent:#006859; --accent-hover:#004f43; --accent-ink:#ffffff; --accent-weak:#e8f5f0;
+    --ring:#087568; --control-line:#758781; --ink-blue:#1e413c; --mint:#a7f0ce;
+    --sig-strong:#075441; --sig-buy:#096a50; --sig-watch:#954a0b; --sig-neutral:#536561; --sig-sell:#ad303b;
     --quick:#a33b16; --success:#096a50; --danger:#ad303b; --warn:#954a0b;
     --r-sm:6px; --r-md:10px; --r-lg:16px; --shadow:0 10px 32px rgba(24,40,63,.12);
     --space:8px; --space-xs:4px; --space-sm:8px; --space-md:12px; --space-lg:16px; --space-xl:24px; --space-xxl:32px;
@@ -49,8 +49,6 @@
   .dash-more > summary { cursor:pointer; gap:6px; font-size:var(--type-small); font-weight:600; color:var(--accent);
     list-style:none; user-select:none; min-height:48px; display:flex; align-items:center; }
   .dash-more > summary::-webkit-details-marker { display:none; }
-  .dash-more > summary::after { content:' ▾'; color:var(--dim); font-weight:400; }
-  .dash-more[open] > summary::after { content:' ▴'; }
   .dash-more-body { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
   .dash-col > .dash-more > .dash-more-body > * + * { margin-top:12px; }
   #laEmpty:not(:empty) { padding:24px 0; font-size:15px; line-height:1.6; }
@@ -119,8 +117,6 @@
   details.sec > summary { list-style:none; cursor:pointer; font-size:15px; font-weight:700; color:var(--txt);
     display:flex; align-items:center; gap:8px; }
   details.sec > summary::-webkit-details-marker { display:none; }
-  details.sec > summary::after { content:'▾'; color:var(--dim); font-weight:400; }
-  details.sec[open] > summary::after { content:'▴'; }
   /* GTX는 급지/규제와 독립적으로 켜는 근거 레이어 */
   .ov-ctl { display:flex; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; box-shadow:0 1px 4px rgba(0,0,0,.18); }
   .ov-ctl button { border:none; border-right:1px solid var(--line); background:var(--panel); color:var(--dim); font-size:11px; font-weight:600; padding:5px 9px; cursor:pointer; }
@@ -263,7 +259,7 @@
   #authGate { overflow:auto; position:fixed; inset:0; z-index:9999; display:none; align-items:center; justify-content:center;
     padding:var(--space-xl) var(--page-inset); background:var(--bg); }
   .auth-card { margin-block:auto; width:min(100%,420px); background:var(--panel); border:1px solid var(--line);
-    border-radius:var(--r-lg); padding:clamp(20px,5vw,40px); box-shadow:0 12px 40px #1533630a; }
+    border-radius:var(--r-lg); padding:clamp(20px,5vw,40px); box-shadow:0 12px 40px #1e413c0a; }
   .auth-brand { display:flex; align-items:center; gap:var(--space-md); color:var(--txt); }
   .auth-brand strong { font-size:26px; letter-spacing:-.04em; }
   .auth-intro { margin:var(--space-xl) 0 var(--space-xxl); font-size:18px; line-height:1.5; letter-spacing:-.025em; word-break:keep-all; overflow-wrap:anywhere; }
@@ -395,9 +391,7 @@
     box-sizing:border-box; padding:8px 11px; border:1px solid var(--line); border-radius:8px;
     background:var(--panel); color:var(--txt); font-size:13px; cursor:pointer; list-style:none; }
   .mt-region > summary::-webkit-details-marker { display:none; }
-  .mt-region > summary::after { content:'⌄'; flex-shrink:0; color:var(--dim); }
   .mt-region[open] > summary { border-color:var(--accent); }
-  .mt-region[open] > summary::after { content:'⌃'; }
   .mt-region-summary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .mt-region-menu { position:absolute; top:calc(100% + 6px); left:0; z-index:1100;
     width:min(300px,calc(100vw - 24px)); box-sizing:border-box; padding:8px;
@@ -875,7 +869,7 @@
     .btn.primary:not(:disabled):hover { background:var(--accent-hover); border-color:var(--accent-hover); }
   }
   .btn:disabled { cursor:not-allowed; }
-  .btn:active:not(:disabled) { box-shadow:inset 0 1px 3px #18283f25; }
+  .btn:active:not(:disabled) { box-shadow:inset 0 1px 3px #172e2c25; }
   .chip.on { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 30%,var(--line)); background:var(--accent-weak); }
   .badge,.pill { border-radius:var(--r-sm); font-size:var(--type-meta); font-weight:600; }
   .la-toolbar { gap:8px; margin:0 0 12px; }
@@ -1240,6 +1234,175 @@
     #psDays button { font-size:14px; }
     #psDays small { font-size:13px; }
   }
+  /* Paper-white weekly edition. Keep the three reading levels at a consistent cadence. */
+  :root { --negative:#b8492b; --text-gap:var(--space-sm); --group-gap:var(--space-lg); }
+  body.tab-dashboard { background:var(--panel); }
+  .tabs .tab { border-radius:0; position:relative; background:transparent; }
+  .tabs .tab.on::after { content:""; position:absolute; inset:auto 12px 0; height:3px; background:var(--accent); }
+  #acctBtn,#filterToggle,#ovlBtn { display:inline-flex; align-items:center; gap:var(--space-sm); }
+  :is(.dash-more,details.sec,.mt-region,#complexDlg details,#hcManual) > summary,
+  #marketBrief button,.brief-link { font-family:inherit; cursor:pointer; }
+  :is(.dash-more,details.sec,.mt-region,#complexDlg details,#hcManual) > summary {
+    display:flex; align-items:center; gap:var(--space-sm); min-height:var(--touch); list-style:none; }
+  :is(#complexDlg details,#hcManual) > summary::-webkit-details-marker { display:none; }
+  .chevron,.ms-caret,#macroCaret,#filterCaret,#acctBtn::after,#ovlBtn::after,
+  :is(.dash-more,details.sec,.mt-region,#complexDlg details,#hcManual) > summary::after {
+    content:""; flex:none; display:inline-block; width:14px; height:14px; background:currentColor; vertical-align:middle;
+    mask:var(--arrow) no-repeat center/contain; }
+  [aria-expanded="true"] > .chevron,.ms-caret.up,#macroCaret.up,#acctBtn[aria-expanded="true"]::after,
+  #filterToggle[aria-expanded="true"] #filterCaret,#ovlBtn[aria-expanded="true"]::after,
+  :is(.dash-more,details.sec,.mt-region,#complexDlg details,#hcManual)[open] > summary::after { transform:rotate(180deg); }
+  .mt-region > summary::after,#complexDlg summary::after,#hcManual summary::after { margin-inline-start:auto; }
+  .mt-region { margin-inline-start:0; }
+  :root { --arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23465350' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  /* Older feature forms set inline background and padding shorthands. Reserve the icon gutter even there. */
+  select:not([multiple]):not([size]) {
+    appearance:none; background-image:var(--arrow)!important; background-repeat:no-repeat!important;
+    background-position:right 12px center!important; background-size:16px!important; padding-inline:12px 40px!important;
+    min-height:var(--touch); max-width:100%; min-width:0; text-overflow:ellipsis; line-height:1.4; cursor:pointer; }
+  @media(forced-colors:active){
+    select:not([multiple]):not([size]) { appearance:auto; background-image:none!important; padding-inline:8px!important; }
+  }
+  .brief-head,.brief-meta,.brief-foot,.district-links,.complex-head,.price-choice,.brief-chart figcaption,.brief-chart > div {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--text-gap) var(--group-gap); }
+  #marketBrief,.personal-head,#cxPricing { font-variant-numeric:tabular-nums; letter-spacing:-.02em; word-break:keep-all; overflow-wrap:anywhere; }
+  #marketBrief :is(h2,h3,h4,p,figure),.personal-head h2,#cxPricing :is(h4,p) { margin:0; }
+  #marketBrief h2 { font-size:clamp(26px,2.5vw,34px); letter-spacing:-.05em; }
+  .brief-head h3,.personal-head h2 { font-size:clamp(20px,2vw,24px); letter-spacing:-.04em; line-height:1.35; }
+  .brief-head h4 { font-size:var(--type-section); }
+  #briefScopes,.area-choices { display:flex; align-items:center; gap:var(--space-xs); flex-wrap:wrap; }
+  #briefScopes button,.area-choices button,.brief-link {
+    border:0; background:transparent; color:var(--dim); font-weight:600; line-height:1.4;
+    min-height:var(--touch); font-size:var(--type-small); padding:0 var(--space-lg); border-radius:var(--r-md); }
+  #briefScopes [aria-pressed="true"],.area-choices [aria-pressed="true"] { background:var(--txt); color:var(--panel); }
+  .brief-link { padding:0; color:var(--accent); }
+  #briefCycle { display:grid; grid-template-columns:1fr 1.2fr; align-items:center; gap:var(--section-gap);
+    margin-top:var(--group-gap); padding:var(--section-gap) clamp(20px,4vw,48px); border-radius:var(--r-lg);
+    background:var(--accent-weak); font-size:var(--type-body); line-height:1.6; }
+  #briefCycle > :only-child { grid-column:1/-1; }
+  .brief-lead h3 { font-size:clamp(30px,3.2vw,44px); line-height:1.2; letter-spacing:-.045em; }
+  .brief-lead strong,.brief-chart b { color:var(--accent); }
+  #marketBrief .brief-lead p { margin:var(--group-gap) 0 var(--text-gap); }
+  .brief-meta,.brief-chart > div,.brief-foot p,#districtSales p,#cxPrices p,#cxPrices small,#districtSales small {
+    font-size:var(--type-meta); line-height:1.6; color:var(--dim); }
+  .brief-meta { justify-content:flex-start; }
+  .brief-lead button { margin-block:var(--space-xs) 0; }
+  .brief-chart { min-width:0; margin:0; }
+  .brief-chart figcaption { font-size:var(--type-small); font-weight:600; }
+  .brief-chart svg { display:block; width:100%; height:132px; margin:var(--text-gap) 0; }
+  .district-head,.personal-head { margin:var(--group-gap) 0 0; }
+  .district-grid { display:grid; grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr)) 20px;
+    gap:var(--group-gap); align-items:center; width:100%; text-align:right; }
+  .district-columns { font-size:var(--type-meta); padding:var(--space-md) var(--group-gap); color:var(--dim); border-bottom:1px solid var(--line); }
+  .district-grid > :first-child { text-align:left; }
+  .district-row { scroll-margin-top:var(--group-gap); background:transparent; border:0; border-bottom:1px solid var(--line); padding:var(--group-gap);
+    color:var(--txt); font-size:var(--type-body); letter-spacing:inherit; line-height:1.5; font-variant-numeric:tabular-nums; }
+  .district-row small { color:var(--dim); font-size:var(--type-meta); font-weight:500; margin-left:var(--space-sm); }
+  .district-row .district-signal { font-weight:700; justify-self:end; background:none; }
+  .district-signal.STRONG_BUY,.district-signal.BUY { color:var(--sig-buy); }
+  .district-signal.WATCH { color:var(--sig-watch); }
+  .district-signal.SELL_RISK { color:var(--sig-sell); }
+  .district-signal.HELD,.district-signal.NEUTRAL,.district-grid .chevron { color:var(--dim); }
+  .district-row[aria-expanded=true] { background:var(--accent-weak); }
+  #districtDetail { padding:var(--group-gap) var(--space-xl) var(--text-gap); background:var(--bg); }
+  #marketBrief .brief-reason { font-size:var(--type-small); line-height:1.65; margin-bottom:var(--space-md); }
+  #districtSales { padding-block:var(--space-md); color:var(--dim); line-height:1.6; }
+  #districtSales button[data-complex] { display:flex; justify-content:space-between; align-items:center; gap:var(--space-md);
+    width:100%; min-height:var(--touch); padding:var(--space-md) 0; font-size:var(--type-body);
+    color:var(--txt); text-align:left; background:none; border:0; border-bottom:1px solid var(--line); }
+  #districtSales button > b { text-align:right; color:var(--accent); }
+  #districtSales small,#cxPrices small { display:block; margin-top:var(--space-xs); }
+  .brief-foot { margin-top:var(--space-md); }
+  .personal-head { border-top:1px solid var(--line); padding-top:var(--section-gap); margin-bottom:var(--group-gap); }
+  #dashBody .dash-card { border:0; background:var(--bg); border-radius:var(--r-md); padding:var(--space-xl); }
+  #dashBody .dash-card-title { margin:0 0 var(--group-gap); color:var(--txt); }
+  #dashBody .dash-card-title + p,.hc-note { line-height:1.6; margin-top:0; }
+  .complex-head { margin-bottom:var(--group-gap); }
+  .complex-head > div { flex-wrap:wrap; }
+  #cxBody { line-height:1.55; }
+  #cxBody details { padding:var(--space-xs) var(--space-md)!important; margin-top:var(--group-gap)!important; }
+  #cxBody summary,#cxBody label { font-size:var(--type-small)!important; font-weight:620; }
+  #cxPricing { padding:var(--group-gap); margin-bottom:var(--space-xl); background:var(--bg); border-radius:var(--r-md); }
+  #cxPricing .brief-head { gap:var(--text-gap); }
+  #cxPrices { margin-top:var(--space-md); display:grid; gap:var(--space-md); }
+  #cxPrices p:empty { display:none; }
+  #cxPricing #cxQuoteDetails { border-top:1px solid var(--line); padding-inline:0!important; padding-bottom:0!important; }
+  .quote-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-md); }
+  .quote-fields input { width:100%; margin-top:var(--text-gap); }
+  #cxQuoteResult:not(:empty) { font-size:var(--type-small); line-height:1.6; margin-top:var(--space-md); }
+  .price-choice > div { flex:1 1 150px; }
+  .price-choice b { font-size:22px; letter-spacing:-.035em; }
+  .cx-trade { display:grid; grid-template-columns:minmax(0,.8fr) repeat(2,minmax(0,1.2fr)); align-items:start;
+    gap:var(--space-sm); padding:var(--space-md) 0; border-bottom:1px solid var(--line); text-align:right;
+    font-size:var(--type-small); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .cx-trade > :first-child { text-align:left; }
+  .cx-trade small { display:block; }
+  .cx-trade small,.cx-trade p,.cx-caption,.cx-trade-label { font-size:var(--type-meta); color:var(--dim); margin:0; }
+  .cx-trade p { grid-column:1/-1; text-align:left; }
+  #cxBody h4 { font-size:var(--type-section); margin:0; }
+  #cxBody details:not(#cxQuoteDetails) { border:1px solid var(--line); border-radius:var(--r-md); }
+  #cxBody .cx-caption { margin-block:var(--space-sm) var(--space-md); line-height:1.6; }
+  #cxPricing > .brief-head { margin:0; }
+  #cxTxCosts:not(:empty),#v2Funds { margin-top:var(--group-gap); }
+  #cxTxCosts .tx-costs { margin-top:var(--space-xs)!important; }
+  #cxTxCosts .tx-costs summary::after { content:""; }
+  #cxBody .cx-proof { padding-block:var(--space-md); border-top:1px solid var(--line); font-size:var(--type-small); }
+  #cxBody .cx-proof div { color:var(--dim); font-size:var(--type-meta); margin-top:var(--space-xs); }
+  .brief-link:focus-visible,.district-row:focus-visible,#briefScopes button:focus-visible,#marketBrief button:focus-visible {
+    outline:2px solid var(--ring); outline-offset:2px; }
+  .brief-link[hidden] { display:none; }
+  #laList .ms-row .r1,#laList .ms-group-head .r1 { gap:var(--space-sm) var(--space-md); }
+  #laList .ms-row .sub,#laList .ms-group-head .sub { margin-top:var(--space-sm); }
+  #laList .ms-group-head[aria-expanded="true"],#laList .ms-group-body { border-inline-start:0; }
+  #laList .ms-group-head[aria-expanded="true"] { padding-inline-start:var(--group-gap); }
+  #laList .ms-row.sel { background:var(--accent-weak); }
+  #laList .ms-detail { padding:var(--group-gap); background:var(--bg); }
+  #laList :is(.ms-row,.ms-group-head) { padding-block:var(--group-gap); }
+  .watch-heading .hc-note { line-height:1.55; margin:var(--space-sm) 0 0; }
+  #hcHomes .hc-row { padding:var(--group-gap); }
+  #hcHomes .hc-row small { margin-top:var(--space-xs); }
+  #v2ReportBody .v2-report-section > h3 { margin:0 0 var(--space-md); }
+  #v2ReportBody .lr-data-title { margin:var(--space-xl) 0 var(--space-sm); }
+  #v2ReportBody p.v2-muted { margin:var(--space-sm) 0; line-height:1.6; }
+  #v2ReportBody .v2-report-section > :last-child { margin-bottom:0; }
+
+  @media(hover:hover) {
+    .brief-link:hover,#districtSales button[data-complex]:hover b { text-decoration:underline; text-underline-offset:4px; }
+    #briefScopes button[aria-pressed=false]:hover,.district-row[aria-expanded=false]:hover { background:var(--bg); }
+  }
+  @media(max-width:760px){
+    #briefScopes { width:100%; }
+    #briefScopes button { flex:1 0 auto; padding-inline:var(--space-sm); }
+    #briefCycle { grid-template-columns:minmax(0,1fr); gap:var(--space-md); padding:var(--group-gap); }
+    .brief-chart svg { height:80px; }
+    .brief-chart { padding-top:var(--space-md); border-top:1px solid var(--line); }
+    #marketBrief .brief-lead p { margin-top:var(--text-gap); }
+    .district-grid { grid-template-columns:minmax(0,1fr) 60px repeat(2,minmax(60px,1fr)) 14px;
+      gap:var(--space-xs); padding-inline:0; font-size:var(--type-meta); }
+    .district-row b { font-size:var(--type-small); }
+    .district-row small { display:block; margin:0; }
+    #districtDetail,#dashBody .dash-card { padding:var(--group-gap); }
+    .area-choices button { padding-inline:var(--space-md); }
+    .price-choice button { flex:1 0 auto; }
+    #cxPricing select { width:100%; }
+  }
+  @media(max-width:319px){
+    .district-grid { grid-template-columns:1fr 1fr 14px; }
+    .district-grid > :nth-child(3),.district-grid > :nth-child(4) { display:none; }
+    .quote-fields { grid-template-columns:minmax(0,1fr); }
+  }
+  #cycleGuideDlg { width:min(640px,94vw); max-height:90dvh; padding:var(--group-gap); color:var(--txt); background:var(--panel); border:1px solid var(--line); border-radius:16px; }
+  #cycleGuideDlg[open] { display:grid; gap:var(--group-gap); grid-template-columns:minmax(0,1fr); }
+  #cycleGuideDlg :is(h3,h4,p) { margin:0; }
+  #cycleGuideDlg h3,#cycleNow h4 { font-size:20px; }
+  #cycleGuideDlg .btn { min-height:44px; }
+  #cycleGuideDlg > label { display:flex; align-items:center; gap:var(--space-sm); }
+  #cycleGuideDlg > div:empty { display:none; }
+  #cycleGuideDlg :is(p,details) { margin-top:var(--space-sm); color:var(--dim); font-size:var(--type-small); line-height:1.6; }
+  #cycleGuideDlg :is(b,summary) { color:var(--txt); }
+  #cycleGuideDlg summary { padding-block:var(--space-sm); cursor:pointer; }
+  #cycleGuideDlg #cycleGraph .brief-chart { padding:0; border-top:0; }
+  #cycleInsight { border-left:3px solid var(--accent); padding-left:var(--space-md); }
 </style>
 </head>
 <body class="tab-signal">
@@ -1263,7 +1426,7 @@
     <button class="navlink" id="alertBtn" onclick="openAlerts()" style="position:relative" title="관심지역 시그널 변동">알림<span id="alertBadge" style="display:none;position:absolute;top:-3px;right:-6px;background:var(--danger);color:#fff;font-size:var(--type-meta);font-weight:700;min-width:16px;height:16px;line-height:16px;border-radius:8px;padding:0 3px"></span></button>
     <button type="button" class="date" id="date" onclick="openSources()" title="데이터별 최종 갱신일 보기" aria-label="데이터별 최종 갱신일 보기"><span id="dateTxt"></span><span aria-hidden="true">ⓘ</span></button>
     <div style="position:relative">
-      <button type="button" class="navlink" id="acctBtn" onclick="toggleAcctMenu(event)" aria-controls="acctMenu" aria-expanded="false" aria-label="계정 메뉴"><span id="myPageLabel">계정</span><span class="account-short">계정</span> ▾</button>
+      <button type="button" class="navlink" id="acctBtn" onclick="toggleAcctMenu(event)" aria-controls="acctMenu" aria-expanded="false" aria-label="계정 메뉴"><span id="myPageLabel">계정</span><span class="account-short">계정</span></button>
       <div id="acctMenu" style="display:none">
         <div id="acctEmail"></div>
         <button type="button" class="acct-item" id="adminMenuItem" style="display:none" onclick="closeAcctMenu();openAdmin()">관리자</button>
@@ -1284,10 +1447,21 @@
 
 <!-- 대시보드 홈 -->
 <div id="view-dashboard" style="display:none">
-  <div class="page-intro">
-    <div><h2 class="page-head" id="dashHello">내 집 마련 브리핑</h2>
-    <p id="dashSub" class="page-sub">이번 주 관심단지와 동네의 변화</p></div>
-    <button type="button" id="dashCompare" class="btn" onclick="switchTab('watch')">두 집 비교하기</button>
+  <section id="marketBrief" aria-labelledby="dashHello">
+    <div class="brief-head">
+      <h2 class="page-head" id="dashHello">이번 주 주택시장</h2>
+      <div id="briefScopes" role="group" aria-label="시장 권역"></div>
+    </div>
+    <div id="briefCycle" aria-live="polite"></div>
+    <div class="brief-head district-head">
+      <h3 id="districtHeading">지역별 신호</h3>
+      <button type="button" class="brief-link" onclick="switchTab('undervalued')">지역 가격 비교</button>
+    </div>
+    <div id="briefDistricts"></div>
+  </section>
+  <div class="brief-head personal-head">
+    <h2>내 관심 소식</h2>
+    <button type="button" id="dashCompare" class="brief-link" onclick="switchTab('watch')" hidden></button>
   </div>
   <div id="dashBody"></div>
 </div>
@@ -1308,7 +1482,7 @@
           <option value="인천">인천</option>
           <option value="지방·광역">지방 · 광역</option>
         </select>
-        <button id="filterToggle" class="side-filter-btn" type="button" aria-controls="filterPanel" aria-expanded="false" onclick="toggleFilters()">신호·지역 가격대 <span id="filterCaret">▾</span></button>
+        <button id="filterToggle" class="side-filter-btn" type="button" aria-controls="filterPanel" aria-expanded="false" onclick="toggleFilters()">신호·지역 가격대 <span id="filterCaret" aria-hidden="true"></span></button>
         <div id="filterPanel" style="display:none;flex-direction:column;gap:8px">
           <div class="filters" id="filters"></div>
         </div>
@@ -1330,7 +1504,7 @@
         <div id="signalTrendStatus" role="status" class="signal-trend-status"></div>
         <div class="chartbar"><span class="signal-section-label">상세 지표</span>
         <div style="margin-left:auto;position:relative">
-          <button class="chip" id="ovlBtn" onclick="toggleOverlayMenu(event)" style="white-space:nowrap" title="차트에 겹쳐 볼 항목 선택">오버레이 ▾</button>
+          <button class="chip" id="ovlBtn" aria-expanded="false" aria-controls="ovlMenu" onclick="toggleOverlayMenu(event)" style="white-space:nowrap" title="차트에 겹쳐 볼 항목 선택">오버레이</button>
           <div id="ovlMenu" style="display:none;position:absolute;right:0;top:calc(100% + 6px);background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:10px;z-index:1200;min-width:210px">
             <div style="font-size:var(--type-meta);color:var(--dim);margin-bottom:8px">차트에 겹쳐 보기</div>
             <button class="chip" id="histBtn" onclick="toggleHist()" style="white-space:nowrap;display:block;width:100%;text-align:left;margin-bottom:6px">지난 시그널</button>
@@ -1350,7 +1524,7 @@
       <div id="macroMini" style="display:none;border-top:1px solid var(--line)">
         <button type="button" onclick="toggleMacroMini()" style="background:none;border:0;width:100%;text-align:left;min-height:44px;font-size:var(--type-meta);color:var(--dim);padding:4px 12px;cursor:pointer;display:flex;align-items:center;gap:6px">
           <span>거시 추세 — <span style="color:var(--warn)">대출금리(%)</span> · <span style="color:var(--accent)">거래량(건)</span> · 선에 올리면 수치</span>
-          <span id="macroCaret" style="margin-left:auto">▴</span></button>
+          <span id="macroCaret" class="up" aria-hidden="true" style="margin-left:auto"></span></button>
         <div id="macroMiniChart" style="height:76px"></div>
       </div>
       </section>
@@ -1364,7 +1538,7 @@
     <div class="page-intro">
       <h2 class="page-head">매물 찾기</h2>
       <div class="find-start">
-        <button type="button" class="btn primary" onclick="openComplexFind()">단지 검색 · 호가 입력</button>
+        <button type="button" class="btn primary" onclick="openComplexFind()">단지 찾기</button>
         <button type="button" class="btn" id="laCalendar" onclick="openPresaleCalendar()">청약 달력</button>
         <button type="button" class="btn" id="laMapSwitch" aria-controls="laMap" aria-pressed="false" onclick="toggleSaleMap()">지도 보기</button>
       </div>
@@ -1465,7 +1639,7 @@
   </div>
   <div class="sec">
     <h3>경매 물건 <span id="aucCoverage" style="font-size:var(--type-meta);font-weight:400;color:var(--dim)"></span></h3>
-    <p style="color:var(--dim);font-size:var(--type-meta);margin:-4px 0 8px">예정 입찰기일 가까운 순입니다. 추천 순위는 아니며, 기일·권리·현금은 입찰 전 다시 확인해야 합니다.</p>
+    <p class="page-sub">예정 입찰기일 가까운 순입니다. 추천 순위는 아니며, 기일·권리·현금은 입찰 전 다시 확인해야 합니다.</p>
     <div id="aucMtFilter" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px"></div>
     <div class="mapsplit">
       <div class="ms-list" id="auctionList"></div>
@@ -1601,7 +1775,7 @@
 
   <div class="sec" id="rsec-stages" style="display:none">
     <h3>정비사업 단계 현황 <span class="pill">서울 정보몽땅</span></h3>
-    <p style="color:var(--dim);font-size:var(--type-meta);margin:-4px 0 8px">단계가 진행될수록 불확실성↓·가격↑. 위 지역 선택과 연동(미선택 시 서울 전체).</p>
+    <p class="page-sub">선택한 지역의 사업을 진행 단계별로 보여줍니다. 지역을 선택하지 않으면 서울 전체를 봅니다.</p>
     <div id="rdStageDist" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
     <div style="font-size:var(--type-meta);color:var(--dim);margin-bottom:4px">단계 평균 소요기간 (학습 인사이트)</div>
     <div id="rdStageDur" style="display:flex;gap:8px;flex-wrap:wrap"></div>
@@ -1655,8 +1829,8 @@
         <circle cx="60" cy="14" r="6" fill="#22c55e"/></svg>
       <h2 style="margin:0;font-size:24px">시그널 APT란?</h2>
     </div>
-    <p style="color:var(--txt);font-size:17px;line-height:1.55;margin:6px 0 8px;font-weight:700;letter-spacing:-.2px">내 조건으로 비교하는 주택 구매.</p>
-    <p style="color:var(--dim);font-size:13px;line-height:1.6;margin:0 0 20px">내 현금으로 가능한 후보와 이번 주 바뀐 사실을 먼저 보여 줍니다. KB 주간지수·국토부 실거래는 판단 근거입니다. 과거 자료로 재구성한 시그널 비교는 가이드에서 한계와 함께 볼 수 있습니다.</p>
+    <p style="color:var(--txt);font-size:17px;line-height:1.55;margin:6px 0 8px;font-weight:700;letter-spacing:-.2px">매수 시기부터 지역과 단지까지.</p>
+    <p style="color:var(--dim);font-size:13px;line-height:1.6;margin:0 0 20px">KB 주간지수로 시장 흐름과 지역별 신호를 읽고, 국토부 실거래와 매물 호가로 단지와 예산을 비교합니다. 과거 자료로 재구성한 시그널 비교는 가이드에서 한계와 함께 볼 수 있습니다.</p>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">
       <div class="acard" onclick="openScoreboard()">
@@ -1675,7 +1849,7 @@
 
     <h3 style="font-size:16px;margin:26px 0 8px">이렇게 쓰세요</h3>
     <div style="display:flex;flex-direction:column;gap:8px">
-      <div class="astep"><b style="color:var(--accent)">1</b> <b>홈</b> — 이번 주 할 일과 살 수 있는 가격을 보고, 예산 안 집부터 봅니다.</div>
+      <div class="astep"><b style="color:var(--accent)">1</b> <b>홈</b> — 권역의 흐름을 확인하고, 지역을 펼쳐 같은 면적대의 거래 단지를 살펴봅니다.</div>
       <div class="astep"><b style="color:var(--accent)">2</b> <b>내 조건</b> — 자본·소득·출퇴근을 저장합니다. 추천과 알림이 이 숫자를 따라갑니다.</div>
       <div class="astep"><b style="color:var(--accent)">3</b> <b>내 후보</b> — 찜한 매물·청약과 관심단지의 가격·일정 변화를 봅니다.</div>
       <div class="astep"><b style="color:var(--accent)">4</b> <b>시그널·지역 가격 비교</b> — 가격·수급 추세와 판정 근거를 먼저 보고, 지역 가격 비교에서 급지와 같은 면적 거래를 살펴봅니다.</div>
@@ -1685,20 +1859,16 @@
 </div>
 
 
-<dialog id="cycleGuideDlg" style="width:920px;max-width:96vw;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--txt)">
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:4px">
-    <h3 style="margin:0;font-size:20px">부동산 경기 사이클 가이드</h3>
-    <div style="display:flex;gap:8px;align-items:center">
-      <label style="font-size:13px;color:var(--dim)">권역 <select id="cycleRegion" class="ctrl" onchange="loadCycle()" style="padding:6px 9px"><option value="서울">서울</option><option value="경기">경기</option><option value="인천">인천</option></select></label>
-      <span class="btn" style="padding:2px 11px" onclick="document.getElementById('cycleGuideDlg').close()">✕</span>
-    </div>
+<dialog id="cycleGuideDlg" aria-labelledby="cycleGuideTitle">
+  <div class="brief-head">
+    <h3 id="cycleGuideTitle">시장 국면 산정 기준</h3>
+    <button type="button" class="btn" onclick="this.closest('dialog').close()">닫기</button>
   </div>
-  <p style="color:var(--dim);font-size:13px;margin:0 0 16px">KB 매매증감률의 최근 26개 주간 관측치와 그 이전 관측치를 비교해 지역 흐름을 분류합니다. 빠진 주가 있으면 달력상 26주보다 긴 기간입니다. 매수심리는 보조 정보입니다.</p>
-  <div id="cycleGraph" style="margin-bottom:18px"></div>
-  <div id="cycleNow"></div>
-  <div id="cyclePhases" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-top:18px"></div>
-  <div id="cycleInsight" style="margin-top:20px"></div>
-  <p style="color:var(--dim);font-size:var(--type-meta);margin-top:14px">※ 국면은 KB 지역 주간 가격의 후행 분류이며 다음 가격을 예측하지 않습니다. 지역 평균과 개별 단지는 다를 수 있습니다.</p>
+  <label>권역 <select id="cycleRegion" class="ctrl" onchange="loadCycle()"><option>서울</option><option>경기</option><option>인천</option></select></label>
+  <div id="cycleNow" aria-live="polite"></div>
+  <div id="cycleGraph"></div>
+  <div id="cycleInsight"></div>
+  <div id="cyclePhases"></div>
 </dialog>
 
 <dialog id="calcDlg" oninput="auctionScenarioDirty()" onchange="auctionScenarioDirty()">
@@ -1866,7 +2036,7 @@
   <div style="display:flex;flex-direction:column;gap:14px">
     <div><div style="font-size:var(--type-meta);font-weight:700;margin-bottom:6px">경매 매물</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <span class="btn primary" onclick="openPaste()">📋 붙여넣기 추가</span>
+        <span class="btn primary" onclick="openPaste()">붙여넣기 추가</span>
         <span class="btn" onclick="openAdd()">+ 직접 입력</span>
         <span class="btn" onclick="document.getElementById('csv').click()">CSV 임포트</span>
         <span class="btn" id="mktBtn" onclick="refreshMarket()">최근 실거래가 갱신</span>
@@ -1929,7 +2099,7 @@
 
 <dialog id="pasteDlg" style="width:560px;max-width:94vw;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--txt)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-    <h3 style="margin:0">📋 경매 물건 붙여넣기</h3>
+    <h3 style="margin:0">경매 물건 붙여넣기</h3>
     <span class="btn" style="padding:2px 10px" onclick="document.getElementById('pasteDlg').close()">✕</span>
   </div>
   <p style="color:var(--dim);font-size:var(--type-meta);margin:0 0 10px">법원경매정보·경매 사이트의 <b>물건 상세 텍스트를 복사해 붙여넣으면</b> 감정가·최저가·소재지·기일을 자동 추출해 폼에 채웁니다. (크롤링 아님 — 값 확인 후 추가)</p>
@@ -2032,7 +2202,7 @@
 
 <dialog id="bpDlg" style="width:560px;max-width:94vw;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--txt)">
   <h3 style="margin:0 0 2px;font-size:18px">내 매수 예산 설정</h3>
-  <p style="color:var(--dim);font-size:13px;margin:0 0 14px">얼마짜리를 · 얼마 대출로 · 매달 얼마 내고 살 수 있는지 하나로 확정합니다. 확정하면 추천·후보·알림이 전부 이 숫자를 기준으로 움직여요.</p>
+  <p style="color:var(--dim);font-size:13px;margin:0 0 14px">현금과 소득을 입력하면 예상 구매 예산과 매달 갚을 금액을 계산해요. 저장하면 매물 추천과 알림에 반영됩니다.</p>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 14px">
     <label>가용자본(만원)<br><input id="bp_capital" type="number" min="0" class="ctrl" style="width:100%" oninput="bpPreview()"></label>
     <label>연소득(만원)<br><input id="bp_income" type="number" min="0" class="ctrl" style="width:100%" placeholder="DSR 한도" oninput="bpPreview()"></label>
@@ -2146,9 +2316,9 @@
 <!-- 찜한 매물·청약 -->
 <div id="view-watch" style="display:none">
  <div>
-  <div class="watch-heading"><h2 class="page-head">두 집 비교</h2>
-    <section id="homeCompare" aria-label="직접 본 집 비교">
-      <div class="hc-actions"><button type="button" class="btn primary" onclick="openComplexFind()">단지 찾아 호가 입력</button>
+  <div class="watch-heading"><h2 class="page-head">자금 비교</h2>
+    <section id="homeCompare" aria-label="주택 구입 자금 비교">
+      <div class="hc-actions"><button type="button" class="btn primary" onclick="openComplexFind()">단지 찾기</button>
         <button type="button" class="btn" onclick="openBuyingPower()">내 예산 설정</button></div>
       <div id="hcHomes"></div>
       <form id="hcFinance" autocomplete="off" hidden>
@@ -2256,8 +2426,8 @@
     <button class="btn" onclick="loadConclusion()" style="background:var(--accent);color:#fff;font-weight:700">분석</button>
     <button type="button" class="btn" onclick="openBuyingPower()">매수력 계산</button>
   </div>
-  <div id="ccBudget" style="color:var(--dim);font-size:13px;line-height:1.6;margin:-4px 0 12px;padding:10px 14px;background:#f8fafc;border:1px solid var(--line);border-radius:10px"></div>
-  <p style="color:var(--dim);font-size:var(--type-meta);margin:-4px 0 14px">예산은 매수력 엔진(규제 LTV·DSR·절대한도·방공제·취득세·중개 등) 정본입니다. 추천은 가격을 아는 매물 중 내 자금 조건에 맞는 순이고, 시그널은 그다음 참고입니다.</p>
+  <div id="ccBudget" style="color:var(--dim);font-size:13px;line-height:1.6;margin:0 0 var(--space-sm);padding:10px 14px;background:#f8fafc;border:1px solid var(--line);border-radius:10px"></div>
+  <p class="page-sub">대출 한도와 취득 비용을 반영해 예산에 맞는 매물부터 보여줍니다. 자금 조건이 비슷하면 지역 신호를 참고합니다.</p>
   <h3 id="ccListingsTitle" style="font-size:14px;margin:0 0 10px;color:var(--dim)">내 조건 후보</h3>
   <div id="ccListings" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-bottom:22px"></div>
   <h3 style="font-size:14px;margin:0 0 10px;color:var(--dim)">지역 요약</h3>
@@ -2280,7 +2450,7 @@
     <button class="btn" onclick="loadTradeup()" style="background:var(--accent);color:#fff;font-weight:700">계산</button>
   </div>
   <div id="tuSummary" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:14px 18px;margin-bottom:16px;font-size:14px;line-height:1.7"></div>
-  <p style="color:var(--dim);font-size:var(--type-meta);margin:-4px 0 12px">매수 예산 = (현재 시세 − 대출잔액 + 추가 현금) + 새 대출(LTV·DSR 중 작은 쪽) − 취득세 − 중개비. 1주택 비과세 가정 · 참고용이며 실제 세금·대출은 확인 필요.</p>
+  <p class="page-sub">매수 예산 = (현재 시세 − 대출잔액 + 추가 현금) + 새 대출(LTV·DSR 중 작은 쪽) − 취득세 − 중개비. 1주택 비과세 가정 · 참고용이며 실제 세금·대출은 확인 필요.</p>
   <div id="tuCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px"></div>
   <p id="tuEmpty" style="color:var(--dim)"></p>
   <div id="tuListWrap" style="display:none;margin-top:26px">
@@ -2309,12 +2479,12 @@
 </dialog>
 
 <dialog id="complexDlg" style="width:660px;max-width:95vw;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--txt)">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+  <div class="complex-head">
     <h3 id="cxTitle" style="margin:0;font-size:19px">단지 상세</h3>
     <div style="display:flex;gap:8px">
-      <span class="btn" id="cxFavBtn" style="padding:3px 11px" onclick="toggleCxFav()">★ 관심단지</span>
-      <span class="btn" style="padding:3px 11px;background:var(--accent);color:#fff" onclick="addToCompare(_cxCur.name,_cxCur.region)">＋ 비교담기</span>
-      <span class="btn" style="padding:2px 11px" onclick="document.getElementById('complexDlg').close()">✕</span>
+      <button type="button" class="btn" id="cxFavBtn" onclick="toggleCxFav()">관심단지</button>
+      <button type="button" class="btn" onclick="addToCompare(_cxCur.name,_cxCur.region)">단지 비교</button>
+      <button type="button" class="btn" aria-label="단지 상세 닫기" onclick="document.getElementById('complexDlg').close()">닫기</button>
     </div>
   </div>
   <div id="cxBody" style="max-height:70vh;overflow:auto"></div>
@@ -2391,8 +2561,8 @@ const SIGCOLOR = (() => {
     STRONG_BUY: t('--sig-strong', '#075441'),
     BUY:        t('--sig-buy',    '#096a50'),
     WATCH:      t('--sig-watch',  '#954a0b'),
-    NEUTRAL:    t('--sig-neutral','#53647a'),
-    HELD:       t('--sig-neutral','#53647a'),
+    NEUTRAL:    t('--sig-neutral','#536561'),
+    HELD:       t('--sig-neutral','#536561'),
     SELL_RISK:  t('--sig-sell',   '#ad303b'),
   };
 })();
@@ -2675,7 +2845,7 @@ function clearListingFocus(){ _focusRegion=null; renderListingFocus(); (_LISTLOA
 function renderListingFocus(){
   const el=document.getElementById('listingFocus'); if(!el) return;
   el.innerHTML = _focusRegion
-    ? `📍 <b>${esc(_focusRegion)}</b> 매물만 <button type="button" class="chip" onclick="clearListingFocus()" style="margin-left:6px">전체 보기 ✕</button>`
+    ? `<b>${esc(_focusRegion)}</b> 매물만 <button type="button" class="chip" onclick="clearListingFocus()" style="margin-left:6px">전체 보기 ✕</button>`
     : '';
   el.style.display = _focusRegion ? '' : 'none';
 }
@@ -2842,12 +3012,200 @@ function _onFirstExpand(id, load){
   let loaded=false;
   el.addEventListener('toggle', ()=>{ if(el.open&&!loaded){ loaded=true; load(); } });
 }
+const brief={scope:null,area:84,more:false,selected:null,cycleVersion:0,tradeVersion:0};
+function briefPct(value,precision=2){
+  if(!Number.isFinite(value)) return '—';
+  return (value>0?'+':'')+value.toFixed(precision)+'%';
+}
+function briefChart(series){
+  if(!Array.isArray(series)||series.length<2||!series.every(p=>p?.date&&Number.isFinite(p.change)))return '';
+  const high=Math.max(0,...series.map(p=>p.change)),low=Math.min(0,...series.map(p=>p.change));
+  const scale=88/Math.max(.001,high-low);
+  const zero=high===low?50:6+high*scale;
+  const step=336/series.length;
+  const bars=series.map(({date,change},i)=>{
+    const h=Math.abs(change)*scale;
+    return '<rect x="'+(i*step+step*.16)+'" y="'+(change>=0?zero-h:zero)+'" width="'+(step*.68)+
+      '" height="'+h+'" rx="2" fill="var('+(change>=0?'--accent':'--negative')+')"><title>'+
+      esc(date)+' '+briefPct(change,3)+'</title></rect>';
+  }).join('');
+  const label=series.map(p=>p.date+' '+briefPct(p.change,3)).join(', ');
+  return '<figure class="brief-chart"><figcaption>주간 매매 변동률 <b>이번 주 '+briefPct(series.at(-1).change,3)+'</b></figcaption>'+
+    '<svg role="img" aria-label="'+esc(label)+'" viewBox="0 0 336 100" preserveAspectRatio="none">'+
+    '<path d="M0 '+zero+'H336" stroke="var(--control-line)" stroke-width="1"/>'+bars+'</svg>'+
+    '<div><span>'+esc(series[0].date.slice(5).replace('-','.'))+'</span><span>기준선 0%</span><span>'+
+    esc(series.at(-1).date.slice(5).replace('-','.'))+'</span></div></figure>';
+}
+async function briefCycle(){
+  const host=document.getElementById('briefCycle'), version=++brief.cycleVersion;
+  const scope=brief.scope;
+  if(scope==='지방·광역'){
+    host.innerHTML='<p>도시마다 흐름이 달라요. 아래에서 시군구별 매매 변동률과 신호를 확인하세요.</p>';
+    return;
+  }
+  host.textContent=scope+' 시장 흐름을 불러오는 중…';
+  try{
+    const response=await fetch('/api/cycle?region='+encodeURIComponent(scope));
+    if(!response.ok)throw Error();
+    const d=await response.json();
+    if(version!==brief.cycleVersion)return;
+    if(d.region!==scope||d.status!=='ready'||!d.phase||!Number.isFinite(d.price?.mom)){
+      host.innerHTML='<p>'+esc(scope)+' 시장 국면은 새 주간 자료를 기다리고 있어요.'+
+        (d.asof?' 마지막 관측 '+esc(d.asof):'')+'</p>';
+      return;
+    }
+    const phaseText=({회복기:'매매가 하락세가 둔해진 구간',상승기:'매매가가 오르는 구간',
+      후퇴기:'매매가 상승세가 둔해진 구간',침체기:'매매가 약세가 이어지는 구간',관망:'가격 방향이 뚜렷하지 않은 구간'})[d.phase];
+    const change=d.price.accel;
+    const delta=Number.isFinite(change)?(change===0?'직전 8주와 같은 수준입니다.':
+      '직전 8주보다 '+Math.abs(change).toFixed(3)+'%p '+(change>0?'높아요.':'낮아요.')):'';
+    const demand=Number.isFinite(d.demand?.now)?'<span>매수우위지수 <b>'+d.demand.now+' · '+esc(d.demand.dir)+'</b></span>':'';
+    host.innerHTML='<div class="brief-lead"><h3>'+esc(scope)+' <strong>'+esc(d.phase)+'</strong></h3>'+
+      '<p>'+(phaseText?phaseText+'<br>':'')+'최근 8주 매매 변동률 · 주 평균 <b>'+briefPct(d.price.mom,3)+'</b><br>'+delta+'</p>'+
+      '<div class="brief-meta">'+demand+'<span>KB '+esc(d.asof)+'</span></div>'+
+      '<button class="brief-link" type="button">시장 국면 산정 기준</button></div>'+briefChart(d.price.weekly);
+    host.querySelector('button').onclick=()=>{document.getElementById('cycleRegion').value=scope;openCycleGuide();};
+  }catch{
+    if(version!==brief.cycleVersion)return;
+    host.innerHTML='<p>시장 자료를 불러오지 못했어요. <button type="button" class="brief-link">다시 시도</button></p>';
+    host.querySelector('button').onclick=briefCycle;
+  }
+}
+function briefRows(){
+  const favorite=row=>_favs.has('region:'+row.region);
+  return allSignals.filter(row=>row.group===brief.scope && row.region &&
+    !['서울','경기','인천','강남11개구','강북14개구','전국','수도권','지방'].includes(row.region) &&
+    !/^kb:\d{2}00000000$/.test(row.region_id||''))
+    .sort((a,b)=>Number(favorite(b))-Number(favorite(a))||
+      _SIGRANK[displaySignal(a)]-_SIGRANK[displaySignal(b)]||a.region.localeCompare(b.region,'ko'));
+}
+function renderBriefDistricts(){
+  const host=document.getElementById('briefDistricts'),rows=briefRows();
+  const key=Object.keys(rows[0]||{}).find(k=>/^매매\d+주$/.test(k))||'매매4주';
+  const weeks=key.slice(2);
+  document.getElementById('districtHeading').textContent=brief.scope+' 지역별 신호';
+  ++brief.tradeVersion;
+  if(!rows.length){
+    host.innerHTML='<p>이 권역의 지역 자료가 아직 없어요. <button type="button" class="brief-link">다시 불러오기</button></p>';
+    host.querySelector('button').onclick=()=>loadData(true).catch(()=>{host.querySelector('button').textContent='연결 후 다시 시도';});
+    return;
+  }
+  const shown=brief.more?rows:rows.slice(0,5);
+  host.innerHTML='<div class="district-grid district-columns"><span>지역</span><span>신호</span><span>매매 '+weeks+'</span><span>전세 '+weeks+'</span><span></span></div>'+
+    shown.map((row,i)=>{
+      const sig=displaySignal(row), open=row.region===brief.selected;
+      const value=prefix=>sig==='HELD'?'—':briefPct(row[prefix+weeks],3);
+      return '<button type="button" class="district-grid district-row" data-index="'+i+'" aria-expanded="'+open+'">'+
+        '<b>'+esc(row.region)+(_favs.has('region:'+row.region)?'<small>관심</small>':'')+'</b>'+
+        '<span class="district-signal '+sig+'">'+SIG_KO[sig]+'</span><span>'+value('매매')+'</span><span>'+value('전세')+
+        '</span><i class="chevron" aria-hidden="true"></i></button>'+(open?'<section id="districtDetail"></section>':'');
+    }).join('')+
+    '<div class="brief-foot"><p>KB '+esc(meta?.last_date||'')+' · 최근 '+weeks+' 주간 변동률 평균<br>관심 지역 우선 · 신호별 가나다순</p>'+
+    (rows.length>5?'<button type="button" class="brief-link" id="briefMore" aria-expanded="'+brief.more+'">'+
+      (brief.more?'접기':rows.length+'곳 전체 보기')+'</button>':'')+'</div>';
+  host.querySelectorAll('.district-row').forEach(btn=>btn.onclick=()=>{
+    const row=shown[+btn.dataset.index];
+    brief.selected=brief.selected===row.region?null:row.region;
+    renderBriefDistricts();
+    const next=host.querySelector('[data-index="'+btn.dataset.index+'"]');
+    next.focus({preventScroll:true});
+    if(brief.selected)next.scrollIntoView({block:'start'});
+  });
+  const more=document.getElementById('briefMore');
+  if(more)more.onclick=()=>{
+    brief.more=!brief.more;brief.selected=null;
+    renderBriefDistricts();
+    host.querySelectorAll('.district-row')[brief.more?5:0].focus();
+  };
+  const chosen=shown.find(row=>row.region===brief.selected);
+  if(chosen)showBriefDistrict(chosen);
+}
+function briefExplanation(row){
+  const signal=displaySignal(row);
+  if(signal==='HELD')return '<p class="brief-reason">현재 판정에 필요한 자료가 부족해요. 판정 근거에서 보류 이유를 확인하세요.</p>';
+  if(!['STRONG_BUY','BUY'].includes(signal)||!Array.isArray(row.passed_drivers))return '';
+  const drivers={jeonse_pressure:'전세 수급',buyer_interest:'매수 심리',sale_momentum:'매매 상승세'};
+  const passed=Object.keys(drivers).filter(k=>row.passed_drivers.includes(k));
+  if(passed.length!==(signal==='STRONG_BUY'?3:2))return '';
+  const missing=Object.keys(drivers).find(k=>!passed.includes(k));
+  const source=row.수급출처?' 전세 수급과 매수 심리는 '+esc(row.수급출처)+' 공통 지표예요.':'';
+  return '<p class="brief-reason"><b>'+SIG_KO[signal]+' · 3개 중 '+passed.length+'개 충족</b><br>'+
+    passed.map(k=>drivers[k]).join('·')+' 기준을 충족했어요.'+
+    (missing?' '+drivers[missing]+' 기준은 충족하지 못했어요.':'')+source+'</p>';
+}
+async function showBriefDistrict(row){
+  const detail=document.getElementById('districtDetail'),version=++brief.tradeVersion;
+  const area=brief.area, ref=row.region_id;
+  detail.innerHTML=briefExplanation(row)+'<div class="brief-head"><h4>'+esc(row.region)+' 거래 단지</h4>'+
+    '<div class="area-choices" role="group" aria-label="전용면적 기준">'+[59,84].map(n=>
+      '<button type="button" data-area="'+n+'" aria-pressed="'+(n===area)+'">'+n+'㎡</button>').join('')+'</div></div>'+
+    '<div id="districtSales" aria-live="polite"></div><div class="district-links">'+
+    '<button class="brief-link" type="button" id="districtWhy">판정 근거와 추세</button>'+
+    '<button class="brief-link" type="button" id="districtListings">지역 매물 보기</button></div>';
+  detail.querySelectorAll('[data-area]').forEach(b=>b.onclick=()=>{
+    brief.area=Number(b.dataset.area);showBriefDistrict(row);
+    detail.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+  });
+  document.getElementById('districtWhy').onclick=()=>{switchTab('signal');selectRegion(row.region,true);};
+  document.getElementById('districtListings').onclick=()=>focusListings(row.region);
+  const sales=document.getElementById('districtSales');
+  if(!/^kb:\d{10}$/.test(ref)||ref.slice(5,8)==='000'){
+    sales.textContent='시군구 코드를 확인한 지역에서 단지를 볼 수 있어요.';return;
+  }
+  sales.textContent='국토부 실거래를 확인하고 있어요…';
+  try{
+    const res=await fetch('/api/region-trade-prices/'+encodeURIComponent(ref)+'?area='+area);
+    if(!res.ok)throw Error();
+    const data=await res.json();
+    if(version!==brief.tradeVersion)return;
+    if(data.status==='source_unavailable'||data.status==='stale')throw Error();
+    if(data.status==='region_unverified'){
+      sales.textContent='현재 시군구 경계를 확인하기 어려워 단지 연결을 보류했어요.';return;
+    }
+    if(data.region_id!==ref||data.area!==area)throw Error();
+    if(data.status!=='ready'||!data.complexes?.length){
+      sales.textContent='이 면적에서 중개거래가 3건 이상 확인된 단지가 부족해요.';return;
+    }
+    const period=(data.observed_months||[]).join(' – ');
+    sales.innerHTML='<p>전용 '+area+'㎡ ±5㎡ · 중개거래 많은 순 · 중앙값<br>국토부 '+esc(period)+'</p>'+
+      data.complexes.map((c,i)=>'<button type="button" data-complex="'+i+'"><span><b>'+esc(c.name)+'</b><small>'+
+        esc(c.dong||'')+' · '+esc(c.count)+'건</small></span><b>'+formatManwon(c.median_manwon)+'</b></button>').join('');
+    sales.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      const c=data.complexes[+b.dataset.complex];
+      openComplex(c.name,row.region,null,ref,area);
+    });
+  }catch{
+    if(version!==brief.tradeVersion)return;
+    sales.innerHTML='최신 실거래를 확인하지 못했어요. <button type="button" class="brief-link">다시 시도</button>';
+    sales.querySelector('button').onclick=()=>showBriefDistrict(row);
+  }
+}
+function renderMarketBrief(){
+  const host=document.getElementById('briefScopes');
+  const scopes=['서울','경기','인천','지방·광역'];
+  if(!brief.scope)brief.scope=allSignals.find(row=>scopes.includes(row.group)&&_favs.has('region:'+row.region))?.group||'서울';
+  host.replaceChildren(...scopes.map(scope=>{
+    const b=document.createElement('button');b.type='button';b.textContent=scope;
+    b.setAttribute('aria-pressed',String(brief.scope===scope));
+    b.onclick=()=>{
+      if(brief.scope===scope)return;
+      brief.scope=scope;brief.more=false;brief.selected=null;
+      renderMarketBrief();host.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+    };
+    return b;
+  }));
+  briefCycle();renderBriefDistricts();
+}
+
 async function loadDashboard(){
   const body=document.getElementById('dashBody'); if(!body) return;
   // 주 1회 갱신 제품의 북극성 후보. 탭을 오갈 때마다 세면 방문 수가 아니라 클릭 수가 된다 —
   // 세션당 1회만 보낸다.
   if(!_weeklyOpenSent){ _weeklyOpenSent=true; track(EVENTS.WEEKLY_OPEN); }
-  document.getElementById('dashCompare').textContent=manualHomes.length?'입력한 집 '+manualHomes.length+'곳 비교 이어보기':'두 집 비교하기';
+  renderMarketBrief();
+  const compare=document.getElementById('dashCompare');
+  compare.hidden=!manualHomes.length;
+  compare.textContent='담은 집 '+manualHomes.length+'곳 비교';
   const favR=[...(_favs||[])].filter(k=>k.startsWith('region:')).map(k=>k.slice(7));
   const favRows=favR.map(r=>(allSignals||[]).find(s=>s.region===r)||{region:r,_missing:true});
   let favH=_dashH('관심 지역');
@@ -3882,13 +4240,6 @@ function renderGlossary(){
   body.innerHTML = hits ? html : '<div style="color:var(--dim);padding:20px 0">검색 결과가 없습니다.</div>';
 }
 // ===== 부동산 경기 사이클 국면 =====
-const _CYCLE=[
-  {k:'회복기', ic:'🌱', col:'#2563eb', tag:'약세 둔화', 현상:['실거래 반등 여부 확인','거래량 변화 확인','지역 안에서도 단지별 차이','예산·대출부터 점검']},
-  {k:'상승기', ic:'🔥', col:'#16a34a', tag:'가격 상승', 현상:['호가와 계약가 차이 확인','신고가 추격 주의','자금 부담 재검토','단지별 거래량 확인']},
-  {k:'후퇴기', ic:'⚠️', col:'#d97706', tag:'상승 둔화', 현상:['거래량 변화 확인','호가 정체 여부 확인','매도 시 유동성 점검','추격 매수 주의']},
-  {k:'침체기', ic:'❄️', col:'#dc2626', tag:'가격 약세', 현상:['급매의 실제 계약가 확인','추가 하락 가능성 점검','보유 현금 여력 확인','개별 권리·하자 확인']},
-  {k:'관망', ic:'⏸️', col:'#64748b', tag:'방향 불명확', 현상:['가격 변동폭이 작음','사이클 타이밍 단정 어려움','단지별 실거래·호가 확인','자금 여력부터 점검']},
-];
 let _cycleGuideGeneration=0;
 async function loadCycle(){
   const generation=++_cycleGuideGeneration;
@@ -3903,25 +4254,23 @@ async function loadCycle(){
     d=await response.json();
   }catch(e){ if(generation===_cycleGuideGeneration) now.innerHTML='<div role="status" style="color:#dc2626">국면 자료를 불러오지 못했습니다.</div>'; return; }
   if(generation!==_cycleGuideGeneration) return;
-  if(!d.phase){
-    now.innerHTML=_cycleUnavailableHtml(d);
+  if(d?.status!=='ready'||!d.phase||d.region!==region){
+    now.innerHTML=_cycleUnavailableHtml(d?.region&&d.region!==region?null:d);
     return;
   }
-  const cur=_CYCLE.find(c=>c.k===d.phase)||_CYCLE[0];
-  now.innerHTML=`<div style="background:${cur.col}12;border:1.5px solid ${cur.col}66;border-radius:14px;padding:18px 20px">
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <div style="font-size:34px">${cur.ic}</div>
-      <div><div style="font-size:12px;color:var(--dim)">${region} · 현재 국면 (${d.asof} 기준)</div>
-        <div style="font-size:26px;font-weight:800;color:${cur.col}">${cur.k} <span style="font-size:13px;color:var(--dim);font-weight:600">· ${cur.tag}</span></div></div></div>
-    <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">${(d.reasons||[]).map(r=>`<span class="rchip">${r}</span>`).join('')}</div></div>`;
-  grid.innerHTML=_CYCLE.map(c=>{const on=c.k===d.phase;
-    return `<div style="border:${on?'2px solid '+c.col:'1px solid var(--line)'};border-radius:12px;padding:12px;background:${on?c.col+'0e':'var(--panel)'};position:relative">
-      ${on?`<span style="position:absolute;top:-9px;left:12px;background:${c.col};color:#fff;font-size:10px;font-weight:700;padding:1px 8px;border-radius:8px">현재</span>`:''}
-      <div style="font-weight:800;color:${c.col};font-size:15px">${c.ic} ${c.k}</div>
-      <div style="font-size:11px;color:var(--dim);margin-bottom:7px">${c.tag}</div>
-      ${c.현상.map(x=>`<div style="font-size:11.5px;margin:3px 0;color:${on?'var(--txt)':'var(--dim)'}">· ${x}</div>`).join('')}</div>`;}).join('');
-  document.getElementById('cycleGraph').innerHTML = cycleGraph(d.phase, d.asof, cur.col);
-  document.getElementById('cycleInsight').innerHTML = cycleInsight(d.phase);
+  const basis=d.phase_basis;
+  const comparison=Number.isFinite(basis?.recent)&&Number.isFinite(basis.previous)?
+    '<p>주당 평균 변동률은 직전 '+Number(basis.previous_count)+'회 <b>'+briefPct(basis.previous,3)+
+    '</b>에서 최근 26회 <b>'+briefPct(basis.recent,3)+'</b>로 바뀌었어요.</p>':'';
+  now.innerHTML='<h4>'+esc(region)+' · '+esc(d.phase)+'</h4><p>KB 주간 매매가격 기준 · '+esc(d.asof)+'</p>'+comparison;
+  document.getElementById('cycleGraph').innerHTML=briefChart(d.price?.weekly);
+  document.getElementById('cycleInsight').innerHTML=cycleInsight(d.phase);
+  grid.innerHTML='<h4>최근 흐름과 국면이 왜 다를까요?</h4>'+
+    '<p>홈의 8주 평균은 최근 변화를 빠르게 보여줍니다. 국면은 매매가격 변동률을 최근 26회와 그 이전 최대 26회로 나눠 비교해요. 최근 몇 주 가격이 올라도 긴 흐름은 아직 약세일 수 있어요.</p>'+
+    '<details><summary>다섯 국면을 나누는 기준</summary>'+
+    '<p>주당 평균 변동률의 절댓값이 0.03% 미만이면 관망입니다. 그 밖에 가격이 오르면 상승기, 내리면 침체기로 봅니다.</p>'+
+    '<p>상승 폭이 이전보다 0.02%p 넘게 줄면 후퇴기, 하락 폭이 0.02%p 넘게 줄면 회복기로 구분합니다.</p>'+
+    '<p>새 흐름이 20회 미만이면 이전 국면을 유지합니다. 최근 관망이 4회 이상 이어지면 따로 표시합니다. 관측이 빠진 주는 건너뜁니다.</p></details>';
 }
 function _cycleUnavailableHtml(d){
   if(d?.status==='held') return `<section style="border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--panel)" role="status">
@@ -3931,40 +4280,14 @@ function _cycleUnavailableHtml(d){
   </section>`;
   return `<div role="status" style="color:var(--dim)">${esc(d?.reason||'국면을 계산할 주간 자료가 부족합니다.')}</div>`;
 }
-// 순환주기 사인곡선 + 현재 위치 펄스
-function cycleGraph(phase, asof, col){
-  if(phase==='관망') return `<div style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;color:var(--dim);font-size:13px">현재는 가격 방향이 뚜렷하지 않아 순환 곡선 위의 한 지점으로 표시하지 않습니다. (${asof} 기준)</div>`;
-  const W=920,H=300,padX=60,padT=40,padB=54, midY=(padT+(H-padB))/2, amp=(H-padT-padB)/2*0.8;
-  const tpos={회복기:0.15, 상승기:0.35, 후퇴기:0.62, 침체기:0.85};
-  const xOf=t=>padX+t*(W-2*padX), yOf=t=>midY+amp*Math.cos(2*Math.PI*t);
-  let path=''; for(let i=0;i<=120;i++){const t=i/120; path+=(i?'L':'M')+xOf(t).toFixed(1)+' '+yOf(t).toFixed(1)+' ';}
-  const ct=tpos[phase]??0.35, cx=xOf(ct), cy=yOf(ct);
-  const lbl=(t,txt,c,on)=>`<text x="${xOf(t)}" y="${yOf(t)+(t>0.25&&t<0.75?-16:26)}" text-anchor="middle" font-size="${on?16:13}" font-weight="${on?800:600}" fill="${on?c:'var(--dim)'}">${txt}</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px">
-    <line x1="${padX}" y1="${padT+4}" x2="${W-padX}" y2="${padT+4}" stroke="var(--line)" stroke-dasharray="4 4"/>
-    <text x="${padX-8}" y="${padT+8}" text-anchor="end" font-size="11" fill="var(--dim)">고점</text>
-    <line x1="${padX}" y1="${H-padB-4}" x2="${W-padX}" y2="${H-padB-4}" stroke="var(--line)" stroke-dasharray="4 4"/>
-    <text x="${padX-8}" y="${H-padB}" text-anchor="end" font-size="11" fill="var(--dim)">저점</text>
-    <path d="${path}" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/>
-    ${_CYCLE.map(c=>lbl(tpos[c.k], c.ic+' '+c.k, c.col, c.k===phase)).join('')}
-    <line x1="${cx}" y1="${padT}" x2="${cx}" y2="${H-padB}" stroke="${col}" stroke-width="1.5" stroke-dasharray="3 3" opacity=".5"/>
-    <circle cx="${cx}" cy="${cy}" r="9" fill="${col}" opacity=".25"><animate attributeName="r" values="9;20;9" dur="1.8s" repeatCount="indefinite"/><animate attributeName="opacity" values=".35;0;.35" dur="1.8s" repeatCount="indefinite"/></circle>
-    <circle cx="${cx}" cy="${cy}" r="7" fill="${col}" stroke="#fff" stroke-width="2.5"/>
-    <text x="${cx}" y="${padT-12}" text-anchor="middle" font-size="13" font-weight="800" fill="${col}">현재 · ${asof}</text>
-  </svg><div style="font-size:11px;color:var(--dim);margin-top:6px">순환 곡선은 개념도이며 실제 국면의 길이·순서나 향후 가격을 예측하지 않습니다.</div>`;
-}
 function cycleInsight(phase){
   const now = {회복기:'약세가 둔화된 것으로 분류됩니다. 최근 계약가와 거래량이 실제로 회복하는지 확인하세요.',
     상승기:'가격 상승이 이어졌습니다. 같은 면적·연식의 최근 계약가와 호가 차이, 대출 부담을 확인하세요.',
     후퇴기:'상승 속도가 둔화된 것으로 분류됩니다. 최근 거래량과 매도 호가의 변화부터 살펴보세요.',
     침체기:'가격 약세가 이어지는 구간입니다. 급매라도 거래 근거와 자금 여력을 따로 검증하세요.',
     관망:'뚜렷한 방향이 없어 시기만으로 매수·매도를 판단하기 어렵습니다. 지역과 단지의 최근 실거래, 자금 부담을 함께 보세요.'}[phase]||'';
-  return `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:16px 18px;font-size:13px;line-height:1.7">
-    <div style="font-weight:800;font-size:14px;margin-bottom:6px">이 국면을 읽는 법</div>
-    <p style="margin:0 0 8px">국면은 지역 평균 가격의 후행 요약입니다. 개별 단지의 가격과 매수 타이밍을 보장하지 않습니다.</p>
-    <div style="background:#fff;border-left:3px solid var(--accent);padding:8px 12px;border-radius:0 8px 8px 0;margin-top:4px">${now}</div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">실거래 비교, 예산·월 상환액, 권리·하자 확인을 함께 마친 뒤 결정하세요.</div>
-  </div>`;
+  return '<h4>이 국면에서 살펴볼 것</h4><p>'+esc(now)+'</p>'+
+    '<p>국면은 지역의 과거 흐름을 요약합니다. 개별 단지의 다음 가격은 예측할 수 없어요.</p>';
 }
 function redevTab(name){
   ['screener','stages','calc','zones'].forEach(n=>
@@ -4817,7 +5140,7 @@ function renderMsList(mapId, indices){
     const it=items[i], s=opt.summary(it,i);
     const row=document.createElement('div'); row.className='ms-row'; row.dataset.i=i;
     row.setAttribute('role','button'); row.tabIndex=0; row.setAttribute('aria-expanded','false');
-    row.innerHTML=`<div class="r1"><span class="nm">${s.nm}</span><span>${s.right||''} <span class="ms-caret" aria-hidden="true">⌄</span></span></div>${s.action?`<div class="ms-subline">${s.sub?`<div class="sub">${s.sub}</div>`:''}<div class="la-watch">${s.action}</div></div>`:s.sub?`<div class="sub">${s.sub}</div>`:''}`;
+    row.innerHTML=`<div class="r1"><span class="nm">${s.nm}</span><span>${s.right||''} <span class="ms-caret" aria-hidden="true"></span></span></div>${s.action?`<div class="ms-subline">${s.sub?`<div class="sub">${s.sub}</div>`:''}<div class="la-watch">${s.action}</div></div>`:s.sub?`<div class="sub">${s.sub}</div>`:''}`;
     const det=document.createElement('div'); det.className='ms-detail'; det.style.display='none';
     row.onclick=()=>selectMsRow(mapId, i);
     row.onkeydown=e=>{ if(e.target===row&&(e.key==='Enter'||e.key===' ')){ e.preventDefault(); selectMsRow(mapId, i); } };
@@ -4842,7 +5165,7 @@ function renderMsList(mapId, indices){
     const setHead=expanded=>{
       if(opt.groupSummary){
         const s=opt.groupSummary(groupItems);
-        head.innerHTML=`<div class="r1"><span class="nm">${s.nm}</span><span>${s.right||''} <span class="ms-caret" aria-hidden="true">${expanded?'⌃':'⌄'}</span></span></div>${s.sub?`<div class="sub">${s.sub}</div>`:''}`;
+        head.innerHTML=`<div class="r1"><span class="nm">${s.nm}</span><span>${s.right||''} <span class="ms-caret ${expanded?'up':''}" aria-hidden="true"></span></span></div>${s.sub?`<div class="sub">${s.sub}</div>`:''}`;
       }else head.textContent=`${expanded?'▾':'▸'} ${opt.groupLabel?opt.groupLabel(groupItems):`${group.indices.length}개 매물`}`;
     };
     setHead(open);
@@ -6468,7 +6791,7 @@ function updateFilterToggleLabel(){
   const btn=document.getElementById('filterToggle'); if(!btn) return;
   const off = SIGNALS.length - active.size + (5 - (typeof activeGrade!=='undefined'?activeGrade.size:5));
   const cnt = off>0 ? ` <span style="color:var(--accent)">· 제외 ${off}개</span>` : '';
-  btn.innerHTML = `신호·지역 가격대${cnt} <span id="filterCaret">${_filtersOpen?'▴':'▾'}</span>`;
+  btn.innerHTML = `신호·지역 가격대${cnt} <span id="filterCaret" aria-hidden="true"></span>`;
   btn.setAttribute('aria-expanded',String(_filtersOpen));
 }
 function renderFilters(){
@@ -6641,15 +6964,17 @@ function toggleZoneInfo(e){
 function _updOvlBtn(){
   const n=(_showHist?1:0)+(_showCycle?1:0)+(_showZones?1:0);
   const b=document.getElementById('ovlBtn'); if(!b) return;
-  b.textContent = n? `오버레이 (${n}) ▾` : '오버레이 ▾';
+  b.textContent = n? `오버레이 (${n})` : '오버레이';
   b.classList.toggle('on', n>0);
 }
 function toggleOverlayMenu(e){
   e && e.stopPropagation();
   const m=document.getElementById('ovlMenu'); if(!m) return;
   const open = m.style.display==='none' || !m.style.display;
+  const trigger=document.getElementById('ovlBtn');
+  trigger.setAttribute('aria-expanded',String(open));
   m.style.display = open?'block':'none';
-  if(open){ const close=(ev)=>{ if(!m.contains(ev.target) && ev.target.id!=='ovlBtn'){ m.style.display='none'; document.removeEventListener('click',close); } };
+  if(open){ const close=(ev)=>{ if(!m.contains(ev.target) && ev.target.id!=='ovlBtn'){ m.style.display='none'; trigger.setAttribute('aria-expanded','false'); document.removeEventListener('click',close); } };
     setTimeout(()=>document.addEventListener('click',close),0); }
 }
 async function selectRegion(region, focusHeading=false){
@@ -6832,7 +7157,7 @@ function drawMacroMini(region, z0, last){
   wrap.style.display='block';
   _macroZ0=z0; _macroLast=last;
   el.style.display=_macroOpen?'':'none';
-  document.getElementById('macroCaret').textContent=_macroOpen?'▴':'▾';
+  document.getElementById('macroCaret').classList.toggle('up',_macroOpen);
   if(!_macroOpen) return;
   if(!macroMini) macroMini=echarts.init(el);
   macroMini.resize();
@@ -6851,7 +7176,7 @@ function toggleMacroMini(){
   _macroOpen=!_macroOpen;
   const el=document.getElementById('macroMiniChart');
   el.style.display=_macroOpen?'':'none';
-  document.getElementById('macroCaret').textContent=_macroOpen?'▴':'▾';
+  document.getElementById('macroCaret').classList.toggle('up',_macroOpen);
   if(_macroOpen && _lastM && selected) drawMacroMini(selected, _macroZ0, _macroLast);
   requestAnimationFrame(()=>chart.resize());
 }
@@ -6918,7 +7243,7 @@ async function checkClientVersion(force=false){
   }catch(e){ /* 네트워크 장애는 다음 진입·포커스에서 재시도 */ }
   finally{ _clientVersionChecking=false; }
 }
-const _MARKET_CACHE_KEY='signal-apt-market-v3', _DAY_MS=86400000;
+const _MARKET_CACHE_KEY='signal-apt-market-v4', _DAY_MS=86400000;
 let _marketRevalidation=null, _marketGeneration=0;
 function _marketCached(){
   try{ const entry=JSON.parse(localStorage.getItem(_MARKET_CACHE_KEY));
@@ -6954,6 +7279,7 @@ function _defaultSignalRegion(){
 }
 function _applyMarketData(data){
   meta=data.meta; allSignals=data.signals;
+  if(document.body?.classList.contains('tab-dashboard'))renderMarketBrief();
   _signalTrendRegion=null;
   document.getElementById('dateTxt').textContent = `KB 기준 ${meta.last_date}`;
   {
@@ -7361,13 +7687,14 @@ let hcGeneration=0, hcSearchGeneration=0;
 function addManualHome(candidate,status){
   if(manualHomes.some(x=>x.name===candidate.name && x.region===candidate.region &&
       x.region_id===candidate.region_id && x.asking===candidate.asking &&
-      x.exclusive_m2===candidate.exclusive_m2 && x.floor===candidate.floor)){
+      x.exclusive_m2===candidate.exclusive_m2 && x.floor===candidate.floor && !!x.reference===!!candidate.reference)){
     status.textContent='이미 담은 집입니다.'; return;
   }
   if(manualHomes.length>=2){status.textContent='비교함에서 한 집을 뺀 뒤 추가해 주세요.';return;}
   manualHomes.push(candidate);
   for(const id of ['cxFindDlg','complexDlg']) document.getElementById(id).close();
   switchTab('watch');
+  return true;
 }
 async function hcRequest(url,body){
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -7376,6 +7703,7 @@ async function hcRequest(url,body){
 }
 async function hcEvidence(home,node){
   const {region,name,asking,exclusive_m2,floor}=home;
+  if(home.reference){node.textContent='자금 계산용 가정';return;}
   if(home.manual){node.textContent='직접 입력 · 단지 실거래 미대조';return;}
   node.textContent='같은 전용면적 거래 확인 중…';
   try{
@@ -7403,7 +7731,7 @@ function renderHomeComparison(){
   if(!manualHomes.length){
     form.reset();
     form.elements.rate.placeholder=form.elements.years.placeholder='자동';
-    host.textContent='직접 본 집의 호가를 입력하면 필요한 현금과 월 상환액을 비교할 수 있습니다.';
+    host.textContent='단지를 선택하면 수집 호가나 실거래 중앙값으로 필요한 현금과 월 상환액을 비교할 수 있어요.';
     return;
   }
   manualHomes.forEach((home,i)=>{
@@ -7416,6 +7744,10 @@ function renderHomeComparison(){
     amount.textContent=formatManwon(home.asking);
     title.append(name,amount);
     addr.textContent=(home.sido||'')+' '+home.region+' · 전용 '+home.exclusive_m2+'㎡'+(home.floor?' · '+home.floor+'층':'');
+    if(home.priceLabel){
+      const source=document.createElement('small');
+      source.textContent=home.priceLabel;title.append(source);
+    }
     title.append(addr,evidence);
     remove.className='btn'; remove.type='button'; remove.textContent='빼기';
     remove.setAttribute('aria-label',letter+' '+home.name+' 빼기');
@@ -7455,7 +7787,7 @@ async function calculateHomeComparison(){
     const note=rows.map(r=>[r.needs_income?'소득 확인':'',r.over_monthly?'월 한도 초과':'',r.shortfall?'현금 부족':''].filter(Boolean).join(' · ')||'은행 확인');
     const table='<table aria-label="같은 자금 조건으로 본 집별 예상 비용"><thead><tr><th scope="col">구분</th>'+
       manualHomes.map((h,i)=>'<th scope="col">'+(i?'B':'A')+' · '+esc(h.name)+'</th>').join('')+'</tr></thead><tbody>'+
-      line('호가',homes.map(h=>formatManwon(h.price)))+line('필요 현금',amount('cash'),true)+
+      line(manualHomes.some(h=>h.reference)?'비교 가격':'호가',homes.map(h=>formatManwon(h.price)))+line('필요 현금',amount('cash'),true)+
       line('비상금 제외',rows.map(r=>formatManwon(Math.abs(r.remaining))+(r.remaining<0?' 부족':' 남음')))+
       line('예상 대출',amount('loan'))+line('적용 만기',rows.map(r=>(r.years??d.years)+'년'))+line('월 상환액',amount('monthly'),true)+
       line('금리 +1%p 시 월',amount('monthly_plus_one'))+line('확인할 점',note)+'</tbody></table>';
@@ -7532,7 +7864,7 @@ function cmpList(){ try{ return JSON.parse(localStorage.getItem('_cmp')||'[]'); 
 function cmpSave(a){ localStorage.setItem('_cmp',JSON.stringify(a.slice(0,6))); updateCmpChip(); }
 function updateCmpChip(){
   const b=document.getElementById('mmCmpBtn');
-  if(b){ const n=cmpList().length; b.textContent=`🆚 비교 ${n}`; b.classList.toggle('on', n>0); }
+  if(b){ const n=cmpList().length; b.textContent=`비교 ${n}`; b.classList.toggle('on', n>0); }
   renderMmTray();
 }
 function renderMmTray(){
@@ -7727,7 +8059,7 @@ async function renderFavList(){
     (d.items||[]).filter(i=>i.type==='complex').forEach(i=>{ cxMeta[i.key||i.region+'|'+i.name]=i; });
   }catch(e){}
   const money=v=>v?(v>=10000?(v/10000).toFixed(1)+'억':v.toLocaleString()+'만'):'–';
-  const rSec=`<div style="font-size:13px;font-weight:700;margin:2px 0 6px">📍 관심지역 <span style="color:var(--dim);font-weight:400">${regions.length}</span></div>`
+  const rSec=`<div style="font-size:13px;font-weight:700;margin:2px 0 6px">관심지역 <span style="color:var(--dim);font-weight:400">${regions.length}</span></div>`
     + (regions.length? regions.map(r=>{
         const identity=_favRegionIdentity.get(r)||{status:'unverified',message:'지역 자료를 확인하지 못했습니다.'};
         const ready=identity.status==='ready', name=identity.name||r;
@@ -7736,7 +8068,7 @@ async function renderFavList(){
           ${ready?'':`<div style="font-size:11px;color:var(--danger);margin-top:3px">${esc(identity.message)} 원래 관심 기록은 유지됩니다.</div>`}</div>
           <button type="button" data-fav-region-remove="${esc(r)}" style="border:0;background:none;cursor:pointer;color:#dc2626;font-size:12px;white-space:nowrap">✕ 제거</button></div>`;}).join('')
       : '<div style="color:var(--dim);font-size:12px;padding:4px 0">없음 — 시그널 목록에서 ☆로 추가하세요.</div>');
-  const cSec=`<div style="font-size:13px;font-weight:700;margin:18px 0 6px">🏢 관심단지 <span style="color:var(--dim);font-weight:400">${complexes.length}</span></div>`
+  const cSec=`<div style="font-size:13px;font-weight:700;margin:18px 0 6px">관심단지 <span style="color:var(--dim);font-weight:400">${complexes.length}</span></div>`
     + (complexes.length? complexes.map(k=>{const i=k.indexOf('|'), ref=k.slice(0,i), nm=k.slice(i+1), nq=nm.replace(/['"\\]/g,''), kq=k.replace(/['"\\]/g,'');
         const m=cxMeta[k]||{}, identity=_favComplexIdentity.get(k)||{};
         const reg=identity.name||ref, regLabel=identity.label||reg;
@@ -7828,7 +8160,8 @@ async function toggleComplexFav(region,name){
 function updateCxFavBtn(){
   const b=document.getElementById('cxFavBtn'); if(!b) return;
   const on=(_favs||new Set()).has('complex:'+cxFavKey(_cxCur.region,_cxCur.name));
-  b.textContent = on?'★ 관심단지 ✓':'☆ 관심단지';
+  b.textContent = on?'관심 해제':'관심단지';
+  b.setAttribute('aria-pressed',String(on));
   b.style.background = on?'var(--accent)':''; b.style.color = on?'#fff':'';
 }
 async function toggleCxFav(){
@@ -7849,14 +8182,122 @@ function _cxSigBanner(cs){
     ${note}
   </div>`;
 }
-async function openComplex(name, region, quote=null, regionId=null){
-  const current=_cxCur={name,region,regionId};
+function complexQuoteFeed(region,name,ref){
+  if(!/^kb:\d{10}$/.test(ref||''))return Promise.resolve({items:[]});
+  return fetch('/api/complex/'+encodeURIComponent(region)+'/'+encodeURIComponent(name)+
+    '/asking?region_ref='+encodeURIComponent(ref),{cache:'no-store'})
+    .then(r=>r.ok?r.json():Promise.reject()).catch(()=>({status:'failed',items:[]}));
+}
+function setupComplexPrices(current,data,feed,preferredArea,quote){
+  const {name,region,regionId}=current;
+  const select=document.getElementById('cxQuoteArea'),panel=document.getElementById('cxPrices');
+  const manual=document.getElementById('cxQuoteDetails'),result=document.getElementById('cxQuoteResult');
+  const types=data.평형별;
+  let offers=null, touched=false;
+  const key=n=>Math.round(Number(n)*10);
+  const referenceOK=data.identity_status==='single_observed'&&!data.degraded&&!data.stale&&
+    (!data.status||data.status==='ready'||data.status==='ok');
+  const sameArea=area=>offers?.items?.filter(item=>key(item.area_group)===key(area))||[];
+  const credible=p=>referenceOK&&p.reference_ready===true&&p.비교거래?.상태==='관측'&&p.비교거래.건수>=3&&
+    Number.isSafeInteger(p.비교거래.중앙값)&&p.비교거래.중앙값>0;
+  const ranked=()=>[...types].filter(p=>+p['전용㎡']>0).sort((a,b)=>{
+    const rank=p=>(preferredArea&&Math.abs(+p['전용㎡']-preferredArea)<=5?8:0)+
+      (sameArea(p['전용㎡']).length?4:0)+(credible(p)?2:0);
+    return rank(b)-rank(a);
+  });
+  function draw(){
+    const area=Number(select.value), p=types.find(p=>Number(p['전용㎡'])===area);
+    const items=sameArea(area);
+    panel.replaceChildren();
+    const note=document.createElement('p');
+    if(!p){
+      note.textContent='선택한 면적대의 거래가 없어요. 비교할 전용면적을 다시 선택해 주세요.';
+      panel.append(note);
+      manual.hidden=true;
+      loadCxTxCosts(null);
+      return;
+    }
+    manual.hidden=false;
+    const c=p.비교거래;
+    if(items.length){
+      note.textContent=items.length>1?'수집 호가 '+items.length+'건 · 비교할 매물을 선택하세요':'수집 호가';
+    }else if(!offers)note.textContent='이 면적의 매물 호가를 찾고 있어요…';
+    else if(offers.status==='failed')note.textContent='호가를 불러오지 못했어요.';
+    else if(offers.status==='personal_only')note.textContent='수집 호가는 지정 계정에서만 볼 수 있어요.';
+    else note.textContent='이 면적에 연결된 최신 호가가 없어요.';
+    panel.append(note);
+    const status=document.createElement('p');status.setAttribute('role','status');
+    const choice=(price,caption,action,props)=>{
+      const line=document.createElement('div'),info=document.createElement('div'),amount=document.createElement('b');
+      const source=document.createElement('small'),button=document.createElement('button');
+      amount.textContent=formatManwon(price);source.textContent=caption;info.append(amount,source);
+      button.type='button';button.className='btn'+(props.reference?'':' primary');button.textContent=action;
+      button.onclick=()=>addManualHome({name,region,region_id:regionId,asking:price,exclusive_m2:area,floor:null,...props},status);
+      line.className='price-choice';line.append(info,button);panel.append(line);
+    };
+    for(const item of items){
+      const label=item.source==='hanbang'?'한방':'바로이집';
+      const caption=[label+' 호가',item.exclusive_m2+'㎡',item.floor?item.floor+'층':'',item.collected_at].filter(Boolean).join(' · ');
+      choice(item.asking,caption,'호가로 비교',{exclusive_m2:item.exclusive_m2,floor:item.floor,priceLabel:caption});
+    }
+    if(offers&&credible(p)){
+      const caption='실거래 중앙값 · '+c.건수+'건 · '+(c.거래월범위||'최근 6개월');
+      if(!items.length)choice(c.중앙값,caption,'이 금액으로 가정',{reference:true,priceLabel:caption});
+      else {
+        const text=document.createElement('p');text.textContent=caption+' · '+formatManwon(c.중앙값);panel.append(text);
+      }
+    }else if(!items.length&&offers){
+      const text=document.createElement('p');text.textContent='비교에 쓸 중개거래 표본이 부족해요.';panel.append(text);
+    }
+    panel.append(status);
+    const unique=items.length===1?items[0]:null;
+    const incoming=quote&&key(quote.exclusive_m2)===key(area)?quote:null;
+    const chosen=incoming||unique;
+    const estimate=chosen?.asking||(offers&&!items.length&&credible(p)?c.중앙값:null);
+    loadCxTxCosts(estimate,region,chosen?.exclusive_m2||area,chosen?'호가':'실거래 중앙값');
+  }
+  manual.addEventListener('toggle',()=>{if(manual.open)touched=true;});
+  manual.oninput=()=>{touched=true;current.checkVersion++;result.replaceChildren();};
+  select.onchange=()=>{
+    touched=true;current.checkVersion++;result.replaceChildren();
+    document.getElementById('cxQuoteAmount').value='';
+    document.getElementById('cxQuoteFloor').value='';
+    draw();
+  };
+  const initial=ranked()[0];
+  const quoted=quote&&types.find(p=>key(p['전용㎡'])===key(quote.exclusive_m2));
+  const missingArea=preferredArea&&!quoted&&(!initial||Math.abs(+initial['전용㎡']-preferredArea)>5);
+  if(missingArea){
+    const placeholder=new Option('면적 선택','',true,true);
+    placeholder.disabled=true;
+    select.prepend(placeholder);
+    select.value='';
+  }else if(initial)select.value=String((quoted||initial)['전용㎡']);
+  draw();
+  feed.then(response=>{
+    if(_cxCur!==current||!panel.isConnected)return;
+    offers=response.status==='ready'&&referenceOK?response:{status:response.status,items:[]};
+    const recommended=ranked()[0];
+    if(!missingArea&&!touched&&!manual.open&&!quote&&recommended)select.value=String(recommended['전용㎡']);
+    draw();
+  });
+}
+async function openComplex(name, region, quote=null, regionId=null, preferredArea=null){
+  regionId=regionId||allSignals.find(row=>row.region===region)?.region_id||null;
+  if(!/^kb:\d{10}$/.test(regionId||''))regionId=null;
+  const feed=complexQuoteFeed(region,name,regionId);
+  const current=_cxCur={name,region,regionId,checkVersion:0};
+  document.getElementById('cxBody').scrollTop=0;
   updateCxFavBtn();
   const body=document.getElementById('cxBody');
   document.getElementById('cxTitle').textContent=name;
-  body.innerHTML='<div style="color:var(--dim);padding:8px 0">국토부 실거래 불러오는 중… (최초 1회 수십초, 이후 7일 캐시)</div>';
+  body.innerHTML='<div style="color:var(--dim);padding:8px 0">면적별 실거래와 호가를 확인하고 있어요…</div>';
   document.getElementById('complexDlg').showModal();
-  let d; try{ d=await (await fetch(`/api/complex/${encodeURIComponent(region)}/${encodeURIComponent(name)}`)).json(); }
+  let d; try{
+    const response=await fetch('/api/complex/'+encodeURIComponent(region)+'/'+encodeURIComponent(name));
+    if(!response.ok)throw Error();
+    d=await response.json();
+  }
   catch(e){ if(_cxCur===current) body.textContent='실거래를 불러오지 못했습니다.'; return; }
   if(_cxCur!==current) return;
   if(d['지원안함']){ body.innerHTML='<div style="color:var(--dim)">이 지역은 실거래 단지 조회를 지원하지 않습니다. (수도권 시군구 위주)</div>'; return; }
@@ -7865,21 +8306,21 @@ async function openComplex(name, region, quote=null, regionId=null){
   }
   if(d['거래없음']||!(d['평형별']||[]).length){ body.innerHTML='<div style="color:var(--dim)">최근 2년 실거래가 없는 단지입니다. (신축 분양·소규모 단지일 수 있음)</div>'; return; }
   const tr=d['매매추이']||[];
-  const rows=d['평형별'].map(p=>`<tr style="border-bottom:1px solid var(--line)">
-    <td style="padding:8px 6px"><b>${p['평형']}평</b> <span style="color:var(--dim);font-size:11px">${p['전용㎡']}㎡</span></td>
-    <td style="padding:8px 6px;text-align:right">${p['최근매매']?_eok(p['최근매매']):'–'}<div style="font-size:10px;color:var(--dim)">${p['매매기준월']||'거래월 미상'} · 마지막 1건</div></td>
-    <td style="padding:8px 6px;text-align:right;color:var(--dim)">${p['평단가']}만</td>
-    <td style="padding:8px 6px;text-align:right">${p['최근전세']?_eok(p['최근전세']):'–'}</td>
-    <td style="padding:8px 6px;text-align:right;font-weight:700;color:${p['전세가율']>=70?'#16a34a':'var(--txt)'}">${p['전세가율']!=null?p['전세가율']+'%':'–'}</td>
-    <td style="padding:8px 6px;text-align:right">${p['갭']!=null?_eok(p['갭']):'–'}</td></tr>`).join('');
+  const rows=d['평형별'].map(p=>{
+    const fmt=value=>value==null?'—':formatManwon(value);
+    const gaps=p.비교가능&&p.전세가율!=null&&p.갭!=null
+      ? '<p>전세가율 '+esc(p.전세가율)+'% · 매매와 전세 차이 '+fmt(p.갭)+'</p>':'';
+    return '<div class="cx-trade"><strong>'+esc(p['전용㎡'])+'㎡</strong>'+
+      '<div><b>'+fmt(p.최근매매)+'</b><small>'+esc(p.매매기준월||'')+'</small></div>'+
+      '<div><b>'+fmt(p.최근전세)+'</b><small>'+esc(p.최근전세?p.전세기준월:'')+'</small></div>'+gaps+'</div>';
+  }).join('');
   const compRows=d['평형별'].map(p=>{const c=p['비교거래']||{};
     const price=c['중앙값']!=null?`중앙값 <b>${_eok(c['중앙값'])}</b> · 범위 ${_eok(c['최저'])}~${_eok(c['최고'])} · ${c['건수']}건`:
       c['상태']==='거래유형미상'?'중개거래로 확인된 표본 없음':c['상태']==='직거래만'?'중개거래 표본 없음 (직거래만 확인)':c['상태']==='단지미확인'?'단지 식별 미확인 · 비교 보류':'최근 6개월 비교거래 없음';
-    return `<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${p['전용㎡']}㎡</b> · ${price}
-      <div style="font-size:11px;color:var(--dim)">${c['거래월범위']||'거래월 없음'}${c['층범위']?' · 관측 '+c['층범위'][0]+'~'+c['층범위'][1]+'층':''} · 층/상태 미보정${c['상태']==='표본적음'?' · 표본 적음':''}${c['직거래제외']?' · 직거래 '+c['직거래제외']+'건 제외':''}${c['거래유형미상건수']?' · 거래유형 미상 '+c['거래유형미상건수']+'건 제외':''}</div></div>`;}).join('');
+    return `<div class="cx-proof"><b>${p['전용㎡']}㎡</b> · ${price}
+      <div>${c['거래월범위']||'거래월 없음'}${c['층범위']?' · 관측 '+c['층범위'][0]+'~'+c['층범위'][1]+'층':''} · 층/상태 미보정${c['상태']==='표본적음'?' · 표본 적음':''}${c['직거래제외']?' · 직거래 '+c['직거래제외']+'건 제외':''}${c['거래유형미상건수']?' · 거래유형 미상 '+c['거래유형미상건수']+'건 제외':''}</div></div>`;}).join('');
   const quoteOpts=d['평형별'].filter(p=>Number.isFinite(+p['전용㎡'])&&+p['전용㎡']>0)
     .map(p=>`<option value="${p['전용㎡']}">전용 ${p['전용㎡']}㎡ · ${p['평형']}평</option>`).join('');
-  const nQ=name.replace(/'/g,"\\'"), rQ=region.replace(/'/g,"\\'");
   const vsPct=d['지역대비pct'], vsLbl=d['지역대비라벨']||'';
   const vsCol=vsPct==null?'var(--dim)':(vsPct<=-10?'#15803d':vsPct>=10?'#b45309':'var(--txt)');
   const vsLine=d['지역평단가']?`<div style="font-size:12px;margin-top:4px;color:${vsCol}">
@@ -7887,7 +8328,21 @@ async function openComplex(name, region, quote=null, regionId=null){
       <b>${vsPct>0?'+':''}${vsPct??'–'}%</b>${vsLbl?` · ${vsLbl}`:''}
       ${d['지역저평가도']!=null?`<span style="color:var(--dim)"> (지역 모형 가격 차이 ${uvVerdict(d['지역저평가도']).label})</span>`:''}
     </div>`:'';
-  body.innerHTML=`${d.degraded?'<p style="color:var(--warn)">수집이 지연되어 이전 자료를 표시합니다. 최신 실거래 여부를 확인하세요.</p>':''}${d['단지시그널']?_cxSigBanner(d['단지시그널']):''}<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px">
+  body.innerHTML=`    <section id="cxPricing" aria-label="면적별 비교 가격">
+      <div class="brief-head"><h4>비교 가격</h4><select id="cxQuoteArea" class="ctrl" aria-label="전용면적">${quoteOpts}</select></div>
+      <div id="cxPrices" aria-live="polite"></div>
+      <details id="cxQuoteDetails">
+        <summary>내가 확인한 호가와 비교하기</summary>
+        <div class="quote-fields">
+          <label>호가 (만원)<input autocomplete="off" id="cxQuoteAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="예시 80000"></label>
+          <label>층 (선택)<input id="cxQuoteFloor" type="number" min="1" max="200" step="1" inputmode="numeric" placeholder="예시 12"></label>
+          <button id="cxQuoteBtn" type="button" class="btn">실거래와 비교</button>
+          <button type="button" class="btn primary" id="cxAddHome">자금 비교에 담기</button>
+        </div>
+        <div id="cxQuoteResult" role="status" aria-live="polite"></div>
+      </details>
+    </section>
+${d.degraded?'<p style="color:var(--warn)">수집이 지연되어 이전 자료를 표시합니다. 최신 실거래 여부를 확인하세요.</p>':''}${d['단지시그널']?_cxSigBanner(d['단지시그널']):''}<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px">
       <div><div style="font-size:12px;color:var(--dim)">최근 거래월 평균 평단가 · 면적 혼합</div>
         <div style="font-size:24px;font-weight:800;line-height:1.1">${(d['최근평단가']||0).toLocaleString()}<span style="font-size:13px">만/평</span></div>
         ${vsLine}</div>
@@ -7899,39 +8354,27 @@ async function openComplex(name, region, quote=null, regionId=null){
       <span>㎡단가 <b>${Math.round((d['공시가격']['㎡단가']||0)/10000).toLocaleString()}만</b></span>
       ${d['공시대비']?`<span>실거래/공시 <b style="color:${d['공시대비']>=1.6?'#dc2626':d['공시대비']>=1.2?'#ca8a04':'#16a34a'}">${d['공시대비']}배</b> <span style="color:var(--dim);font-size:10px">낮을수록 세부담·거품 적음</span></span>`:''}
     </div>`:''}
-    <div style="font-size:12px;font-weight:700;margin-bottom:6px">평형별 시세 · 전세가율 · 갭</div>
-    <table style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr style="color:var(--dim);font-size:11px"><th style="text-align:left;padding:6px">평형</th><th style="text-align:right;padding:6px">마지막 매매</th><th style="text-align:right;padding:6px">조회기간 평균 평단</th><th style="text-align:right;padding:6px">최근전세</th><th style="text-align:right;padding:6px">전세가율</th><th style="text-align:right;padding:6px">갭</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-    <details style="margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:9px 11px">
-      <summary style="cursor:pointer;font-size:12px;font-weight:700">같은 전용면적 최근 6개월 거래 근거 보기</summary>
-      <div style="font-size:11px;color:var(--dim);margin:8px 0">국토부 신고 거래 · 같은 단지/전용면적 0.1㎡ 기준 · 취소·명시된 직거래 제외. 층·집 상태·거래 시점 보정 전 관측 분포이며 현재 적정가/호가가 아닙니다.</div>${compRows}
+    <h4>전용면적별 최근 실거래</h4>
+    <div class="cx-trade cx-trade-label"><span>전용면적</span><span>마지막 매매</span><span>최근 전세</span></div>
+    ${rows}
+    <p class="cx-caption">국토부 신고 기준. 매매와 전세 거래월 차이가 3개월 이내인 경우만 전세가율을 표시해요.</p>
+    <details>
+      <summary>최근 6개월 중개거래 근거</summary>
+      <p class="cx-caption">같은 단지에서 전용면적을 0.1㎡ 단위로 맞췄어요. 층과 집 상태에 따라 가격이 달라져요.</p>${compRows}
     </details>
-    <details id="cxQuoteDetails" style="margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:9px 11px">
-      <summary style="cursor:pointer;font-size:12px;font-weight:700">내가 확인한 호가와 비교하기</summary>
-      <p style="font-size:11px;color:var(--dim);margin:7px 0">직접 확인한 호가를 입력하세요. 급매에서 연 경우 공급사 호가를 가져옵니다. 입력값은 저장하지 않으며 거래 표본에 섞지 않습니다.</p>
-      <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:end">
-        <label style="font-size:11px">전용면적<br><select id="cxQuoteArea" class="ctrl">${quoteOpts}</select></label>
-        <label style="font-size:11px">매물 층(선택)<br><input id="cxQuoteFloor" type="number" min="1" max="200" step="1" inputmode="numeric" placeholder="예: 12" style="width:85px"></label>
-        <label style="font-size:11px">호가(만원)<br><input autocomplete="off" id="cxQuoteAmount" type="number" min="1" step="100" inputmode="numeric" placeholder="예: 80000" style="width:120px"></label>
-        <button id="cxQuoteBtn" type="button" class="btn">거래 근거와 비교</button>
-      </div>
-      <button type="button" class="btn primary" id="cxAddHome">두 집 비교에 담기</button>
-      <div id="cxQuoteResult" role="status" aria-live="polite" style="font-size:12px;line-height:1.6;margin-top:8px"></div>
-    </details>
-    <div style="font-size:11px;color:var(--dim);margin-top:10px">국토부 실거래 집계 · 전용면적 반올림 일치, 거래월 차이 3개월 이내만 전세가율·차액 비교. 층·상태 미통제. 갭은 필요현금·실투자금이 아닙니다${d['cached']?' · 캐시(7일)':''}</div>
     <div id="cxTxCosts" style="margin-top:12px"></div>
     <details id="cxMoreDetails" style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg)">
       <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--accent)">건축물대장 확인</summary>
       <div id="cxBuilding" style="margin-top:10px;font-size:12px;color:var(--dim)">건축물대장 불러오는 중…</div>
     </details>
     <div id="cxImjang" style="margin-top:6px;padding-top:12px;border-top:1px solid var(--line)">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">🚶 임장 리포트</div>
+      <div style="font-size:13px;font-weight:700;margin-bottom:8px">임장 리포트</div>
       <button type="button" class="btn" style="padding:7px 14px;background:var(--accent);color:#fff;font-weight:700"
-        onclick="loadImjang('${nQ}','${rQ}')">임장 내용 보기</button>
+        id="cxVisit">임장 내용 보기</button>
       <div style="font-size:11px;color:var(--dim);margin-top:6px">유튜브·블로그를 모아 요약합니다. 누를 때만 불러오며 결과는 30일 캐시됩니다.</div>
     </div>
     <div id="cxAgents" style="margin-top:6px"></div>`;
+  body.querySelector('#cxVisit').onclick=()=>loadImjang(name,region);
   body.querySelector('#cxAddHome').onclick=()=>{
     const asking=Number(body.querySelector('#cxQuoteAmount').value);
     const area=Number(body.querySelector('#cxQuoteArea').value);
@@ -7948,6 +8391,7 @@ async function openComplex(name, region, quote=null, regionId=null){
     addManualHome(candidate,status);
   };
   body.querySelector('#cxQuoteBtn').onclick=async()=>{
+    const version=++current.checkVersion;
     const result=body.querySelector('#cxQuoteResult');
     const asking=Number(body.querySelector('#cxQuoteAmount').value);
     const exclusive_m2=Number(body.querySelector('#cxQuoteArea').value);
@@ -7960,6 +8404,7 @@ async function openComplex(name, region, quote=null, regionId=null){
       const resp=await fetch(`/api/complex/${encodeURIComponent(region)}/${encodeURIComponent(name)}/quote-check`,
         {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asking,exclusive_m2,floor})});
       const q=await resp.json();
+      if(_cxCur!==current||version!==current.checkVersion)return;
       if(!resp.ok){result.textContent=q.detail||'입력값을 확인해 주세요.';return;}
       if(q['상태']!=='관측비교'){
         result.innerHTML=`<span style="color:#b45309">비교 보류 · ${esc(q['이유']||'근거 확인 필요')}</span>`;return;
@@ -7970,22 +8415,19 @@ async function openComplex(name, region, quote=null, regionId=null){
       result.innerHTML=`입력 호가 <b>${_eok(q['입력호가'])}</b> · 같은 면적·${floorLabel} 거래 ${q['표본수']}건 중앙값 <b>${_eok(q['중앙값'])}</b><br>
         산술 차이 <b>${Math.abs(delta).toLocaleString()}만 (${Math.abs(q['호가차이율'])}%) ${dir}</b> · 거래월 ${esc(q['거래월범위']||'미상')}<br>
         <span style="color:var(--dim)">${q['입력층']==null?'층·':'±2층 이외 층 차이·'}집 상태·거래 시점·취득비용 미보정. 차이가 곧 할인율이나 매수 권고는 아닙니다.</span>`;
-    }catch(e){result.textContent='비교 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.';}
+    }catch(e){if(_cxCur===current&&version===current.checkVersion)result.textContent='비교 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.';}
   };
-  if(regionId&&!quote){
-    body.querySelector('#cxQuoteDetails').open=true;
-    body.querySelector('#cxQuoteAmount').focus();
-  }
+  setupComplexPrices(current,d,feed,preferredArea,quote);
   if(quote){
     body.querySelector('#cxQuoteDetails').open=true;
     const result=body.querySelector('#cxQuoteResult');
-    body.querySelector('#cxQuoteAmount').value=quote.asking;
     const matched=(d['평형별']||[]).find(p=>Number.isFinite(+p['전용㎡'])
       && Math.round(+p['전용㎡']*10)===Math.round(quote.exclusive_m2*10));
     if(!matched){
       result.textContent='공급사 전용면적과 같은 단지·면적 거래를 찾지 못했습니다. 다른 면적의 거래로 대신 비교하지 않습니다.';
     }else{
       body.querySelector('#cxQuoteArea').value=String(matched['전용㎡']);
+      body.querySelector('#cxQuoteAmount').value=quote.asking;
       if(quote.floor!=null) body.querySelector('#cxQuoteFloor').value=quote.floor;
       body.querySelector('#cxQuoteBtn').click();
     }
@@ -7998,17 +8440,12 @@ async function openComplex(name, region, quote=null, regionId=null){
     loadCxBuilding(name,region);
   });
   loadComplexAgents(name, region);
-  loadCxTxCosts(d, region);
 }
-function loadCxTxCosts(cx, region){
-  const el=document.getElementById('cxTxCosts'); if(!el) return;
-  const plist=cx['평형별']||[];
-  const main=plist.length?plist.reduce((a,b)=>(a['매매건수']||0)>=(b['매매건수']||0)?a:b):{};
-  let price=main['최근매매']||null;
-  const py=main['평형'], area=main['전용㎡'];
-  if(!price && cx['최근평단가'] && py) price=Math.round(cx['최근평단가']*py);
-  if(!price){ el.innerHTML=''; return; }
-  el.innerHTML=txCostsSlot(price, region||cx['region'], py, area);
+function loadCxTxCosts(price,region,area,basis){
+  const el=document.getElementById('cxTxCosts'); if(!el)return;
+  if(!price){el.replaceChildren();return;}
+  el.innerHTML='<span class="cx-caption">전용 '+esc(area)+'㎡ · '+basis+' '+formatManwon(price)+' 기준</span>'+
+    txCostsSlot(price,region,null,area);
   hydrateTxCosts(el);
 }
 async function loadCxBuilding(name, region){
@@ -8033,7 +8470,7 @@ async function loadCxBuilding(name, region){
 }
 async function loadImjang(name, region){
   const el=document.getElementById('cxImjang'); if(!el) return;
-  const head='<div style="font-size:13px;font-weight:700;margin:6px 0 8px">🚶 임장 리포트</div>';
+  const head='<div style="font-size:13px;font-weight:700;margin:6px 0 8px">임장 리포트</div>';
   el.innerHTML=head+'<div style="color:var(--dim);font-size:12px">임장 콘텐츠 모으는 중… (최초 수십초, 이후 캐시)</div>';
   let d; try{ d=await (await fetch(`/api/imjang/${encodeURIComponent(region)}/${encodeURIComponent(name)}`)).json(); }
   catch(e){ el.innerHTML=head+'<div style="color:#dc2626;font-size:12px">임장 리포트를 불러오지 못했습니다.</div>'; return; }
@@ -9082,7 +9519,7 @@ async function mmDoSearch(){
     return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)">
       <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${r.name}</b> <span style="font-size:11px;color:var(--dim)">${rg}</span></span>
       <span style="display:flex;gap:5px;white-space:nowrap">
-        <span class="btn" style="padding:3px 9px;font-size:12px" onclick="mmPick('${n}','${rg}')">📍 지도</span>
+        <span class="btn" style="padding:3px 9px;font-size:12px" onclick="mmPick('${n}','${rg}')">지도</span>
         <span class="btn" style="padding:3px 9px;font-size:12px;background:var(--accent);color:#fff" onclick="cmpAddCol('${n}','${rg}')">＋ 비교</span>
       </span></div>`;}).join('');
 }
@@ -9140,7 +9577,7 @@ function paintMyPin(i){
       <span class="btn" style="padding:4px 11px;font-size:12px" onclick="focusListings('${pt.region}')">이 지역 매물</span></div>`;
   const wp=_profile||{};
   const commute = (pt.kind!=='work' && wp['직장lat'] && wp['직장lng']);
-  if(commute) info+=`<div style="margin-top:7px;font-size:12px;color:var(--dim)">💼 ${esc(wp['직장']||'직장')}까지 표시 좌표 기준 <span id="mmCommute">계산 중…</span></div>`;
+  if(commute) info+=`<div style="margin-top:7px;font-size:12px;color:var(--dim)">${esc(wp['직장']||'직장')}까지 표시 좌표 기준 <span id="mmCommute">계산 중…</span></div>`;
   document.getElementById('myMapInfo').innerHTML = info;
   if(commute){ (async()=>{
     try{ const r=await (await fetch(`/api/transit?sx=${pt.lng}&sy=${pt.lat}&ex=${wp['직장lng']}&ey=${wp['직장lat']}`)).json();
@@ -9164,7 +9601,7 @@ async function myMeasure(){
     const t=document.getElementById('myTransit');
     if(r.available&&r.route){
       if(t) t.innerHTML = `<b style="color:var(--accent)">${r.route.min}분</b> (환승 ${r.route.transfer}회)`;
-      if(_myLine) _myLine.setTooltipContent(`${km.toFixed(1)}km · 🚇${r.route.min}분`);
+      if(_myLine) _myLine.setTooltipContent(`${km.toFixed(1)}km · 대중교통 ${r.route.min}분`);
     } else if(t) t.innerHTML='<span style="color:var(--dim)">정보 없음</span>';
   }catch(e){ const t=document.getElementById('myTransit'); if(t) t.textContent='정보 없음'; }
 }
@@ -9848,7 +10285,7 @@ async function startApp(needOnboard){
 
 <footer style="border-top:1px solid var(--line);padding:12px 18px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--dim);background:var(--panel)">
   <b style="color:var(--txt)">Signal APT</b>
-  <span style="color:var(--txt)">내 조건으로 비교하는 주택 구매</span>
+  <span style="color:var(--txt)">매수 시기부터 지역과 단지까지</span>
   <span onclick="switchTab('about')" style="cursor:pointer;color:var(--accent)">시그널 APT란?</span>
   <span onclick="openScoreboard()" style="cursor:pointer;color:var(--accent)">과거 시그널 비교</span>
   <a href="/legal/terms" target="_blank" rel="noopener" style="color:var(--accent)">이용약관</a>

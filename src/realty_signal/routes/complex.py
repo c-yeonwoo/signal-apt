@@ -39,7 +39,50 @@ def addr_search(q: str):
 
 @router.get("/api/complex/{region}/{name}")
 def complex_detail(region: str, name: str):
-    return _api().complex_detail(region, name)
+    from datetime import date
+    from realty_signal.services.quote_check import MAX_SOURCE_AGE_DAYS
+    from realty_signal.time_kst import today_kst
+
+    detail = _api().complex_detail(region, name)
+    today = today_kst()
+
+    def usable(row):
+        sample = row.get("비교거래") or {}
+        try:
+            age = (today - date.fromisoformat(sample["기준일"])).days
+        except (KeyError, TypeError, ValueError):
+            return False
+        return (0 <= age <= MAX_SOURCE_AGE_DAYS and sample.get("상태") == "관측"
+                and (sample.get("건수") or 0) >= 3 and (sample.get("중앙값") or 0) > 0)
+
+    if (detail.get("identity_status") == "single_observed" and not detail.get("degraded")
+            and detail.get("status") in (None, "ready", "ok") and detail.get("평형별")):
+        return {**detail, "평형별": [{**p, "reference_ready": usable(p)} for p in detail["평형별"]]}
+    return detail
+
+
+@router.get("/api/complex/{region}/{name}/asking")
+def complex_asking(request: Request, region: str, name: str, region_ref: str):
+    from fastapi.responses import JSONResponse
+    from realty_signal.routes import deps
+    from realty_signal.services import listing_refresh, market_data, property_analysis
+
+    def reply(status, items=None):
+        return JSONResponse({"status": status, "items": items or []},
+                            headers={"Cache-Control": "private, no-store"})
+
+    if not deps.personal_listings_allowed(request):
+        return reply("personal_only")
+    identity = market_data.current_region_identity(region_ref)
+    if (not identity or identity["name"] != region or identity["code"][2:5] == "000"
+            or not name.strip()):
+        return reply("unverified")
+    api = _api()
+    kinds = set(property_analysis.PRIVATE)
+    listing_refresh.schedule(kinds, private_allowed=True)
+    rows, _ = api._assembled_listings(kinds, include_private=True)
+    items = property_analysis.complex_asks(rows, identity["code"][:5], name, api._LISTING_PRICE_MAX_AGE)
+    return reply("ready" if items else "no_match", items)
 
 
 @router.post("/api/complex/{region}/{name}/quote-check")
