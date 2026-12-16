@@ -1235,39 +1235,45 @@ def news_upsert(items: list[dict]) -> int:
 
 
 def news_list(topic: str | None = None, limit: int = 60) -> list[dict]:
-    c = conn()
-    if topic and topic != "전체":
-        cur = c.execute("SELECT link,title,descr,source,topic,pubdate FROM news WHERE topic=? "
-                        "ORDER BY pubdate DESC, ts DESC LIMIT ?", (topic, limit))
-    else:
-        cur = c.execute("SELECT link,title,descr,source,topic,pubdate FROM news "
-                        "ORDER BY pubdate DESC, ts DESC LIMIT ?", (limit,))
-    rows = [{"link": l, "title": t, "descr": d, "source": s, "topic": tp, "pubdate": pd}
-            for l, t, d, s, tp, pd in cur]
-    c.close()
-    return rows
+    return _news_by_publication(topic, limit, since=0)
 
 
 def news_since(topic: str | None, days: int = 30, limit: int = 40) -> list[dict]:
-    """최근 days일 내 수집(ts 기준) 뉴스 — AI 요약용."""
-    since = int(time.time()) - days * 86400
-    c = conn()
+    """수집 시각으로 후보를 좁힌 뒤 실제 발행 시각순으로 최근 기사만 선택한다."""
+    return _news_by_publication(topic, limit, since=time.time() - days * 86400)
+
+
+def _news_by_publication(topic: str | None, limit: int, *, since: float) -> list[dict]:
+    from realty_signal.ingest.news import published
+    now = time.time()
+    params = [int(since)]
+    sql = "SELECT title,descr,source,topic,pubdate,link FROM news WHERE ts>=?"
     if topic and topic != "전체":
-        cur = c.execute("SELECT title,descr,source,topic,pubdate,link FROM news WHERE topic=? AND ts>=? "
-                        "ORDER BY pubdate DESC, ts DESC LIMIT ?", (topic, since, limit))
-    else:
-        cur = c.execute("SELECT title,descr,source,topic,pubdate,link FROM news WHERE ts>=? "
-                        "ORDER BY pubdate DESC, ts DESC LIMIT ?", (since, limit))
-    rows = [{"title": t, "descr": d, "source": s, "topic": tp, "pubdate": pd, "link": ln}
-            for t, d, s, tp, pd, ln in cur]
-    c.close()
-    return rows
+        sql += " AND topic=?"
+        params.append(topic)
+    # Bound unwindowed reads for listing discovery and the news archive.
+    if not since:
+        sql += " ORDER BY ts DESC LIMIT ?"
+        params.append(max(600, limit * 2))
+    c = conn()
+    try:
+        rows = c.execute(sql, params).fetchall()
+    finally:
+        c.close()
+    dated = []
+    for title, descr, source, label, pubdate, link in rows:
+        dt = published(pubdate)
+        if dt and since <= dt.timestamp() <= now:
+            dated.append((dt, {"title": title, "descr": descr, "source": source, "topic": label,
+                               "pubdate": pubdate, "link": link}))
+    dated.sort(key=lambda row: (row[0], row[1]["link"]), reverse=True)
+    return [item for _, item in dated[:limit]]
 
 
 def news_recent_for_ai(limit: int = 15) -> list[dict]:
     """AI 리포트용 최근 뉴스 요약(제목+토픽) — 정책·시장 맥락 주입용."""
     return [{"title": n["title"], "topic": n["topic"], "date": n["pubdate"]}
-            for n in news_list(None, limit)]
+            for n in news_since(None, 30, limit)]
 
 
 def decision_snap_put(uid: int, entity_id: str, week: str, payload: dict) -> None:

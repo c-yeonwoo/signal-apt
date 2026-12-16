@@ -286,14 +286,24 @@ def weekly_issues(days: int = NEWS_WINDOW_DAYS):
     from realty_signal import api as app_api
 
     days = max(1, min(int(days or NEWS_WINDOW_DAYS), 30))
+    unavailable = False
     try:
-        app_api.news()                    # 1시간 초과 시 갱신 — 목록 조회 전에 먼저
-    except Exception as e:  # noqa: BLE001
-        log.warning("뉴스 갱신 실패(캐시로 진행): %s", e)
+        result = app_api.news()
+        unavailable = result.get("unavailable")
+        failed = result.get("last_refresh_ok") is False
+    except Exception as exc:  # noqa: BLE001
+        log.warning("뉴스 갱신 실패(캐시로 진행) %s", type(exc).__name__)
+        failed = True
     items = db.news_since(None, days, 12)
-    out = {"days": days, "items": items, "count": len(items)}
+    out = {"days": days, "items": items, "count": len(items), "refresh_failed": failed}
+    if failed:
+        out["blocked_reason"] = ("뉴스 갱신이 지연돼 이전에 확인한 기사만 표시합니다." if items
+                                 else "새 기사를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요.")
+        if unavailable:
+            out["blocked_reason"] = "뉴스 수집이 연결되지 않았습니다." + (" 이전에 확인한 기사만 표시합니다." if items else "")
+        return out
     if not items:
-        out["blocked_reason"] = f"최근 {days}일 안에 수집된 기사가 없습니다"
+        out["blocked_reason"] = f"최근 {days}일 안에 발행된 기사가 없습니다"
         return out
     try:
         s = app_api.news_summary(None, days)

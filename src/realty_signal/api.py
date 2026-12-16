@@ -2284,23 +2284,36 @@ def _region_centroid(region: str, code: str) -> tuple[float, float] | None:
     return c
 
 
+_news_lock = threading.Lock()
+
+
 def news(topic: str | None = None):
-    """부동산 뉴스 KB — 최신순. 1시간 초과 시 네이버 뉴스에서 갱신·누적."""
-    from realty_signal import db
+    """모든 주제가 성공해야 갱신한다. 실패 시 이전 기사를 유지하고 5분 후 재시도한다."""
     from realty_signal.ingest import news as nw
-    import time as _t
-    last = db.kv_get("news_fetched") or 0
-    if _t.time() - last > 3600:
-        config.load_env()
-        cid, csec = config.naver_search()
-        if cid and csec:
-            added = db.news_upsert(nw.fetch_news(cid, csec))
-            db.kv_set("news_fetched", _t.time())
-            log.info("뉴스 갱신 — 신규 %d건", added)
+    with _news_lock:
+        state = db.kv_get("news_refresh_v2") or {}
+        now = time.time()
+        last = state.get("last_success")
+        retrying = state.get("ok") is False and 0 <= now - state["attempted_at"] < 300
+        if not retrying and not (last and 0 <= now - last < 3600):
+            config.load_env()
+            cid, csec = config.naver_search()
+            try:
+                if not cid or not csec:
+                    raise nw.NewsFetchError("unavailable")
+                batch = nw.fetch_news(cid, csec)
+            except nw.NewsFetchError:
+                state = {"ok": False, "attempted_at": int(time.time()), "last_success": last,
+                         "unavailable": not (cid and csec)}
+            else:
+                db.news_upsert(batch)
+                checked = int(time.time())
+                state = {"ok": True, "attempted_at": checked, "last_success": checked}
+            db.kv_set("news_refresh_v2", state)
     items = db.news_list(topic)
     return {"topics": ["전체", *nw._TOPICS.keys()], "items": items,
-            "available": bool(items) or bool(config.naver_search()[0])}
-
+            "available": bool(items) or state["ok"], "last_refresh_ok": state["ok"],
+            "last_success": state.get("last_success"), "unavailable": bool(state.get("unavailable"))}
 
 
 def news_summary(topic: str | None = None, days: int = 30):
@@ -2321,13 +2334,17 @@ def news_summary(topic: str | None = None, days: int = 30):
         return {"available": False}
     ckey = f"newsum:{topic or '전체'}:{days}"
     cached = db.kv_get(ckey, max_age=86400)   # TTL 1일
+    evidence = hashlib.sha256(json.dumps(items, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     if cached is not None:
-        return {**cached, "cached": True}
+        # Do not reuse a summary from an expired article set or spend again during its TTL.
+        if cached.get("evidence") != evidence:
+            return {"available": True, "enough": True, "summary": None, "n": len(items)}
+        return {k: v for k, v in cached.items() if k != "evidence"} | {"cached": True}
     summary = nw.summarize(topic, items, detail=detail)
     out = {"available": True, "enough": True, "summary": summary, "n": len(items),
            "days": days, "detail": detail}
     if summary:
-        db.kv_set(ckey, out)
+        db.kv_set(ckey, {**out, "evidence": evidence})
     return out
 
 

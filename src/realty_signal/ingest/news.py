@@ -6,13 +6,15 @@
 
 from __future__ import annotations
 
-import json
-
-from realty_signal import jsonx
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
 import logging
 import re
 import urllib.parse
 import urllib.request
+
+from realty_signal import jsonx
 
 log = logging.getLogger("realty_signal")
 MODEL = "claude-opus-4-8"
@@ -38,16 +40,42 @@ def _source(originallink: str, link: str) -> str:
     return host.split(".")[0] if host else "news"
 
 
+class NewsFetchError(RuntimeError):
+    """A failed topic cannot be used as an empty search."""
+
+
+def published(value: str | None) -> datetime | None:
+    """Naver RFC timestamps, including older records saved with date precision only."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        dt = parsedate_to_datetime(value)
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            from realty_signal.time_kst import KST
+            return datetime.strptime(value, "%a, %d %b %Y").replace(tzinfo=KST)
+        except ValueError:
+            return None
+
+
 def _naver_news(query: str, cid: str, csec: str, n: int = 10) -> list[dict]:
     url = "https://openapi.naver.com/v1/search/news.json?" + urllib.parse.urlencode(
         {"query": query, "display": n, "sort": "date"})
     req = urllib.request.Request(url, headers={"X-Naver-Client-Id": cid, "X-Naver-Client-Secret": csec})
     try:
         data = jsonx.loads(urllib.request.urlopen(req, timeout=10).read())  # noqa: S310
-    except Exception as e:
-        log.warning("naver news 실패(%s): %s", query, e)
-        return []
-    return data.get("items", [])
+    except (OSError, HTTPException, ValueError) as exc:
+        raise NewsFetchError("transport") from exc
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, list) or data.get("errorCode"):
+        raise NewsFetchError("invalid_response")
+    total = data.get("total")
+    display = data.get("display", min(n, total) if type(total) is int else None)
+    if (type(total) is not int or total < 0 or type(display) is not int or display < 0
+            or len(items) != min(n, display, total) or (total and not items)):
+        raise NewsFetchError("incomplete_topic")
+    return items
 
 
 _SUM_SYS = (
@@ -123,13 +151,25 @@ def fetch_news(cid: str, csec: str, per_topic: int = 12) -> list[dict]:
     seen: dict[str, dict] = {}
     for topic, q in _TOPICS.items():
         for it in _naver_news(q, cid, csec, per_topic):
-            link = it.get("link") or it.get("originallink")
-            if not link or link in seen:
+            if not isinstance(it, dict) or any(
+                not isinstance(it.get(k, ""), str)
+                for k in ("title", "description", "link", "originallink", "pubDate")
+            ):
+                raise NewsFetchError("invalid_article")
+            link = (it.get("link") or it.get("originallink") or "").strip()
+            try:
+                url = urllib.parse.urlsplit(link)
+                source = _source(it.get("originallink", ""), link)
+            except ValueError as exc:
+                raise NewsFetchError("invalid_url") from exc
+            if (url.scheme not in ("http", "https") or not url.hostname or
+                    not _strip(it.get("title")) or published(it.get("pubDate")) is None):
+                raise NewsFetchError("invalid_article")
+            if link in seen:
                 continue
             seen[link] = {
                 "link": link, "title": _strip(it.get("title", "")),
                 "descr": _strip(it.get("description", "")),
-                "source": _source(it.get("originallink", ""), link),
-                "topic": topic, "pubdate": (it.get("pubDate") or "")[:16],
+                "source": source, "topic": topic, "pubdate": it["pubDate"],
             }
     return list(seen.values())
