@@ -21,6 +21,9 @@ DEFAULT_PREFS = {
     "new_alternative": True,
     "region_evidence": True,
     "presale_deadline": True,
+    "presale_day_before": False,
+    "presale_week_before": False,
+    "presale_changes": False,
     "timing_min": 70,
 }
 

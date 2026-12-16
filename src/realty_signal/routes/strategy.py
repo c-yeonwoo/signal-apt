@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Body, Request
+from fastapi.responses import JSONResponse
 
 router = APIRouter(tags=["strategy"])
 
@@ -14,12 +15,32 @@ def _api():
 
 @router.get("/api/presale")
 def presale_list(request: Request):
-    return _api().presale_list(request)
+    from realty_signal import db
+    rows = _api().presale_list(request)
+    failed = (db.kv_get("presale_fetch_status") or {}).get("ok") is False
+    stale = failed or any(r.get("stale") for r in rows)
+    return JSONResponse(rows, status_code=503 if failed and not rows else 200, headers={
+        "Cache-Control": "private, no-store",
+        "X-Presale-Source": "unavailable" if failed and not rows else "stale" if stale else "ready",
+    })
+
+
+@router.get("/api/presale/calendar")
+def presale_calendar(request: Request):
+    from realty_signal import db
+    api = _api()
+    rows = api.presale_list(request)
+    status = db.kv_get("presale_fetch_status") or {}
+    ok = status.get("ok") is True and not any(r.get("stale") for r in rows)
+    return JSONResponse({"items": rows, "today": api.today_kst().isoformat(),
+                         "source": "ready" if ok else "stale" if rows else "unavailable",
+                         "checked_at": status.get("ts") if ok else db.kv_ts("presale_snapshot_v2")},
+                        headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/presale/{manage_no}/types")
-def presale_types(manage_no: str):
-    return _api().presale_types(manage_no)
+def presale_types(manage_no: str, announcement: str | None = None):
+    return _api().presale_types(manage_no, announcement)
 
 
 @router.get("/api/levers")

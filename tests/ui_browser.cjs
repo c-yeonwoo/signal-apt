@@ -2474,6 +2474,57 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert(auctionLayout.dialog<=auctionLayout.viewport && auctionLayout.content<=auctionLayout.viewport,
       `auction simulator overflows at 180px: ${JSON.stringify(auctionLayout)}`);
     await page.evaluate(()=>document.getElementById('calcDlg').close());
+    await page.setViewportSize({width:360,height:800});
+    await page.evaluate(()=>{
+      document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+      _mtBuyOnly=false;_mtGradeSet=new Set(['A','B','C','D','E']);_focusRegion=null;
+      _watchKeys=new Set(['청약:77:11']);
+      delete _mtRegionChoice.psMtFilter;
+      const oldFetch=window.fetch;
+      window.fetch=(u,...args)=>String(u)==='/api/presale/calendar'
+        ?Promise.resolve({ok:true,json:async()=>({today:'2026-12-30',source:'ready',items:[
+          {단지명:'새해아파트',시도:'서울',지역:'노원구',관리번호:'77',공고번호:'11',key:'청약:77:11',
+           상태:'접수예정',url:'https://www.applyhome.co.kr/notice',일정:[
+             {date:'2026-12-31',label:'특별공급 당일'},{date:'2027-01-04',label:'1순위 · 해당지역'}]},
+          {단지명:'진행단지',시도:'서울',지역:'노원구',상태:'접수중',관리번호:'78',공고번호:'21',key:'청약:78:21',
+           url:'javascript:alert(1)',일정:[{date:'2026-12-31',label:'일반공급 마감'}]}]})})
+        :oldFetch(u,...args);
+      document.getElementById('view-all').style.display='';
+      document.body.className='tab-all';
+    });
+    await page.locator('#laCalendar').click();
+    await page.locator('#psAgenda').getByText('새해아파트').waitFor();
+    assert.equal(new URL(page.url()).hash,'#presale');
+    assert.equal(await page.locator('#psAgenda article').count(),1);
+    assert.equal(await page.locator('#psAgenda a').getAttribute('href'),'https://www.applyhome.co.kr/notice');
+    assert.equal(await page.evaluate(()=>psKoreaDay(new Date('2026-12-31T15:00:00Z'))),'2027-01-01');
+    await page.locator('#psShowPast').check();
+    assert.equal(await page.locator('#psAgenda article').count(),2);
+    assert.equal(await page.locator('#psAgenda article').filter({hasText:'진행단지'}).locator('a').getAttribute('href'),'https://www.applyhome.co.kr/');
+    await page.locator('#psSavedOnly').check();
+    assert.equal(await page.locator('#psAgenda article').count(),1);
+    await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('view-presale').scrollTop=0;});
+    await page.locator('#psDays [data-day="2026-12-31"]').press('ArrowRight');
+    assert.equal(await page.locator('#psMonthLabel').textContent(),'2027년 1월');
+    assert.equal(await page.locator('#psAgenda article').count(),0);
+    await page.locator('#psDays [data-day="2027-01-04"]').click();
+    assert.match(await page.locator('#psAgenda').textContent(),/1순위 · 해당지역/);
+    for(const width of [1280,360,180]){
+      await page.setViewportSize({width,height:800});
+      const dims=await page.locator('#psCalendar').evaluate(e=>[e.scrollWidth,e.clientWidth]);
+      assert(dims[0]<=dims[1]+1,'calendar overflow '+width+' '+dims);
+    }
+    await page.evaluate(async()=>{
+      _focusRegion='서초구'; _mtBuyOnly=true; psJump='청약:78:21';
+      await loadPresale();
+    });
+    assert.equal(await page.locator('#psToolbar').isVisible(),false);
+    assert.equal(await page.locator('#psAgenda article').count(),1);
+    assert.match(await page.locator('#psAgenda').textContent(),/진행단지/);
+    await page.locator('#psClearFocus').click();
+    assert.equal(await page.locator('#psAgenda article').count(),0);
+    assert.deepEqual(await page.evaluate(()=>[_focusRegion,_mtBuyOnly]),['서초구',true]);
+    await page.evaluate(()=>{clearTimeout(psTimer);});
     serverClientVersion='synthetic-v2';
     await page.evaluate(()=>{window._signalAppReady=true; return checkClientVersion(true);});
     assert.equal(await page.locator('#clientUpdateBanner').isVisible(),true);

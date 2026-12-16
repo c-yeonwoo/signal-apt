@@ -35,10 +35,17 @@ def render_updates(complexes: list[dict], events: list[dict]) -> str:
             region = _short(payload.get("region"), 24)
             kind = item.get("kind")
             if kind == "presale_deadline":
-                parts.append(f"• [청약 일정] {name} ({region}) · 다음 일정 오늘({payload.get('date')})")
+                label = _short(payload.get("milestone") or "다음 일정", 30)
+                when = f"D-{payload['offset']}" if payload.get("offset") else "오늘"
+                parts.append(f"• [청약 일정] {name} ({region}) · {label} {when}({payload.get('date')})")
                 if payload.get("status"):
                     parts.append(f"  - 공고 표시 상태: {_short(payload['status'], 45)}")
                 parts.append("  - 자격·접수 가능 여부는 모집공고에서 직접 확인하세요.")
+            elif kind == "presale_change":
+                parts.append(f"• [청약 일정 변경] {name} ({region})")
+                for change in (payload.get("changes") or [])[:7]:
+                    parts.append(f"  - {_short(change['label'], 30)} {change['before']} → {change['after']}")
+                parts.append("  - 청약홈에서 변경 공고를 확인하세요.")
             elif kind == "listing_price":
                 parts.append(f"• [호가 변화] {name} ({region}) · "
                              f"{_eok(payload.get('old_price'))} → {_eok(payload.get('new_price'))}")
