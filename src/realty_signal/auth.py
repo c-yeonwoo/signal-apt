@@ -13,7 +13,7 @@ from realty_signal import config, db
 _ITER = 200_000
 COOKIE = "rsm_session"
 _RESET_TTL = 3600  # 비밀번호 재설정 토큰 1시간
-_RESET_KV = "pwreset:"
+_RESET_KV = "pwreset:v2:"
 
 
 def hash_pw(pw: str) -> str:
@@ -50,6 +50,9 @@ def signup(
     gate_err = config.check_cohort_access(email, invite_code)
     if gate_err:
         return None, gate_err
+    if config.is_prod() and (email in config.admin_whitelist() or config.personal_listing_allowed(email)
+                             or email in config.opus_whitelist()):
+        return None, "이 계정은 관리자 확인 후에만 등록할 수 있습니다."
     uid = db.user_create(email, hash_pw(pw))
     if uid is None:
         return None, "이미 가입된 이메일입니다."
@@ -80,8 +83,9 @@ def request_password_reset(email: str) -> tuple[str | None, str]:
     u = db.user_by_email(email)
     if not u:
         return None, msg
-    token = secrets.token_urlsafe(32)
-    db.kv_set(_RESET_KV + token, {"uid": u["id"], "email": email, "exp": int(time.time()) + _RESET_TTL})
+    token = f"{u['id']}.{secrets.token_urlsafe(32)}"
+    db.kv_set(_RESET_KV + str(u["id"]), {"uid": u["id"], "digest": hashlib.sha256(token.encode()).hexdigest(),
+                                      "exp": int(time.time()) + _RESET_TTL})
     return token, msg
 
 
@@ -90,15 +94,17 @@ def reset_password(token: str, new_pw: str) -> str | None:
     token = (token or "").strip()
     if not token or len(new_pw or "") < 6:
         return "비밀번호는 6자 이상이어야 합니다."
-    data = db.kv_get(_RESET_KV + token)
-    if not data or not isinstance(data, dict):
-        return "재설정 링크가 유효하지 않거나 만료되었습니다."
-    if int(data.get("exp") or 0) < int(time.time()) or data.get("used"):
-        return "재설정 링크가 만료되었습니다. 다시 요청해 주세요."
-    uid = data.get("uid")
-    if not uid or not db.user_set_pwhash(int(uid), hash_pw(new_pw)):
-        return "비밀번호를 변경하지 못했습니다."
-    db.kv_set(_RESET_KV + token, {"used": True, "exp": 0})
+    invalid = "재설정 링크가 유효하지 않거나 만료되었습니다."
+    uid, sep, _ = token.partition(".")
+    if not sep or not uid.isascii() or not uid.isdigit() or len(uid) > 18:
+        return invalid
+    key = _RESET_KV + uid
+    data = db.kv_get(key)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    if not data or not hmac.compare_digest(data.get("digest", ""), digest):
+        return invalid
+    if not db.consume_reset(key, int(uid), digest, hash_pw(new_pw)):
+        return invalid
     return None
 
 

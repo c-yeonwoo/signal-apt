@@ -214,3 +214,30 @@ def test_asking_comparison_requires_three_distinct_other_listings_and_valid_iden
     missing_id = asking_row("", 50000)
     evidence = listing_prices._attach_asking_comparison([target], [target, missing_id])[0]["asking_comparison"]
     assert evidence["상태"] == "보류"
+
+
+def test_assembled_sale_updates_on_evidence_change_without_source_file_change(monkeypatch):
+    from realty_signal import api
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(api, "_listing_assembly_cache", {})
+    calls = []
+
+    def build(*args, **kwargs):
+        calls.append(1)
+        return [row()]
+
+    monkeypatch.setattr(api, "_build_listings", build)
+    kinds = {"일반매물", "급매", "찐매물"}
+
+    def comparison():
+        listings, _ = api._assembled_listings(kinds, True)
+        return listings[0]["price_comparison"]
+
+    assert comparison()["상태"] == "보류"
+    db.kv_set("unrelated", 1)
+    assert comparison()["상태"] == "보류" and len(calls) == 1
+    db.kv_set("complex:11350:비교단지", detail())
+    assert comparison()["호가차이율"] == 0
+    db.kv_set("complex:11350:비교단지", {"status": "ambiguous"})
+    assert comparison()["상태"] == "보류" and len(calls) == 3

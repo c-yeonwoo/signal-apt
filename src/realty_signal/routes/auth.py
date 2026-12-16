@@ -27,7 +27,7 @@ def auth_signup(data: dict = Body(...)):
         return JSONResponse({"ok": False, "error": err}, status_code=400)
     r = JSONResponse({"ok": True})
     r.set_cookie(auth.COOKIE, token, httponly=True, secure=config.is_prod(),
-                 samesite="lax", max_age=60 * 60 * 24 * 30)
+                 samesite="lax", max_age=db.SESSION_MAX_AGE)
     return r
 
 
@@ -38,7 +38,7 @@ def auth_login(data: dict = Body(...)):
         return JSONResponse({"ok": False, "error": err}, status_code=401)
     r = JSONResponse({"ok": True})
     r.set_cookie(auth.COOKIE, token, httponly=True, secure=config.is_prod(),
-                 samesite="lax", max_age=60 * 60 * 24 * 30)
+                 samesite="lax", max_age=db.SESSION_MAX_AGE)
     return r
 
 
@@ -52,27 +52,28 @@ def auth_logout(request: Request):
 
 @router.post("/api/auth/forgot-password")
 def auth_forgot_password(data: dict = Body(...)):
-    """비밀번호 재설정 메일 요청. SMTP 없으면 토큰을 응답에 포함(개발·드라이런)."""
+    """메일로만 전달한다. 발송 불가 시 계정 조회와 토큰 발급도 하지 않는다."""
     from realty_signal import mailer
     config.load_env()
+    if not mailer.smtp_configured():
+        return JSONResponse({"ok": False, "error": "이메일 복구를 잠시 이용할 수 없습니다. 운영자에게 문의해 주세요."},
+                            status_code=503)
     token, msg = auth.request_password_reset(data.get("email", ""))
     out: dict = {"ok": True, "message": msg}
     if not token:
         return out
     base = config.app_base_url()
-    link = f"{base}/?reset={token}"
+    link = f"{base}/#reset={token}"
     body = (
         "Signal APT 비밀번호 재설정\n\n"
         f"아래 링크를 1시간 이내에 열어 새 비밀번호를 설정하세요.\n{link}\n\n"
         "요청하지 않았다면 이 메일을 무시하세요.\n"
     )
-    if mailer.smtp_configured():
-        try:
-            mailer.send_email(data.get("email", "").strip().lower(), "[Signal APT] 비밀번호 재설정", body)
-        except Exception:  # noqa: BLE001
-            return JSONResponse({"ok": False, "error": "메일 발송에 실패했습니다."}, status_code=502)
-    else:
-        out["dev_reset_link"] = link  # SMTP 미설정 시에만(로컬/스테이징)
+    try:
+        mailer.send_email(data.get("email", "").strip().lower(), "[Signal APT] 비밀번호 재설정", body)
+    except Exception:  # 동일 응답으로 가입 여부를 드러내지 않는다.
+        import logging
+        logging.getLogger("realty_signal").warning("비밀번호 재설정 메일 발송 실패")
     return out
 
 

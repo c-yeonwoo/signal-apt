@@ -447,10 +447,17 @@ def _clear_signal_caches() -> None:
 async def _auth_gate(request: Request, call_next):
     """인증된 유저만 데이터 API 접근. /api/auth/*·집계 공개 경로·비-API(/, 정적)는 허용."""
     p = request.url.path
+    if (p.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}
+            and request.headers.get("sec-fetch-site") == "cross-site"):
+        return JSONResponse({"error": "다른 사이트에서 요청할 수 없습니다."}, status_code=403)
     if p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES) and p not in _OPEN_PATHS:
         if not _uid(request):
             return JSONResponse({"error": "인증이 필요합니다.", "auth": False}, status_code=401)
     response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
     if p.startswith("/api/") and p not in _OPEN_PATHS:
         response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -3599,12 +3606,17 @@ def _listing_assembly_key(types: set[str], include_private: bool):
         return None
     from realty_signal.signals.timing import VERSION as TIMING_VERSION
 
+    revision = None
     paths = [store.CACHE_FILE, store.CODES_FILE, store.IDENTITY_FILE]
     if "경매" in types:
         from realty_signal.auction import AUCTION_FILE
         from realty_signal.ingest.external import cache_path
         paths.extend([AUCTION_FILE, cache_path()])
     if include_private and types & {"일반매물", "급매", "찐매물"}:
+        try:
+            revision = db.kv_get("revision:complex") or 0
+        except Exception:
+            return None  # A cache miss is safer than reusing stale prices.
         paths.extend([
             QUICKSALE_FILE, CERTIFIED_FILE, HANBANG_FILE,
             _radar_refresh_file(QUICKSALE_FILE),
@@ -3612,7 +3624,7 @@ def _listing_assembly_key(types: set[str], include_private: bool):
             _radar_refresh_file(HANBANG_FILE),
         ])
     return (
-        include_private, tuple(sorted(types)), today_kst().isoformat(), TIMING_VERSION,
+        include_private, tuple(sorted(types)), today_kst().isoformat(), TIMING_VERSION, revision,
         tuple(_listing_file_stamp(path) for path in paths),
     )
 

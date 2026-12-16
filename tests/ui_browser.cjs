@@ -418,6 +418,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     await page.goto('http://buyer.test/');
     await page.waitForSelector('body[data-auth="1"]');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'authEmail');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'authPw');
+    await page.getByRole('button',{name:'비밀번호를 잊으셨나요?'}).click();
+    await page.locator('#forgotDlg[open]').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'authForgot');
     await page.evaluate(()=>{
       hideAuthGate(); _profile={'가용자본':30000,'연소득':8000};
       _userEmail='synthetic@example.test'; switchTab('dashboard',true);
