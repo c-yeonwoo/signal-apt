@@ -29,6 +29,41 @@ _TOPICS = {
 }
 
 
+# A query can match the article body, a sidebar, or a passing reference.
+# Require housing evidence in the headline before assigning a topic.
+_HOUSING = re.compile(
+    r"집값|집주인|주거비|주거안정|내집마련|전셋값|전세(?!계(?!약)|기|버스|역전|를뒤집|를바꿔)|월세|임대차|세입자|매매가|실거래가|"
+    r"주담대|주택담보|주택대출|신생아특례대출|보금자리론|디딤돌대출|버팀목대출|"
+    r"재개발|재건축|정비구역|정비사업|도시정비|분양가|미분양|무순위청약|청약통장|"
+    r"청약홈|특별공급|공공분양|공시가격|다주택|무주택|종부세|토지거래허가|토허제|"
+    r"규제지역|부동산대책|부동산정책|부동산세제|부동산시장"
+)
+_PROPERTY = re.compile(r"아파트|주택|오피스텔|주거|빌라|신도시|부동산(?!원)|[0-9][0-9,]*가구")
+_ACTIVITY = re.compile(
+    r"매매|매수|매도|거래|입주|착공|공급|준공|분양|청약|임대|경매|낙찰|대출|금리|세금|"
+    r"가격|시세|상승|하락|급등|급락|신고가|최고가|저가|집들이|대책|규제|보유세|취득세|양도세|"
+    r"전망|동향|전매|정책|분담금|리모델링|[0-9]+억|아파트값"
+)
+_FINANCE = re.compile(r"주담대|대출|금리|은행|상환|이자|DSR|LTV|보금자리론")
+_POLICY = re.compile(r"규제|대책|정책|허가제|토허제|세제|세금|전매제한|양도세|취득세|보유세|종부세|법개정")
+
+
+def housing_topic(title: str | None) -> str | None:
+    """Precision first. The search term alone is never a classification."""
+    text = re.sub(r"\s+", "", title or "").upper()
+    if not text or re.search(r"공모주|유상증자|청약증거금|청약철회|보험청약|주식청약", text):
+        return None
+    if not (_HOUSING.search(text) or (_PROPERTY.search(text) and _ACTIVITY.search(text))):
+        return None
+    if re.search(r"재개발|재건축|정비구역|정비사업|도시정비", text):
+        return "재건축"
+    if re.search(r"청약|분양|특별공급", text):
+        return "청약"
+    if _FINANCE.search(text):
+        return "금리"
+    return "정책" if _POLICY.search(text) else "시장"
+
+
 def _strip(s: str) -> str:
     s = re.sub(r"</?b>", "", s or "")
     return (s.replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<")
@@ -149,7 +184,7 @@ def mock_summary(topic: str | None, items: list[dict], detail: bool = False) -> 
 def fetch_news(cid: str, csec: str, per_topic: int = 12) -> list[dict]:
     """토픽별 최신 뉴스 수집 → 정규화·태깅. link 기준 dedupe."""
     seen: dict[str, dict] = {}
-    for topic, q in _TOPICS.items():
+    for q in _TOPICS.values():
         for it in _naver_news(q, cid, csec, per_topic):
             if not isinstance(it, dict) or any(
                 not isinstance(it.get(k, ""), str)
@@ -165,10 +200,12 @@ def fetch_news(cid: str, csec: str, per_topic: int = 12) -> list[dict]:
             if (url.scheme not in ("http", "https") or not url.hostname or
                     not _strip(it.get("title")) or published(it.get("pubDate")) is None):
                 raise NewsFetchError("invalid_article")
-            if link in seen:
+            title = _strip(it["title"])
+            topic = housing_topic(title)
+            if not topic or link in seen:
                 continue
             seen[link] = {
-                "link": link, "title": _strip(it.get("title", "")),
+                "link": link, "title": title,
                 "descr": _strip(it.get("description", "")),
                 "source": source, "topic": topic, "pubdate": it["pubDate"],
             }

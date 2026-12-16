@@ -303,7 +303,7 @@ def weekly_issues(days: int = NEWS_WINDOW_DAYS):
             out["blocked_reason"] = "뉴스 수집이 연결되지 않았습니다." + (" 이전에 확인한 기사만 표시합니다." if items else "")
         return out
     if not items:
-        out["blocked_reason"] = f"최근 {days}일 안에 발행된 기사가 없습니다"
+        out["blocked_reason"] = f"최근 {days}일 안에 발행된 주택시장 관련 기사를 찾지 못했습니다."
         return out
     try:
         s = app_api.news_summary(None, days)

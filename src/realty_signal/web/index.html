@@ -3705,8 +3705,11 @@ async function _loadPlan(){
 function _ago(pubdate){
   if(!pubdate) return '';
   const t=Date.parse(pubdate); if(isNaN(t)) return '';
-  const h=Math.floor((Date.now()-t)/3600000);
-  if(h<1) return '방금';
+  const minutes=Math.floor((Date.now()-t)/60000);
+  if(minutes<0)return '';
+  if(minutes<1)return '방금';
+  if(minutes<60)return `${minutes}분 전`;
+  const h=Math.floor(minutes/60);
   if(h<24) return `${h}시간 전`;
   return `${Math.floor(h/24)}일 전`;
 }
@@ -3728,13 +3731,13 @@ async function _loadIssues(){
   const notice=d.refresh_failed?`<p class="hc-note">${esc(d.blocked_reason)}</p>`:'';
   const conclusion=!d.refresh_failed && d.summary
     ? `<div style="font-size:14px;line-height:1.65">${mdLite(d.summary)}</div>`
-    : `<div style="font-size:15px">이슈 <b>${Number(d.count)||d.items.length}건</b></div>`;
-  const detail=(d.items||[]).slice(0,8).map(n=>{const c=tc[n.topic]||'#64748b';
+    : `<div style="font-size:15px">이슈 <b>${d.items.length}건</b></div>`;
+  const detail=(d.items||[]).map(n=>{const c=tc[n.topic]||'#64748b';
     const href=/^https?:\/\//i.test(n.link||'')?esc(n.link):'';
     const age=String(n.pubdate||'').includes(':')?_ago(n.pubdate):'';
     return `<a ${href?'href="'+href+'" target="_blank" rel="noopener noreferrer"':''}
         style="display:flex;align-items:center;gap:9px;padding:9px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit">
-      <span class="pill" style="font-size:11px;font-weight:700;color:${c};background:${c}12;border-color:${c}44;flex:0 0 auto">${esc(n.topic||'시장')}</span>
+      <span class="pill" style="font-size:11px;font-weight:700;color:${c};background:${c}12;border-color:${c}44;flex:0 0 auto">${esc(n.topic==='재건축'?'정비사업':n.topic||'시장')}</span>
       <span style="font-size:13.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n.title)}</span>
       <span style="font-size:12px;color:var(--dim);white-space:nowrap">${age}</span></a>`;}).join('');
   wrap.innerHTML=_dashCard(_dashH(head)+notice+conclusion+_dashMore('기사 목록', detail));

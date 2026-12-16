@@ -1244,13 +1244,10 @@ def news_since(topic: str | None, days: int = 30, limit: int = 40) -> list[dict]
 
 
 def _news_by_publication(topic: str | None, limit: int, *, since: float) -> list[dict]:
-    from realty_signal.ingest.news import published
+    from realty_signal.ingest.news import housing_topic, published
     now = time.time()
     params = [int(since)]
-    sql = "SELECT title,descr,source,topic,pubdate,link FROM news WHERE ts>=?"
-    if topic and topic != "전체":
-        sql += " AND topic=?"
-        params.append(topic)
+    sql = "SELECT title,descr,source,pubdate,link FROM news WHERE ts>=?"
     # Bound unwindowed reads for listing discovery and the news archive.
     if not since:
         sql += " ORDER BY ts DESC LIMIT ?"
@@ -1261,7 +1258,11 @@ def _news_by_publication(topic: str | None, limit: int, *, since: float) -> list
     finally:
         c.close()
     dated = []
-    for title, descr, source, label, pubdate, link in rows:
+    for title, descr, source, pubdate, link in rows:
+        # Older records were tagged with the first matching query. Recheck before filtering or limiting.
+        label = housing_topic(title)
+        if not label or topic not in (None, "", "전체", label):
+            continue
         dt = published(pubdate)
         if dt and since <= dt.timestamp() <= now:
             dated.append((dt, {"title": title, "descr": descr, "source": source, "topic": label,
