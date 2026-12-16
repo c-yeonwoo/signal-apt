@@ -1113,6 +1113,8 @@ test('mixed listing kinds stay in separate groups before any ranking metric', ()
   assert.deepEqual(rows.slice().sort(ctx._laCompareRows).map(x=>x.유형),
     ['급매','일반매물','청약','경매']);
   assert.equal(ctx._laCategory(rows[1]),'매매');
+  const notices=['완료','접수예정','발표대기','계약중','접수중'].map(지표값=>({유형:'청약',지표값}));
+  assert.deepEqual(notices.sort(ctx._laCompareRows).map(r=>r.지표값),['접수중','접수예정','발표대기','계약중','완료']);
 });
 
 test('saved sale candidate gets a comparison priority only with fresh price and confirmed budget', () => {

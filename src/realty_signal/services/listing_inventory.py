@@ -25,6 +25,8 @@ def _aliases(row):
             f"급매:{identity[1]}", f"찐매물:{identity[1]}"}:
         # Supplier category changes do not create a new source listing.
         return {f"급매:{identity[1]}", f"찐매물:{identity[1]}"}
+    if row.get("유형") == "청약" and row.get("legacy_key") and str(key).startswith(row["legacy_key"] + ":"):
+        return {key, row["legacy_key"]}
     return {key} if key else set()
 
 

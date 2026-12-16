@@ -103,6 +103,12 @@ CREATE INDEX IF NOT EXISTS ix_report_explanation_jobs_v2_user
     ON report_explanation_jobs_v2(uid, created_at);
 CREATE INDEX IF NOT EXISTS ix_report_explanation_jobs_v2_retention
     ON report_explanation_jobs_v2(created_at);
+CREATE TABLE IF NOT EXISTS presale_watch_schedule(
+    uid INTEGER NOT NULL, key TEXT NOT NULL, notice TEXT NOT NULL,
+    dates TEXT NOT NULL, revision INTEGER NOT NULL, checked REAL NOT NULL,
+    PRIMARY KEY(uid,key));
+CREATE TRIGGER IF NOT EXISTS clear_presale_schedule AFTER DELETE ON listing_watch
+BEGIN DELETE FROM presale_watch_schedule WHERE uid=old.uid AND key=old.key; END;
 CREATE TABLE IF NOT EXISTS listing_watch_state_v2(
     uid INTEGER NOT NULL, key TEXT NOT NULL, last_price REAL,
     alternative_keys TEXT NOT NULL, revision INTEGER NOT NULL,

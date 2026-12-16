@@ -14,7 +14,7 @@ log = logging.getLogger("realty_signal.telegram_updates")
 SNAP_PREFIX = "telegram_complex_snap:"
 EVENT_MAX_AGE = 2 * 86400
 COMPLEX_MAX_AGE_DAYS = 7
-EVENT_PREF = {"presale_deadline": "presale_deadline", "listing_price": "listing_price",
+EVENT_PREF = {"presale_deadline": "presale_deadline", "presale_change": "presale_changes", "listing_price": "listing_price",
               "listing_target": "listing_target", "new_alternative": "new_alternative"}
 
 
@@ -23,20 +23,30 @@ def _events(uid: int, email: str, linked_at: int) -> list[dict]:
     c = db.conn()
     try:
         rows = c.execute(
-            "SELECT e.id,e.kind,e.payload,e.created_at,w.kind "
+            "SELECT e.id,e.kind,e.payload,e.created_at,w.kind,s.dates,s.notice,s.revision,e.evidence_revision,e.subject_key "
             "FROM alert_outbox_v2 e JOIN listing_watch w "
             "ON w.uid=e.uid AND w.key=e.subject_key "
+            "LEFT JOIN presale_watch_schedule s ON s.uid=e.uid AND s.key=e.subject_key "
             "LEFT JOIN telegram_alert_delivery d ON d.uid=e.uid AND d.event_id=e.id "
             "WHERE e.uid=? AND e.subject_type='listing' AND e.created_at>=? "
-            "AND e.kind IN ('presale_deadline','listing_price','listing_target','new_alternative') "
+            "AND e.kind IN ('presale_deadline','presale_change','listing_price','listing_target','new_alternative') "
             "AND d.event_id IS NULL ORDER BY e.created_at,e.id LIMIT 30", (uid, cutoff)).fetchall()
     finally:
         c.close()
     prefs = db.alert_prefs_get(uid)
     allowed_private = config.personal_listing_allowed(email)
+    source = db.kv_get("presale_fetch_status") or {}
+    # A refresh can supersede the scheduler's baseline before Telegram runs.
+    snapshots = None
+    if source.get("ok") and any(row[1].startswith("presale_") for row in rows):
+        snapshot = db.kv_get("presale_snapshot_v2", max_age=7 * 86400)
+        snapshots = {}
+        if snapshot and snapshot.get("ts") == source.get("ts"):
+            snapshots = {k: item for item in snapshot["items"]
+                         for k in (item.get("key"), item.get("legacy_key")) if k}
     out = []
-    for event_id, kind, raw, created_at, watch_kind in rows:
-        if prefs.get(EVENT_PREF[kind], True) is False:
+    for event_id, kind, raw, created_at, watch_kind, dates, notice, revision, evidence, subject_key in rows:
+        if kind != "presale_deadline" and prefs.get(EVENT_PREF[kind], kind != "presale_change") is not True:
             continue
         if watch_kind in {"일반매물", "급매", "찐매물"} and not allowed_private:
             continue
@@ -44,7 +54,27 @@ def _events(uid: int, email: str, linked_at: int) -> list[dict]:
             payload = json.loads(raw)
         except (TypeError, ValueError):
             continue
-        if kind == "presale_deadline" and payload.get("date") != today_kst().isoformat():
+        if kind.startswith("presale_"):
+            if source.get("ok") is False:
+                continue
+            if snapshots is not None:
+                item = snapshots.get(subject_key)
+                if not item or str(item.get("공고번호") or "") != notice:
+                    continue
+                latest = {e["label"]: e["date"] for e in item.get("일정", [])}
+                if not dates or latest != json.loads(dates):
+                    continue
+        if kind == "presale_deadline":
+            offset = payload.get("offset", 0)
+            pref = {0: "presale_deadline", 1: "presale_day_before", 7: "presale_week_before"}.get(offset)
+            if not pref or prefs.get(pref, offset == 0) is not True:
+                continue
+            if payload.get("send_day", payload.get("date")) != today_kst().isoformat():
+                continue
+            if payload.get("milestone") and (not dates or notice != payload.get("notice") or
+                    json.loads(dates).get(payload["milestone"]) != payload.get("date")):
+                continue  # old reminder was superseded before delivery
+        if kind == "presale_change" and (not dates or json.loads(evidence) != [notice, revision]):
             continue
         out.append({"id": event_id, "kind": kind, "payload": payload,
                     "created_at": created_at})

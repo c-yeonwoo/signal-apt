@@ -501,7 +501,7 @@ def myfeed(request: Request):
     # 청약(지역별, 임박)
     ps = []
     try:
-        ps = [_presale_current(raw) for raw in _presale()]
+        ps = [_presale_current(raw) for raw in _presale() if not raw.get("stale")]
         ps = [d for d in ps if d.get("Dday") is not None and 0 <= d["Dday"] <= 45]
     except Exception:  # noqa: BLE001
         ps = []
@@ -1200,23 +1200,22 @@ def _presale_since() -> str:
 
 def _presale_status(d: dict, today: str) -> tuple[str, str | None]:
     """청약 진행상태 + 다음 일정일자. 날짜 문자열 비교(YYYY-MM-DD)."""
-    def ok(s):
-        try:
-            value = str(s)
-            return value if date.fromisoformat(value).isoformat() == value else None
-        except (TypeError, ValueError):
-            return None
+    from realty_signal.services.presale_schedule import ranked_days, valid_day as ok
     sp_s, sp_e = ok(d.get("특공접수시작")), ok(d.get("특공접수마감"))
     r_s, r_e = ok(d.get("청약접수시작")), ok(d.get("청약접수마감"))
     win = ok(d.get("당첨발표"))
     ct_s, ct_e = ok(d.get("계약시작")), ok(d.get("계약종료"))
     # 시작 당일도 하나의 일정이다. 다음 마감으로 건너뛰면 D-0 알림이 누락된다.
-    windows = [(start, end) for start, end in ((sp_s, sp_e), (r_s, r_e))
-               if start and end and start <= end]
+    ranked = set(ranked_days(d).values())
+    periods = [(sp_s, sp_e), *((day, day) for day in ranked)]
+    # When the boundaries are covered by specific dates, the gaps are not open days.
+    if not ranked or r_s not in (ranked | {sp_s}) or r_e not in ranked:
+        periods.append((r_s, r_e))
+    windows = [(start, end) for start, end in periods if start and end and start <= end]
     active = [(start, end) for start, end in windows if start <= today <= end]
     if active:
         return "접수중", min(day for pair in windows for day in pair if day >= today)
-    future = [start for start, end in ((sp_s, sp_e), (r_s, r_e))
+    future = [start for start, end in periods
               if start and today < start and (not end or start <= end)]
     if future:
         return "접수예정", min(future)
@@ -1234,24 +1233,42 @@ def _presale_status(d: dict, today: str) -> tuple[str, str | None]:
     return "공고", None
 
 
-@lru_cache(maxsize=1)
+_presale_lock = threading.Lock()
+
+
 def _presale():
+    # Serialize refreshes. A failed refresh retries within 5 minutes.
+    with _presale_lock:
+        now = time.time()
+        status = db.kv_get("presale_fetch_status") or {}
+        if status.get("ok") is False and now - float(status.get("ts") or 0) >= 300:
+            _presale_cached.cache_clear()
+        return _presale_cached(int(now // 21600))
+
+
+@lru_cache(maxsize=1)
+def _presale_cached(bucket):
     from realty_signal.ingest import applyhome
     from datetime import date
     config.load_env()
     key = config.public_data_key()
+    from realty_signal.services.presale_schedule import identify
+
+    def fallback(reason):
+        db.kv_set("presale_fetch_status", {"ok": False, "reason": reason, "ts": time.time()})
+        last = db.kv_get("presale_snapshot_v2", max_age=7 * 86400) or {}
+        return [{**row, "stale": True} for row in last.get("items", [])]
+
     if not key:
-        log.warning("PUBLIC_DATA_KEY 없음 — 청약 목록 비움")
-        db.kv_set("presale_fetch_status", {"ok": False, "reason": "key_missing", "ts": time.time()})
-        return []
+        return fallback("key_missing")
     applyhome.set_key(key)
     try:
         raw = applyhome.fetch_pblanc(_presale_since())
-    except Exception as e:  # noqa: BLE001
-        log.error("청약홈 fetch 실패: %s", e)
-        db.kv_set("presale_fetch_status", {"ok": False, "reason": type(e).__name__, "ts": time.time()})
-        return []
-    db.kv_set("presale_fetch_status", {"ok": True, "count": len(raw), "ts": time.time()})
+    except Exception as e:  # noqa: BLE001 — source URL may contain the service key.
+        log.warning("청약홈 원천 응답 확인 실패 (%s)", type(e).__name__)
+        return fallback(type(e).__name__)
+    checked = time.time()
+    raw = identify(raw)
     sig = _signal_map()
     regions = _regime().get("regions", {})
     codes = _kb().codes or {}
@@ -1278,7 +1295,12 @@ def _presale():
         d["다음일정"] = nxt
         d["Dday"] = (date.fromisoformat(nxt) - today_date).days if nxt else None
         out.append(d)
+    db.kv_set("presale_snapshot_v2", {"items": out, "ts": checked})
+    db.kv_set("presale_fetch_status", {"ok": True, "count": len(raw), "ts": checked})
     return out
+
+
+_presale.cache_clear = _presale_cached.cache_clear
 
 
 def _presale_visible_items() -> list[dict]:
@@ -1287,6 +1309,8 @@ def _presale_visible_items() -> list[dict]:
     items = []
     for row in _presale():
         item = _presale_current(row)
+        if item.get("stale"):
+            item["Dday"] = None
         item["시그널"] = safe.get(item.pop("_signal_region", None), "HELD")
         items.append(item)
     return items
@@ -1296,7 +1320,7 @@ def _presale_current(row: dict) -> dict:
     """Recompute a cached announcement's relative date on each read in Korea time."""
     item = dict(row)
     today = today_kst()
-    if not any(item.get(key) for key in ("특공접수시작", "특공접수마감", "청약접수시작",
+    if not any(item.get(key) for key in ("순위별접수", "특공접수시작", "특공접수마감", "청약접수시작",
                                          "청약접수마감", "당첨발표", "계약시작", "계약종료")):
         if item.get("다음일정"):
             try:
@@ -1360,12 +1384,16 @@ def presale_list(request: Request):
 
 
 
-def presale_types(manage_no: str):
+def presale_types(manage_no: str, announcement: str | None = None):
     """공급면적 기준 분양가를 전용면적 지역 단가로 나누지 않는다."""
     from realty_signal.ingest import applyhome
     config.load_env()
     applyhome.set_key(config.public_data_key())
-    return {"관리번호": manage_no, "types": applyhome.fetch_types(manage_no)}
+    try:
+        types = applyhome.fetch_types(manage_no, announcement) if announcement else applyhome.fetch_types(manage_no)
+    except Exception:
+        raise HTTPException(503, "해당 공고의 주택형을 모두 확인하지 못했습니다.") from None
+    return {"관리번호": manage_no, "공고번호": announcement, "types": types}
 
 
 def _max_purchase(capital: float, ltv: float, income: float | None, rate: float,
@@ -3410,6 +3438,8 @@ def _listing_key(kind: str, raw: dict, ref: dict, name: str | None, region: str 
     """
     raw = raw or {}
     ref = ref or {}
+    if kind == "청약" and raw.get("관리번호") and raw.get("공고번호"):
+        return f"청약:{raw['관리번호']}:{raw['공고번호']}"
     for cand in (raw.get("naver_id"), ref.get("naver_id"), raw.get("hanbang_id"),
                  ref.get("hanbang_id"), ref.get("id"), ref.get("관리번호")):
         if cand:
@@ -3491,6 +3521,9 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
             row.update(입찰상태=raw.get("입찰상태"), 확인할것=raw.get("확인할것") or [],
                        검토용상한=raw.get("권장입찰가"), 사건번호=raw.get("사건번호") or "")
         row.update(tr.to_dict())
+        if kind == "청약":
+            row["stale"] = bool(raw.get("stale"))
+            row["legacy_key"] = raw.get("legacy_key")
         if kind == "경매" and raw.get("source"):
             row["source"] = raw.get("source")
         if kind in {"일반매물", "급매", "찐매물"}:
@@ -3571,8 +3604,9 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
             d = _presale_current(raw)
             add("청약", d.get("단지명"), d.get("지역"), d.get("시그널"),
                 "청약상태", d.get("상태"), "", d, None, None,
-                {"관리번호": d.get("관리번호"), "Dday": d.get("Dday"),
-                 "다음일정": d.get("다음일정"), "주소": d.get("주소")})
+                {"관리번호": d.get("관리번호"), "공고번호": d.get("공고번호"),
+                 "Dday": None if d.get("stale") else d.get("Dday"),
+                 "다음일정": None if d.get("stale") else d.get("다음일정"), "주소": d.get("주소")})
     if "재건축" in want:
         sig = _signal_map()
         for region, s in sig.items():                     # 캐시된 지역만 — 라이브 재계산 없이(opt-in)
@@ -3751,6 +3785,8 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
             "data_age_days": round(age, 1) if age is not None else None,
             "engagement_boost": bool(scores),
             "private_access": private_access,
+            "presale_refresh_failed": ("청약" in requested_types and
+                                       (db.kv_get("presale_fetch_status") or {}).get("ok") is False),
             "general_refresh_failed": general_refresh.get("ok") is False,
             "general_scope": general_scope,
             "source_record_count": source_record_count,
