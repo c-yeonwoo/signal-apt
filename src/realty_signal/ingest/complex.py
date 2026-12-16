@@ -28,18 +28,23 @@ class SourceUnavailable(RuntimeError):
     pass
 
 
-def _items_parallel(base: str, lawd5: str, key: str, yms: list[str]) -> list:
+def _items_parallel(base: str, lawd5: str, key: str, yms: list[str], *, background=False) -> list:
     """여러 월(ym)의 실거래를 병렬 조회 — 순차 36콜(수십초)을 몇 초로 단축."""
     out: list = []
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        for items in ex.map(lambda ym: _items(base, lawd5, key, ym), yms):
+    def load(ym):
+        if background:
+            return _items(base, lawd5, key, ym, background=True)
+        return _items(base, lawd5, key, ym)
+
+    with ThreadPoolExecutor(max_workers=2 if background else 4) as ex:
+        for items in ex.map(load, yms):
             out.extend(items)
     return out
 
 
-def _items(base: str, lawd5: str, key: str, ym: str) -> list:
+def _items(base: str, lawd5: str, key: str, ym: str, *, background=False) -> list:
     from realty_signal.ingest.transaction_source import fetch_items
-    result = fetch_items(base, lawd5, key, ym)
+    result = fetch_items(base, lawd5, key, ym, background=background)
     if result["status"] != "ok":
         raise SourceUnavailable(result["error"])
     return result["items"]
@@ -142,14 +147,35 @@ def fetch_complex(lawd5: str, apt_name: str, key: str,
     cn = _canon(apt_name)
     if not cn:
         return {}
-    def matched(base, months):
-        rows = [it for it in _items_parallel(base, lawd5, key, _recent_yms(months))
-                if _match(it.findtext("aptNm") or "", cn)]
-        exact = [it for it in rows if _canon(it.findtext("aptNm") or "") == cn]
-        return exact or rows
+    trades = _items_parallel(_TRADE, lawd5, key, _recent_yms(trade_months))
+    rents = _items_parallel(_RENT, lawd5, key, _recent_yms(rent_months))
+    return aggregate_many(trades, rents, [apt_name])[apt_name]
 
-    trade_items = matched(_TRADE, trade_months)
-    rent_items = matched(_RENT, rent_months)
+
+def aggregate_many(trades, rents, names):
+    """One district index for the same exact-first matching used by interactive reads."""
+    def index(rows):
+        grouped = {}
+        for row in rows:
+            canonical = _canon(row.findtext("aptNm") or "")
+            if canonical:
+                grouped.setdefault(canonical, []).append(row)
+        return grouped
+
+    def select(grouped, target):
+        if target in grouped:
+            return grouped[target]
+        if not target:
+            return []
+        return [it for group in grouped.values() if _match(group[0].findtext("aptNm"), target)
+                for it in group]
+
+    sales, leases = index(trades), index(rents)
+    return {name: _aggregate(name, select(sales, _canon(name)), select(leases, _canon(name)))
+            for name in names}
+
+
+def _aggregate(apt_name, trade_items, rent_items):
     identities = {(it.findtext("aptSeq") or "").strip() for it in trade_items}
     identities.discard("")
     addresses = {((it.findtext("umdNm") or "").strip(), (it.findtext("jibun") or "").strip())
@@ -161,8 +187,6 @@ def fetch_complex(lawd5: str, apt_name: str, key: str,
     identity_confirmed = bool(identities or addresses)
     trades: list[dict] = []
     for it in trade_items:
-        if not _match(it.findtext("aptNm") or "", cn):
-            continue
         area, amt = _amt(it, "excluUseAr"), _amt(it, "dealAmount")
         if not area or area <= 0 or not amt:
             continue
@@ -177,8 +201,6 @@ def fetch_complex(lawd5: str, apt_name: str, key: str,
                        "pyeong": round(area / _PYEONG), "ppy": amt / (area / _PYEONG)})
     rents: list[dict] = []
     for it in rent_items:
-        if not _match(it.findtext("aptNm") or "", cn):
-            continue
         mr = _amt(it, "monthlyRent") or 0
         if mr > 0:  # 전세만 (월세 제외)
             continue

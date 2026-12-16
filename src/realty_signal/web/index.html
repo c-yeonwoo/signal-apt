@@ -1745,7 +1745,7 @@
 
 <div id="view-general" style="display:none">
   <h2 class="page-head">일반 아파트 매매 <span class="pill">한방 · 개인용</span></h2>
-  <p class="page-sub">관심단지의 매매 호가를 하루 한 번 받아 둡니다. 그 지역 최신 3페이지 안의 관심단지만 남깁니다. 전체 매물·현재 판매 여부는 보장하지 않습니다.</p>
+  <p class="page-sub">관심지역과 관심단지 소재지의 일반매매를 하루 한 번 확인합니다. 최대 16곳, 지역별 최신 6페이지 기준입니다.</p>
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
     <button class="btn" id="hbRefreshBtn" onclick="refreshGeneralListings()">관심단지 다시 수집</button>
     <span id="hbStatus" style="color:var(--dim);font-size:var(--type-meta)"></span>
@@ -4720,18 +4720,21 @@ function _laApplyResponse(types,d){
   sourceWarning.style.display=info.private_access===true && info.general_refresh_failed===true?'flex':'none';
   document.getElementById('laSourceWarningText').textContent='일반매물 갱신 실패. 현재 목록은 전체가 아니며, 이전 자료가 포함될 수 있습니다.';
   const scopeNote=document.getElementById('laSourceScope'), scope=info.general_scope||{};
-  const scopeCount=n=>Number.isInteger(n)&&n>0&&n<=8?n:0;
+  const scopeCount=n=>Number.isInteger(n)&&n>0&&n<=16?n:0;
   const scopeReasons=[];
   if(info.private_access===true && info.general_refresh_failed!==true && scope.no_favorite_complexes){
     scopeNote.style.display='block';
-    scopeNote.textContent='관심단지의 매물만 하루 한 번 확인합니다. 관심단지를 등록하면 목록에 나타납니다.';
+    scopeNote.textContent='관심지역이나 관심단지를 등록하면 해당 지역의 일반매물을 매일 확인합니다.';
   }else{
   if(info.private_access===true && info.general_refresh_failed!==true){
+    if(scopeCount(scope.successful_regions)&&Number.isInteger(scope.fresh_count)&&scope.fresh_count>=0)
+      scopeReasons.push('한방 '+scope.successful_regions+'곳에서 '+scope.fresh_count.toLocaleString('ko-KR')+'건 확인');
     if(scopeCount(scope.failed_regions)) scopeReasons.push(`${scope.failed_regions}곳 조회 실패`);
+    if(scopeCount(scope.interrupted_regions)) scopeReasons.push(scope.interrupted_regions+'곳 일부 수집');
     if(scopeCount(scope.page_limited_regions)) scopeReasons.push(`${scope.page_limited_regions}곳 페이지 제한`);
   }
   scopeNote.style.display=scopeReasons.length?'block':'none';
-  scopeNote.textContent=scopeReasons.length?`일부 지역의 매물만 확인됐어요 · ${scopeReasons.join(' · ')}. 목록에 없는 단지가 있을 수 있습니다.`:'';
+  scopeNote.textContent=scopeReasons.join(' · ')+(scopeCount(scope.page_limited_regions)&&scopeReasons.length?' (최신 6페이지까지)':'');
   }
   initLaPriceFilter();
   renderAllListings();
@@ -8430,6 +8433,7 @@ async function openComplex(name, region, quote=null, regionId=null, preferredAre
     </div>`:'';
   body.innerHTML=`    <section id="cxPricing" aria-label="면적별 비교 가격">
       <div class="brief-head"><h4>비교 가격</h4><select id="cxQuoteArea" class="ctrl" aria-label="전용면적">${quoteOpts}</select></div>
+      ${d.prepared_at?'<p class="hc-note">실거래 집계 '+esc(String(d.prepared_at).slice(0,10))+' · 매매 24개월, 전세 12개월</p>':''}
       <div id="cxPrices" aria-live="polite"></div>
       <details id="cxQuoteDetails">
         <summary>내가 확인한 호가와 비교하기</summary>

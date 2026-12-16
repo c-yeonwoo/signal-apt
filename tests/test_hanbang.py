@@ -313,3 +313,44 @@ def test_limited_region_keeps_only_previous_rows_in_current_scope(tmp_path, monk
         "regions": ["노원구"], "complete_regions": [], "limited_regions": ["노원구"]})
     assert [row["hanbang_id"] for row in kept] == ["old-in-scope"]
     assert kept[0]["stale"] is True
+
+
+def test_owner_region_and_coded_complex_expand_to_other_asks_only_for_owner(tmp_path, monkeypatch):
+    monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "owner@example.com")
+    owner, guest = _client("owner@example.com"), _client("other@example.com")
+    uid = db.user_by_email("owner@example.com")["id"]
+    db.fav_add(uid, "region", "kb:1135000000", "노원구")
+    db.fav_add(uid, "complex", "kb:1168000000|관심단지", "강남구")
+    db.fav_add(db.user_by_email("other@example.com")["id"], "region", "kb:1154500000", "금천구")
+    monkeypatch.setattr(db, "verified_region_favorite_identity", lambda ref:
+                        {"name": {"kb:1135000000": "노원구", "kb:1168000000": "강남구",
+                                  "kb:1154500000": "금천구"}[ref]})
+    monkeypatch.setattr(api, "HANBANG_FILE", tmp_path / "general.json")
+    monkeypatch.setattr(api, "_bundled_centroids", lambda: {"노원구": [1, 1], "강남구": [2, 2], "금천구": [3, 3]})
+    monkeypatch.setattr(api, "_sido_of", lambda _: "서울")
+    monkeypatch.setattr(api, "_signal_map", lambda: {})
+    def fetch(lat, _lng):
+        region = {1: "노원구", 2: "강남구"}[lat]
+        return [hanbang.normalize(_raw(lat, hsmpNm="다른단지", sggNm=region))], {
+            "ok": True, "source_sgg": region, "source_ctpv": "서울특별시", "complete": False}
+    monkeypatch.setattr(hanbang, "fetch_region_with_status", fetch)
+    assert api.hanbang_refresh({})["count"] == 2
+    assert not api._hanbang_stale()
+    rows = owner.get("/api/listings/all?types=일반매물&view=card").json()
+    assert {row["지역"] for row in rows["listings"]} == {"노원구", "강남구"}
+    assert rows["meta"]["general_scope"]["fresh_count"] == 2
+    public = guest.get("/api/listings/all?types=일반매물&view=card").json()
+    assert not public["listings"] and public["meta"]["general_scope"] is None
+
+
+def test_later_page_error_keeps_verified_rows_without_claiming_completion(monkeypatch):
+    monkeypatch.setattr(hanbang.time, "sleep", lambda _: None)
+    def request(_path, payload):
+        if payload["page"]["page"] == 3:
+            raise TimeoutError
+        return {"data": {"items": [_raw(payload["page"]["page"])]}}
+    monkeypatch.setattr(hanbang, "_request", request)
+    rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 2, "sggNm": "노원구",
+                                         "ctpvNm": "서울특별시"}, max_pages=6, page_size=1)
+    assert len(rows) == 2 and status["interrupted"] and not status["complete"]
+    assert hanbang.normalize(_raw(hsmpNm="")) is None

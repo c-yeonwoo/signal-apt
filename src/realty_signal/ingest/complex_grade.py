@@ -82,7 +82,7 @@ def region_median_pyeong(lawd5: str, key: str, months: int = 6) -> float | None:
     return round(sorted(p for _, p in rows)[len(rows) // 2])
 
 
-def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6) -> dict:
+def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6, *, items=None) -> dict:
     """Completed-month apartment sales in one exclusive-area band, not an appraisal.
 
     The shared MOLIT source excludes cancelled deals. We deliberately do not mix
@@ -96,7 +96,9 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6)
     identities: dict[str, set] = {}
     samples: dict[str, list[int]] = {}
     labels: dict[str, str] = {}
-    for it in _items_parallel(_BASE, lawd5, key, requested):
+    if items is None:
+        items = _items_parallel(_BASE, lawd5, key, requested)
+    for it in items:
         try:
             area = float(it.findtext("excluUseAr"))
             amount = int((it.findtext("dealAmount") or "").replace(",", "").strip())
