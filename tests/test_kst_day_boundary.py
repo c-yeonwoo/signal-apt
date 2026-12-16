@@ -35,7 +35,8 @@ def test_completed_month_windows_follow_korean_month_boundary(monkeypatch):
     assert auction._recent_yms(3) == ["202609", "202608", "202607"]
     assert volume._yms(3) == ["202607", "202608", "202609"]
     monkeypatch.setattr(complex_ingest, "today_kst", lambda: date(2026, 10, 1))
-    trades = [{"ym": "2026-04", "amt": 40000}, {"ym": "2026-05", "amt": 50000}]
+    trades = [{"ym": "2026-04", "amt": 40000, "dealing": "중개거래"},
+              {"ym": "2026-05", "amt": 50000, "dealing": "중개거래"}]
     assert complex_ingest.comparison_evidence(trades)["중앙값"] == 50000
 
 

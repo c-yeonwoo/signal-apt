@@ -261,6 +261,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           {'상태':'관측비교','표본수':3},
         complex:{identity_status:'single_observed','시그널':'BUY',
           '단지시그널':{'등급':'HELD','판정상태':'held','주의':'지역 판정 보류'}},
+        finance:naverMatched?{cash:26000,monthly:138,monthly_plus_one:157,rate:.0437,years:30,policy:'unverified'}:null,
         buyer_fit:naverMatched?{status:'within',gap_manwon:3000}:{status:'unknown'},
         positive:[{text:'동일 조건 실거래가 있습니다.'}],
         cautions:[{text:'현재 판매 여부는 확인되지 않았습니다.'}],
@@ -1536,6 +1537,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#v2ReportBody .v2-report-section').first().textContent(),/3.8% 낮아요/);
     assert.match(await page.locator('#lrBudget').textContent(),/3,000만 원 남습니다/);
     assert.equal(await page.locator('#lrPrice .v2-fact-grid').isVisible(),true);
+    assert.match(await page.locator('.lr-finance').textContent(),/26,000만원.*138만원.*4.37%.*157만원/);
     assert.match(await page.locator('#lrPrice').textContent(),/중앙값5\.20억/);
     assert.equal(await page.locator('#lrPrice .lr-price-row').count(),2);
     assert.equal(await page.locator('.lr-actions .watch-btn').count(),1);
@@ -1587,6 +1589,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       assert.match(await page.locator('#lrPrice').textContent(),new RegExp(word));
       assert.equal(await page.locator('.lr-price-chart').count(),0);
       assert.doesNotMatch(await page.locator('#lrPrice').textContent(),/3.8% 낮아요/);
+      if(key!=='thin-report') assert.equal(await page.locator('.lr-finance').count(),0);
       if(key!=='thin-report') {
         assert.equal(await page.locator('#lrBudget .tx-costs').count(),0);
         assert.doesNotMatch(await page.locator('#lrBudget').textContent(),/예산 안에 들어와요/);

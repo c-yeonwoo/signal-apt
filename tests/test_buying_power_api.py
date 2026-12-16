@@ -328,3 +328,29 @@ def test_home_comparison_uses_same_profile_selected_regions_and_user_rate(client
     assert c.post(url, json={"homes": [a, a, b]}).status_code == 422
     assert c.post(url, json={"homes": [{**a, "region": "다른구"}]}).status_code == 422
     assert c.post(url, json={"homes": [a], "rate": 4}).status_code == 422
+
+
+
+def test_private_post_preview_and_scenario_use_saved_rate_and_same_cash_flow(client, monkeypatch):
+    monkeypatch.setattr(md, "kb", lambda: SimpleNamespace(
+        codes={"노원구": "1135000000"}, regions=["노원구"], identity_verified=True))
+    inputs = {"capital": 28000, "income": 9600, "existing_debt_annual": 600, "rate": .0437,
+              "region": "노원구", "region_code": "kb:1135000000", "years": 40}
+    preview = client.post("/api/buying-power/preview", json=inputs)
+    assert preview.status_code == 200 and preview.json()["가정"]["금리"] == .0437
+    assert client.get("/api/buying-power").json()["ready"] is False
+    assert client.post("/api/buying-power/confirm", json=inputs).json()["ok"]
+    home = {"price": 40000, "exclusive_m2": 84.9, "region": "노원구", "region_code": "kb:1135000000"}
+    result = client.post("/api/buying-power/scenario", json=home).json()
+    assert result["적용금리"] == .0437 and result["적용만기"] == 30
+    assert result["계산지역"] == "노원구" and result["전용면적확인"]
+    home["region_id"] = home.pop("region_code")
+    compare = client.post("/api/buying-power/compare", json={"homes": [home]}).json()
+    row = compare["homes"][0]
+    assert compare["rate_source"] == "saved" and row["years"] == 30
+    assert row["monthly"] == result["총월상환"] and row["cash"] == result["필요현금"]
+    assert row["monthly_plus_one"] == result["총월상환금리상승"] > row["monthly"]
+    assert client.post("/api/buying-power/scenario", json={"price": 10000, "rate": 4.0}).status_code == 422
+    assert client.post("/api/buying-power/preview", json={**inputs, "uid": 100}).status_code == 422
+    assert client.post("/api/buying-power/confirm", json={**inputs, "rate": 0}).json()["ok"]
+    assert client.post("/api/buying-power/scenario", json={"price": 40000}).json()["적용금리"] == 0

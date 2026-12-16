@@ -12,7 +12,7 @@ from statistics import median as median_of
 
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-observed-v1"
+VERSION = "same-area-brokered-v2"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -46,8 +46,8 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
 
     base = {"입력호가": round(asking), "전용㎡": round(exclusive_m2, 1),
             "source_id": "molit_aggregate", "price_kind": "user_entered_asking",
-            "비교기준": "동일 단지·전용면적 0.1㎡·최근 6개월 신고거래; 층·상태·시점 미보정" if floor is None
-                    else "동일 단지·전용면적 0.1㎡·최근 6개월·입력 층 ±2층; 상태·시점 미보정",
+            "비교기준": "동일 단지·전용면적 0.1㎡·최근 6개월 중개거래; 층·상태·시점 미보정" if floor is None
+                    else "동일 단지·전용면적 0.1㎡·최근 6개월 중개거래·입력 층 ±2층; 상태·시점 미보정",
             "입력층": floor,
             "안내": ["호가는 사용자가 입력한 값이며 공공 실거래에 섞지 않습니다.",
                    "거래가격 차이는 할인율·적정가·실투자금·매수 권고가 아닙니다."]}
@@ -56,6 +56,9 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return {**base, "상태": "보류", "이유": reason, "중앙값": None,
                 "호가차액": None, "호가차이율": None, "표본수": 0}
 
+    from realty_signal.ingest.complex import SCHEMA_VERSION
+    if detail.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
+        return hold("거래유형을 구분한 최신 실거래를 다시 확인해 주세요.")
     if detail.get("status") in {"failed", "ambiguous", "stale", "unavailable"} or detail.get("degraded"):
         return hold("단지 실거래 원천이 지연되거나 식별이 불명확합니다.")
     if detail.get("identity_status") != "single_observed":

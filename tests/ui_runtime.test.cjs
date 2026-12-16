@@ -511,7 +511,12 @@ test('buyer preview renders a verified response and shows region validation erro
     _bpParams:()=>({capital:50000,region:'중구',region_code:'kb:1114000000'}),
     _bpRegBadge:()=>'',_eok:n=>String(n),
     URLSearchParams,clearTimeout:()=>{},setTimeout:fn=>{callbacks.push(fn);return callbacks.length;},
-    fetch:async()=>responses.shift(),
+    fetch:async(url,opts)=>{
+      assert.equal(url,'/api/buying-power/preview');
+      assert.equal(opts.method,'POST');
+      assert.equal(JSON.parse(opts.body).capital,50000);
+      return responses.shift();
+    },
   });
   vm.runInContext(extract('let _bpTimer=null', 'async function bpConfirm()'),ctx);
   ctx.bpPreview();

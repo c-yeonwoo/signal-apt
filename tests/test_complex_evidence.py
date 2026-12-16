@@ -52,15 +52,19 @@ def test_recent_same_area_distribution_excludes_direct_and_marks_floor_uncontrol
         {"ym": "2026-02", "amt": 90000, "floor": 5, "dealing": "중개거래"},
     ]
     c = cx.comparison_evidence(rows, asof=date(2026, 9, 27))
-    assert c["상태"] == "관측" and c["건수"] == 3
+    assert c["상태"] == "표본적음" and c["건수"] == 2
     assert (c["중앙값"], c["최저"], c["최고"]) == (55000, 50000, 60000)
-    assert c["층범위"] == [3, 18] and c["층미상건수"] == 1 and c["층미통제"]
+    assert c["층범위"] == [3, 18] and c["층미상건수"] == 0 and c["층미통제"]
     assert sorted(row["층"] for row in c["층별표본"]) == [3, 18]
     assert c["직거래제외"] == 1 and c["거래유형미상건수"] == 1
 
 
 def test_comparison_with_old_or_direct_only_trades_has_no_median():
     asof = date(2026, 9, 27)
+    unknown = cx.comparison_evidence([{"ym": "2026-09", "amt": 50000, "dealing": t}
+                                       for t in [None, "", "기타"]], asof=asof)
+    assert unknown["상태"] == "거래유형미상" and unknown["중앙값"] is None
+    assert unknown["거래유형미상건수"] == 3 and unknown["층별표본"] == []
     old = cx.comparison_evidence([{"ym": "2026-02", "amt": 90000}], asof=asof)
     assert old["상태"] == "최근거래없음" and old["중앙값"] is None
     direct = cx.comparison_evidence([{"ym": "2026-09", "amt": 50000, "dealing": "직거래"}], asof=asof)

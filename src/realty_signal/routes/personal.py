@@ -63,18 +63,65 @@ def buying_power_get(request: Request, capital: float | None = None, income: flo
         reserve_cash=reserve_cash, monthly_budget=monthly_budget, clear_monthly_budget=clear_monthly_budget)
 
 
+class BudgetPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    capital: float = Field(gt=0)
+    income: float | None = None
+    existing_debt_annual: float | None = None
+    reserve_cash: float | None = None
+    monthly_budget: float | None = None
+    clear_monthly_budget: bool = False
+    homes: int | None = None
+    first_time: bool | None = None
+    temp_two_home: bool | None = None
+    big_area: bool | None = None
+    apply_bangongje: bool | None = None
+    region: str | None = Field(default=None, max_length=80)
+    region_code: str | None = Field(default=None, pattern=r"^kb:[0-9]{10}$")
+    dispose: bool | None = None
+    rate_type: str | None = Field(default=None, pattern=r"^(혼합|고정|주기|변동)$")
+    ltv: float | None = None
+    rate: float | None = None
+    years: int | None = None
+
+
+@router.post("/api/buying-power/preview")
+def buying_power_preview(request: Request, data: BudgetPreview):
+    from realty_signal import api as app_api
+    return app_api.buying_power_statement(request, **data.model_dump())
+
+
+class LoanScenario(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    price: float = Field(gt=0, le=5_000_000)
+    ltv: float | None = Field(default=None, ge=0, le=1)
+    rate: float | None = Field(default=None, ge=0, le=1)
+    years: int | None = Field(default=None, ge=1, le=50)
+    region: str | None = Field(default=None, max_length=80)
+    region_code: str | None = Field(default=None, pattern=r"^kb:[0-9]{10}$")
+    exclusive_m2: float | None = Field(default=None, gt=0, le=2000)
+
+
+@router.post("/api/buying-power/scenario")
+def loan_scenario_post(request: Request, data: LoanScenario):
+    return price_scenario(request, **data.model_dump())
+
+
 @router.get("/api/buying-power/scenario")
 def price_scenario(request: Request, price: float = Query(ge=0, le=5_000_000),
                    region: str | None = None, region_code: str | None = None,
                    ltv: float | None = Query(None, ge=0, le=1),
-                   rate: float = Query(0.04, ge=0, le=1), years: int = Query(30, ge=1, le=50)):
+                   rate: float | None = Query(None, ge=0, le=1), years: int | None = Query(None, ge=1, le=50),
+                   exclusive_m2: float | None = Query(None, gt=0, le=2000)):
     from realty_signal import api as app_api, buying_power, db
     profile = db.profile_get(app_api._uid(request)) or {}
     name, sido, code, status = (app_api._finance_region_choice(region, region_code)
                                 if region or region_code else app_api._default_finance_region(request, profile))
-    p = app_api._buyer_params(profile, region=name, ltv=ltv, rate=rate, years=years, sido=sido)
+    p = app_api._buyer_params(profile, region=name, ltv=ltv, rate=rate, years=years, sido=sido,
+                              big_area=exclusive_m2 > 85 if exclusive_m2 is not None else None)
     return {**buying_power.for_price(price, p), "ready": p.capital > 0,
-            "안내": buying_power.notes(p, price), "지역식별": status, "지역코드": code}
+            "안내": buying_power.notes(p, price), "지역식별": status, "지역코드": code,
+            "계산지역": name, "전용면적확인": exclusive_m2 is not None}
 
 
 class HomeCandidate(BaseModel):
@@ -111,17 +158,16 @@ def compare_homes(request: Request, data: HomeComparison):
         actual = app_api._buyer_params(profile, rate=params.rate, years=params.years,
                                        region=region, sido=sido, big_area=home.exclusive_m2 > 85)
         result = buying_power.for_price(home.price, actual)
-        payment = buying_power.monthly_payment(result["대출"], actual.rate + .01, actual.term())
         rows.append({"region_id": code, "cash": result["필요현금"], "shortfall": result["부족"],
                      "remaining": -result["부족"] if result["부족"] else result["잔여현금"] - result["비상자금"],
                      "monthly": result["총월상환"], "loan": result["대출"],
-                     "monthly_plus_one": round(payment + actual.existing_debt_annual / 12),
+                     "monthly_plus_one": result["총월상환금리상승"], "years": actual.term(),
                      "needs_income": result["확인필요"], "costs": result["비용"],
                      "over_monthly": actual.monthly_budget is not None
                      and result["총월상환정밀"] > actual.monthly_budget})
     saved_rate = ((profile.get("매수력") or {}).get("가정") or {}).get("금리")
-    return {"ready": True, "homes": rows, "rate": params.rate, "years": params.term(),
-            "rate_source": "manual" if data.rate is not None else "saved" if saved_rate else "example",
+    return {"ready": True, "homes": rows, "rate": params.rate, "years": params.years,
+            "rate_source": "manual" if data.rate is not None else "saved" if saved_rate is not None else "example",
             "policy": result["정책검증"]}
 
 
