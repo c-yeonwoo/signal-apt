@@ -37,7 +37,8 @@ def _important_change(old: dict, new: dict) -> dict | None:
     asof_changed = old.get("asof") != new.get("asof")
     old_risks = set(old.get("risk_flags") or [])
     new_risks = set(new.get("risk_flags") or [])
-    if (not asof_changed and not changed and not method_changed
+    if (not asof_changed and not changed
+            and all(old.get(k) == new.get(k) for k in ("raw_grade", "config_hash", "version"))
             and old_risks ^ new_risks == {"source_stale"}):
         return None
     # Do not notify on age alone or a routine same-date reissue. A new market

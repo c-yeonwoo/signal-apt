@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from realty_signal.signals.freshness import MAX_KB_OBSERVATION_AGE_DAYS
+from realty_signal.signals.freshness import kb_window
 from realty_signal.time_kst import today_kst
 
 
@@ -24,8 +24,9 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
     if not bands:
         return None
     asof = sale.index[-1].date()
-    age_days = ((today or today_kst()) - asof).days
-    if not 0 <= age_days <= MAX_KB_OBSERVATION_AGE_DAYS:
+    window = kb_window(asof, today or today_kst())
+    age_days = window["age_days"]
+    if not window["current"]:
         return {"region": region, "phase": None, "status": "held",
                 "observed_phase": bands[-1]["phase"], "asof": asof.isoformat(),
                 "age_days": age_days,
@@ -70,7 +71,7 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
                              for day, value in sale.tail(12).items()]},
         "demand": {"dir": demand_dir, "now": round(bs_now) if bs_now is not None else None},
         "jeonse": jsv,
-        "asof": asof.isoformat(),
+        "asof": asof.isoformat(), "next_release": window["next_release"],
     }
 
 

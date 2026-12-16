@@ -76,6 +76,45 @@ def _rooms(value: object) -> int | None:
     return count if str(value).strip() == str(count) and 1 <= count <= 15 else None
 
 
+def _current_ask(row: dict, now: float, max_age: int) -> dict | None:
+    ref = row.get("ref") or {}
+    fetched = _number(row.get("fetched_at"))
+    if (not fetched or not 0 <= now - fetched <= max_age
+            or row.get("refresh_failed") or isinstance(row.get("총액"), bool)
+            or isinstance(ref.get("전용면적"), bool)):
+        return None
+    item = snapshot(row)
+    amount, area = item["asking_manwon"], item["exclusive_m2"]
+    if (not area or not 0 < area <= 2000 or not amount or not 0 < amount <= 5000000
+            or int(amount) != amount):
+        return None
+    floor = _number(item["floor"])
+    return {"asking": int(amount), "exclusive_m2": area, "area_group": round(area, 1),
+            "floor": int(floor) if floor and 1 <= floor <= 200 and int(floor) == floor else None,
+            "source": item["source"], "collected_at": _date(fetched)}
+
+
+def district_asks(rows: list[dict], identity: dict, area: int, max_age: int) -> list[dict]:
+    """Current individual listings only. Never infer a match to a trade by name."""
+    import time
+    from realty_signal.services.listing_prices import _asking_identity
+
+    now = time.time()
+    offers = []
+    for row in rows:
+        name = row.get("단지명")
+        if (row.get("유형") not in PRIVATE or row.get("지역식별상태") != "matched"
+                or row.get("지역코드") != identity["code"][:5] or row.get("지역") != identity["name"]
+                or row.get("price_kind") != "asking" or not isinstance(name, str) or not name.strip()
+                or row.get("source_conflict") or row.get("stale") or row.get("degraded")
+                or not _asking_identity(row)):
+            continue
+        item = _current_ask(row, now, max_age)
+        if item and abs(item["exclusive_m2"] - area) <= 5:
+            offers.append({**item, "name": name.strip(), "dong": row.get("동") or ""})
+    return sorted(offers, key=lambda item: item["collected_at"], reverse=True)[:5]
+
+
 def complex_asks(rows: list[dict], district: str, name: str, max_age: int) -> list[dict]:
     """Only observed sale asks, stripped of supplier IDs and private listing metadata."""
     import time
@@ -95,21 +134,8 @@ def complex_asks(rows: list[dict], district: str, name: str, max_age: int) -> li
                              ("hanbang", ref.get("hanbang_complex_id"))):
             if value:
                 buildings.setdefault(field, set()).add(str(value).strip())
-        fetched = _number(row.get("fetched_at"))
-        group = _asking_group(row)
-        if (not group or not fetched or not 0 <= now - fetched <= max_age
-                or row.get("refresh_failed") or isinstance(row.get("총액"), bool)
-                or isinstance(ref.get("전용면적"), bool)):
-            continue
-        item = snapshot(row)
-        amount, area = item["asking_manwon"], item["exclusive_m2"]
-        if (not area or not 0 < area <= 2000 or not amount or not 0 < amount <= 5000000
-                or int(amount) != amount):
-            continue
-        floor = _number(item["floor"])
-        result.append({"asking": int(amount), "exclusive_m2": area, "area_group": round(area, 1),
-                       "floor": int(floor) if floor and 1 <= floor <= 200 and int(floor) == floor else None,
-                       "source": item["source"], "collected_at": _date(fetched)})
+        if _asking_group(row) and (item := _current_ask(row, now, max_age)):
+            result.append(item)
     if any(len(ids) > 1 for ids in buildings.values()):
         return []
     return sorted(result, key=lambda item: (item["exclusive_m2"], item["asking"]))

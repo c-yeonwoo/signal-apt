@@ -237,3 +237,15 @@ def test_todo_line_is_the_first_action():
     kwargs = dict(profile={"_favs": ["노원구"], "직장": "강남"}, budget=50000)
     assert briefing._todo(*args, None, None, kwargs["profile"], kwargs["budget"]) \
         == briefing.actions(*args, **kwargs)[0]["title"]
+
+
+def test_movers_keep_local_regions_separate_when_pandas_source_is_empty():
+    import pandas as pd
+    from realty_signal import weekly
+
+    rows = [{"region": name, "전세수급": 170, "수급출처": source} for name, source in [
+        ("서울", float("nan")), ("경기", None), ("인천", "null"), ("강남구", "강남11개구"),
+        ("서초구", "강남11개구"), ("", float("nan"))]]
+    changes = weekly._movers(pd.DataFrame(rows), pd.DataFrame(rows).assign(전세수급=160))
+    assert [(m["region"], m["regions"], m["shared"]) for m in changes] == [
+        ("서울", 1, False), ("경기", 1, False), ("인천", 1, False), ("강남11개구", 2, True)]

@@ -133,3 +133,41 @@ def test_private_asking_feed_checks_access_before_inventory_and_never_caches(mon
     assert (item["asking"], item["area_group"], item["exclusive_m2"], item["floor"]) == (48000, 84.9, 84.92, 11)
     inventory.append({**example, "ref": {**example["ref"], "hanbang_complex_id": "another"}})
     assert client.get(endpoint).json()["items"] == []
+
+
+def test_district_asks_require_personal_access_current_identity_and_correct_area(monkeypatch):
+    import time
+    from realty_signal.routes import deps
+    from realty_signal.services import listing_refresh, market_data
+
+    now, calls = time.time(), []
+    offer = {"단지명": "가단지", "지역": "노원구", "동": "상계동", "지역코드": "11350",
+             "지역식별상태": "matched", "유형": "일반매물", "source": "hanbang", "총액": 48000,
+             "price_kind": "asking", "fetched_at": now, "ref": {"전용면적": 84.92, "hanbang_id": "secret"}}
+    other = {**offer, "총액": 31000, "ref": {"전용면적": 58.59, "hanbang_id": "secret2", "층": 2}}
+    rows = [offer, other] + [{**offer, **patch} for patch in (
+        {"지역": "다른구"}, {"지역코드": "11140"}, {"지역식별상태": "ambiguous"}, {"단지명": ""},
+        {"source_conflict": True}, {"stale": True}, {"refresh_failed": True}, {"degraded": True},
+        {"총액": True}, {"price_kind": "minimum"}, {"ref": {"전용면적": 84}}, {"유형": "경매"},
+        {"fetched_at": now - api._LISTING_PRICE_MAX_AGE - 1}, {"fetched_at": now + 60})]
+    monkeypatch.setattr(api, "_uid", lambda *_: 1)
+    monkeypatch.setattr(api, "_assembled_listings", lambda types, include_private:
+                        (calls.append(include_private) or rows, len(rows)))
+    monkeypatch.setattr(listing_refresh, "schedule", lambda *a, **kw: calls.append("refresh"))
+    monkeypatch.setattr(market_data, "current_region_identity", lambda ref: {
+        "name": "노원구", "code": "1135000000"} if ref == "kb:1135000000" else None)
+    client = TestClient(api.app)
+    path = "/api/region-asks/kb:1135000000"
+    monkeypatch.setattr(deps, "personal_listings_allowed", lambda *_: False)
+    assert client.get(path).json()["status"] == "personal_only"
+    monkeypatch.setattr(deps, "personal_listings_allowed", lambda *_: True)
+    assert client.get(path + "?area=99").json()["items"] == []
+    assert client.get(path.replace("11350", "11000")).json()["items"] == []
+    assert calls == []
+    for area, value in ((84, 48000), (59, 31000)):
+        response = client.get(path, params={"area": area})
+        assert "no-store" in response.headers["cache-control"] and "secret" not in response.text
+        assert response.json()["region_id"] == "kb:1135000000" and response.json()["area"] == area
+        item, = response.json()["items"]
+        assert item["asking"] == value and item["name"] == "가단지"
+    assert calls == ["refresh", True, "refresh", True]

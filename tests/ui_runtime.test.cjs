@@ -293,6 +293,7 @@ test('home weekly brief shows at most three verified region changes before the d
     _myWeeklyBlock:mine=>mine.map(s=>`[${s.region}]`).join(''),
     _sigMoveRow:s=>`[${s.region}]`,_holdBlock:()=>'',_dashMore:(title,content)=>`<details>${title}${content}</details>`,
     _renderComeback:()=>{},_ackWhenVisible:()=>{},_moverRow:()=>'',esc:value=>String(value)});
+  vm.runInContext(extract('function weeklyObservationCurrent(d){','function _staleBanner(d){'),ctx);
   vm.runInContext(extract('async function _loadWeekly(){', '// ===== 다음 할 일'),ctx);
   await ctx._loadWeekly();
   const [first,rest]=wrap.innerHTML.split('<details>');
@@ -338,7 +339,7 @@ test('GTX evidence is opt-in, coexists with map overlays, and separates operatin
 test('inline app scripts parse and signal/listing navigation are separate tasks', () => {
   const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   scripts.filter(Boolean).forEach(script => assert.doesNotThrow(() => new vm.Script(script)));
-  assert.match(html, /data-group="market" onclick="switchTab\('signal'\)"[^>]*>시장<\/button>/);
+  assert.match(html, /data-group="market" onclick="switchTab\('signal'\)"[^>]*>지역 신호<\/button>/);
   assert.match(html, /data-group="browse" onclick="switchTab\('all'\)"[^>]*>매물 찾기<\/button>/);
   const targets = {groupSubLabel: {}, groupSubTabs: {}, listingFocus: {style: {}}};
   const ctx = vm.createContext({document: {getElementById: id => targets[id]}, location: {hash: '#all'}});
@@ -826,7 +827,7 @@ test('stale weekly observations do not appear as this week signal changes', asyn
     _ackWhenVisible:()=>events.push('seen'),
     esc:x=>String(x),
   });
-  vm.runInContext(extract('function _staleBanner(d){', 'function _moverRow(m){'),ctx);
+  vm.runInContext(extract('function weeklyObservationCurrent(d){', 'function _moverRow(m){'),ctx);
   vm.runInContext(extract('async function _loadWeekly(){', '// ===== 다음 할 일'),ctx);
   await ctx._loadWeekly();
   assert.match(wrap.innerHTML,/주간 변화 확인 보류/);
@@ -851,7 +852,7 @@ test('raw weekly BUY is historical when current safety assessment is held', asyn
     _ackWhenVisible:()=>{},esc:x=>String(x),
     _sigMoveRow:()=>'<div>과거 계산 비교 · 현재 판정 확인 필요</div>',
   });
-  vm.runInContext(extract('function _staleBanner(d){','function _moverRow(m){'),ctx);
+  vm.runInContext(extract('function weeklyObservationCurrent(d){','function _moverRow(m){'),ctx);
   vm.runInContext(extract('async function _loadWeekly(){','// ===== 다음 할 일'),ctx);
   await ctx._loadWeekly();
   assert.match(wrap.innerHTML,/현재 등급 변화 확인 필요/);
@@ -1097,9 +1098,9 @@ test('listing price filter and budget sort require server-validated buyer fit', 
   assert.equal(ctx._laPricePass({총액: 160000}), false);
   assert.match(html, /내 예산 순/);
   assert.doesNotMatch(html, /언제·어디를 볼지/);
-  assert.match(html, /시장 · 어느 지역을 살펴볼까요\?<\/b>\s*<span>가격·수급 추세와 판정 근거를 먼저 보고/);
+  assert.match(html, /지역 신호 · 어느 지역을 살펴볼까요\?<\/b>\s*<span>가격·수급 추세와 판정 근거를 먼저 보고/);
   assert.match(html, /id="sigMap"/);
-  assert.match(html, /onclick="switchTab\('signal'\)"[^>]*>시장</);
+  assert.match(html, /onclick="switchTab\('signal'\)"[^>]*>지역 신호</);
 });
 
 test('mixed listing kinds stay in separate groups before any ranking metric', () => {

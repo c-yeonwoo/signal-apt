@@ -38,7 +38,7 @@ _MOVER_KO = {"전세수급": "전세수급", "매수우위지수": "매수우위
              "매매모멘텀": "매매 주간증감"}
 _MOVER_UNIT = {"매매모멘텀": "%"}
 STALE_DAYS = 10          # KB 는 주 1회 — 10일 넘게 안 바뀌면 갱신이 멈춘 것
-WEEKLY_DIFF_CACHE_VERSION = "v2"  # 계산 의미·표시 라벨 변경 시 이전 결과를 재사용하지 않는다.
+WEEKLY_DIFF_CACHE_VERSION = "v3"  # 계산 의미·표시 라벨 변경 시 이전 결과를 재사용하지 않는다.
 
 
 def _sig_map(df) -> dict[str, str]:
@@ -100,6 +100,13 @@ def compute(kb=None, supply=None) -> dict:
 _INHERITED = {"전세수급", "매수우위지수", "매수세우위"}
 
 
+# pandas represents the empty source of a local series as a truthy NaN.
+def _source_label(value):
+    if isinstance(value, str) and value.strip().lower() not in {"", "nan", "null", "none"}:
+        return value.strip()
+    return None
+
+
 def _movers(cur_df, prev_df) -> list[dict]:
     """등급은 그대로여도 지표가 크게 움직인 곳.
 
@@ -112,12 +119,15 @@ def _movers(cur_df, prev_df) -> list[dict]:
         old = prev_rows.get(row["region"])
         if old is None:
             continue
-        src = row.get("수급출처")
+        region = _source_label(row["region"])
+        if not region:
+            continue
+        src = _source_label(row.get("수급출처"))
         for metric, floor in _MOVER_MIN.items():
             a, b = _num(row.get(metric)), _num(old.get(metric))
             if a is None or b is None or abs(a - b) < floor:
                 continue
-            scope = (src if (metric in _INHERITED and src) else row["region"])
+            scope = src if metric in _INHERITED and src else region
             key = (scope, metric)
             hit = seen.get(key)
             if hit:
@@ -170,7 +180,14 @@ def latest(kb=None, supply=None) -> dict:
 
 def for_user(regions: set[str], kb=None, supply=None) -> dict:
     """내 ★ 지역·후보 지역을 앞으로 뺀 결과. 나머지는 '그 외'로 남긴다."""
+    from datetime import date
+    from realty_signal.signals.freshness import kb_window
+    from realty_signal.time_kst import today_kst
+
     d = latest(kb, supply)
+    if d.get("as_of"):
+        window = kb_window(date.fromisoformat(d["as_of"]), today_kst())
+        d = {**d, "kb_window": window, "stale_days": window["age_days"]}
     mine = [s for s in d["signals"] if s["region"] in regions]
     rest = [s for s in d["signals"] if s["region"] not in regions]
     my_movers = [m for m in d["movers"] if m["region"] in regions]

@@ -13,6 +13,7 @@ from realty_signal import db, store
 from realty_signal.routes import deps
 from realty_signal.services import market_data as md
 from realty_signal.time_kst import today_kst
+from realty_signal.signals.freshness import kb_window
 
 router = APIRouter(tags=["market"])
 
@@ -29,7 +30,7 @@ def ready():
         c.execute("SELECT 1")
         c.close()
         fresh = md.data_age_days()
-        kb_source_fresh = 0 <= (today_kst() - md.kb().last_date.date()).days <= 8
+        kb_source_fresh = kb_window(md.kb().last_date.date(), today_kst())["current"]
         ok = store.CACHE_FILE.exists() and fresh is not None and fresh <= 14
         return JSONResponse({"ready": ok, "kb_source_fresh_for_signal": kb_source_fresh},
                             status_code=200 if ok else 503)
@@ -209,6 +210,7 @@ def freshness(request: Request):
             if path := private_paths.get(source["key"]):
                 source.update(_listing_refresh_summary(path))
     return {"기준일": last_date, "now": int(__import__("time").time()),
+            "kb_window": kb_window(kb_data.last_date.date(), today_kst()),
             "sources": sources, "pipeline": pipeline.cache_health(include_private=private),
             "kb_identity": {"verified": kb_data.identity_verified,
                             "collision_sensitive": [name for name in ("중구", "인천 중구")
