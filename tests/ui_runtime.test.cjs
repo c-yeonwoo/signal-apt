@@ -1097,7 +1097,7 @@ test('listing price filter and budget sort require server-validated buyer fit', 
   assert.equal(ctx._laPricePass({총액: 160000}), false);
   assert.match(html, /내 예산 순/);
   assert.doesNotMatch(html, /언제·어디를 볼지/);
-  assert.match(html, /시그널·지역 가격 비교<\/b> — 가격·수급 추세와 판정 근거를 먼저 보고/);
+  assert.match(html, /시장 · 어느 지역을 살펴볼까요\?<\/b>\s*<span>가격·수급 추세와 판정 근거를 먼저 보고/);
   assert.match(html, /id="sigMap"/);
   assert.match(html, /onclick="switchTab\('signal'\)"[^>]*>시장</);
 });
