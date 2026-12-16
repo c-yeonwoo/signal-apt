@@ -7,12 +7,12 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 from math import isfinite
 import re
 from urllib.parse import urlparse
 
 from realty_signal import db
+from realty_signal.ingest.news import published as _published
 from realty_signal.services import listing_watch
 from realty_signal.services.property_analysis import snapshot
 
@@ -130,19 +130,6 @@ def commute_candidates(row: dict, candidate_rows: list[dict], profile: dict,
         results = list(pool.map(one, rows))
     return {**source, "status": "partial" if any(r["status"] == "observed" for r in results)
             else "unavailable", "selected": results[0], "alternatives": results[1:]}
-
-
-def _published(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        d = parsedate_to_datetime(value)
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError):
-        try:
-            return datetime.strptime(value, "%a, %d %b %Y").replace(tzinfo=timezone.utc)
-        except (TypeError, ValueError):
-            return None
 
 
 def _https(url: str | None) -> str | None:

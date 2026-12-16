@@ -161,6 +161,7 @@ def meta():
 def freshness(request: Request):
     from realty_signal import api as app_api
     kb_data = md.kb()
+    news_state = db.kv_get("news_refresh_v2") or {}
     presale = db.kv_get("presale_fetch_status") or {}
     if not isinstance(presale, dict):
         presale = {}
@@ -206,8 +207,11 @@ def freshness(request: Request):
         {"key": "gongsi", "label": "공동주택 공시가격 조회", "ts": db.kv_max_ts("gongsi:"),
          "max_age_seconds": 90 * 86400, "cycle": "조회 시 · 90일 캐시",
          "note": "최근 조회 시각입니다. 공시 기준일과 다를 수 있습니다."},
-        {"key": "news", "label": "부동산 뉴스", "ts": db.kv_ts("news_fetched"),
-         "max_age_seconds": 3600, "cycle": "조회 시 · 1시간 캐시", "note": "네이버 부동산 뉴스 검색 시각입니다."},
+        {"key": "news", "label": "부동산 뉴스", "ts": news_state.get("last_success"),
+         "last_refresh_ok": news_state.get("ok"), "last_attempt_at": news_state.get("attempted_at"),
+         "unavailable": bool(news_state.get("unavailable")),
+         "max_age_seconds": 3600, "cycle": "조회 시 · 1시간 캐시",
+         "note": "네이버 뉴스 5개 주제를 모두 확인한 시각입니다. 실패하면 5분 뒤부터 다시 조회합니다."},
         {"key": "volume", "label": "국토부 거래량", "ts": _file_mtime(store.VOLUME_FILE),
          "cycle": "운영자가 수집할 때", "note": "시군구별 월간 거래 건수를 집계합니다."},
         {"key": "strength", "label": "시장강도 프록시",

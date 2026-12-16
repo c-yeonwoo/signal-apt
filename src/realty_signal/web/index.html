@@ -3712,23 +3712,32 @@ function _ago(pubdate){
 }
 async function _loadIssues(){
   const wrap=document.getElementById('dashIssuesWrap'); if(!wrap) return;
-  let d; try{ d=await (await fetch('/api/weekly-issues')).json(); }catch(e){ wrap.innerHTML=''; return; }
-  const head=`이번 주 부동산 이슈 <span style="font-weight:400">· 최근 ${d.days||7}일</span>`;
+  let d;
+  try{
+    const res=await fetch('/api/weekly-issues');
+    if(!res.ok)throw Error();
+    d=await res.json();
+    if(!Array.isArray(d?.items))throw Error();
+  }catch(e){ d={items:[],blocked_reason:'새 기사를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요.'}; }
+  const head=`이번 주 부동산 이슈 <span style="font-weight:400">· 최근 ${Number(d.days)||7}일</span>`;
   if(!(d.items||[]).length){
-    wrap.innerHTML=_dashCard(_dashH(head)+`<div style="font-size:13px;color:var(--dim)">${d.blocked_reason||'수집된 기사가 없습니다.'}</div>`);
+    wrap.innerHTML=_dashCard(_dashH(head)+`<div style="font-size:13px;color:var(--dim)">${esc(d.blocked_reason||'수집된 기사가 없습니다.')}</div>`);
     return;
   }
   const tc={정책:'var(--accent)',금리:'#dc2626',청약:'#16a34a',재건축:'#d97706',시장:'#7c3aed'};
-  const conclusion=d.summary
+  const notice=d.refresh_failed?`<p class="hc-note">${esc(d.blocked_reason)}</p>`:'';
+  const conclusion=!d.refresh_failed && d.summary
     ? `<div style="font-size:14px;line-height:1.65">${mdLite(d.summary)}</div>`
-    : `<div style="font-size:15px">이슈 <b>${d.count||d.items.length}건</b></div>`;
+    : `<div style="font-size:15px">이슈 <b>${Number(d.count)||d.items.length}건</b></div>`;
   const detail=(d.items||[]).slice(0,8).map(n=>{const c=tc[n.topic]||'#64748b';
-    return `<a href="${n.link||'#'}" target="_blank" rel="noopener"
+    const href=/^https?:\/\//i.test(n.link||'')?esc(n.link):'';
+    const age=String(n.pubdate||'').includes(':')?_ago(n.pubdate):'';
+    return `<a ${href?'href="'+href+'" target="_blank" rel="noopener noreferrer"':''}
         style="display:flex;align-items:center;gap:9px;padding:9px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit">
-      <span class="pill" style="font-size:11px;font-weight:700;color:${c};background:${c}12;border-color:${c}44;flex:0 0 auto">${n.topic||'시장'}</span>
-      <span style="font-size:13.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n.title}</span>
-      <span style="font-size:12px;color:var(--dim);white-space:nowrap">${_ago(n.pubdate)}</span></a>`;}).join('');
-  wrap.innerHTML=_dashCard(_dashH(head)+conclusion+_dashMore('기사 목록', detail));
+      <span class="pill" style="font-size:11px;font-weight:700;color:${c};background:${c}12;border-color:${c}44;flex:0 0 auto">${esc(n.topic||'시장')}</span>
+      <span style="font-size:13.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n.title)}</span>
+      <span style="font-size:12px;color:var(--dim);white-space:nowrap">${age}</span></a>`;}).join('');
+  wrap.innerHTML=_dashCard(_dashH(head)+notice+conclusion+_dashMore('기사 목록', detail));
 }
 // ===== 매수력 확정서 — 최대매수가·대출·월상환·필요현금을 하나로 =====
 let _bp=null;
@@ -8773,6 +8782,7 @@ async function loadFreshness(){
     }
     if(s.max_age_seconds){
       const elapsed=s.ts && s.ts<=now?_relTime(s.ts,now):null;
+      if(s.unavailable)return '<b>수집 미연결'+(elapsed?' · 마지막 수집 '+elapsed:'')+'</b>';
       if(s.last_refresh_ok===false)return '<b>갱신 실패 · '+(elapsed?'마지막 수집 '+elapsed:'수집 시각 미확인')+'</b>';
       if(!elapsed)return '<b>수집 시각 미확인</b>';
       const flags=[];

@@ -164,11 +164,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       if(url.pathname==='/api/listings/all') data={listings:[],asof:'2026-09-21',meta:{private_access:false,data_age_days:7}};
       if(url.pathname==='/api/general-listings/refresh' && route.request().method()==='POST')
         return route.fulfill({json:generalRefreshCooldown?{ok:false,reason:'cooldown'}:{ok:true,count:1,regions:1}});
+      if(url.pathname==='/api/weekly-issues') data={days:7,refresh_failed:true,
+        blocked_reason:'뉴스 갱신이 지연돼 이전에 확인한 기사만 표시합니다.',
+        items:[{title:'<b>이전 기사</b>',topic:'시장',link:'https://news.example/story'}]};
       if(url.pathname==='/api/freshness') {
         const now=Date.parse('2026-10-03T12:00:00Z')/1000;
         data={now,'기준일':'2026-09-21',kb_fetch:{observation_check:{asof:'2026-09-21',previous_asof:'2026-09-21',changed:false,checked_at:now-3600}},sources:[
           {key:'signal',label:'시장 시그널 (KB)',asof:'2026-09-21',ts:now-3600,cycle:'주 1회',note:'KB 자료'},
           {key:'auction',label:'경매 물건',ts:now-43201,max_age_seconds:43200,truncated:true},
+          {key:'news',label:'부동산 뉴스',ts:null,last_refresh_ok:false,unavailable:true,max_age_seconds:3600},
           {key:'redev',label:'정비구역',ts:now-91*86400,max_age_seconds:90*86400},
           {key:'presale',label:'청약',ts:now-21601,last_refresh_ok:true,cycle:'조회 시 6시간 단위'},
           {key:'hanbang',label:'일반 아파트 매매',ts:now-120,last_refresh_ok:true,interrupted_region_count:1,
@@ -605,6 +609,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#freshBox').textContent(),/최신 공표를 확인하기 전까지/);
     assert.match(await page.locator('#freshBox').textContent(),/다음 조회 시 갱신/);
     assert.match(await page.locator('#freshBox').textContent(),/12시간 전 · 목록 갱신 지연 · 일부 페이지만 수집/);
+    assert.match(await page.locator('#freshBox').textContent(),/수집 미연결/);
     assert.match(await page.locator('#freshBox').textContent(),/3개월 전 · 갱신 필요/);
     assert.match(await page.locator('#freshBox').textContent(),/일부 지역 수집 중단/);
     assert.match(await page.locator('#freshBox').textContent(),/일부 지역 집계 지연/);
@@ -614,6 +619,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.keyboard.press('Escape');
     await page.locator('#dashMarketExtra > summary').click();
     await page.waitForFunction(()=>document.getElementById('dashRegimeWrap').textContent.length>0);
+    await page.locator('#dashIssuesWrap').getByText(/이전에 확인한 기사만/).waitFor();
+    assert.equal(await page.locator('#dashIssuesWrap a').count(),1);
+    assert.match(await page.locator('#dashIssuesWrap a').textContent(),/<b>이전 기사<\/b>/);
     assert.equal(calls.filter(x=>x==='/api/regime').length,1);
     await page.locator('#dashMarketExtra > summary').click();
     await page.locator('#dashMarketExtra > summary').click();
