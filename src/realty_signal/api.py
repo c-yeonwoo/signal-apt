@@ -258,7 +258,9 @@ async def _auto_refresh_loop():
         from realty_signal.ingest import external
         return external.hank_due()
 
+    from realty_signal.services import complex_prefetch
     specs = [
+        ("complex_prefetch", complex_prefetch.run, 3600),
         ("kb", _refresh_kb_if_due, 6*3600),
         ("quicksale", lambda: quicksale_refresh({}) if _quicksale_stale() else None, 3600),
         ("certified", lambda: certified_refresh({}) if _certified_stale() else None, 3600),
@@ -1148,7 +1150,8 @@ def region_trade_prices(region_ref: str, area: int = 84):
         return {"status": "region_unverified"}
     code = identity["code"][:5]
     from realty_signal.auction import _recent_yms
-    cache_key = f"region_trade_prices:v2:{code}:{area}:{_recent_yms(1)[0]}"
+    from realty_signal.services.complex_prefetch import prices_key, prices_result
+    cache_key = prices_key(code, area, _recent_yms(1)[0])
     cached = db.kv_get(cache_key, max_age=6 * 3600)
     if cached is not None:
         return cached
@@ -1159,11 +1162,11 @@ def region_trade_prices(region_ref: str, area: int = 84):
         old = db.kv_get(cache_key)
         return {**old, "status": "stale"} if old is not None else {
             "status": "source_unavailable", "region": identity["name"], "area": area}
-    from realty_signal.time_kst import now_kst
-    result = {**sample, "region": identity["name"], "region_id": region_ref,
-              "area": area, "computed_at": now_kst().isoformat(),
-              "source": "국토교통부 아파트 매매 실거래 공개자료"}
+    result = prices_result(identity, area, sample)
     db.kv_set(cache_key, result)
+    if sample.get("complexes"):
+        from realty_signal.services.complex_prefetch import schedule
+        schedule(code)
     return result
 
 
@@ -2003,7 +2006,8 @@ def _certified_stale() -> bool:
 
 
 def _hanbang_stale() -> bool:
-    return _radar_cache_stale(HANBANG_FILE, _HANBANG_SCAN_VER)
+    return (_radar_cache_stale(HANBANG_FILE, _HANBANG_SCAN_VER)
+            or _radar_refresh_status(HANBANG_FILE).get("scope_version") != _HANBANG_SCOPE_VER)
 
 
 def _radar_refresh_file(path):
@@ -2478,6 +2482,42 @@ def _gongsi_for(region: str, name: str, *, cache_only: bool = False) -> dict | N
     return match
 
 
+_gongsi_slots = threading.BoundedSemaphore(2)
+_gongsi_pending = set()
+_gongsi_lock = threading.Lock()
+
+
+def _schedule_gongsi(region, name):
+    """Optional official assessment must not delay a transaction report."""
+    if not config.vworld_data_key() or db.kv_get(f"gongsi:{region}:{name}", max_age=90 * 86400) is not None:
+        return
+    with _gongsi_lock:
+        if (region, name) in _gongsi_pending or not _gongsi_slots.acquire(blocking=False):
+            return
+        _gongsi_pending.add((region, name))
+
+    def release():
+        with _gongsi_lock:
+            _gongsi_pending.discard((region, name))
+            _gongsi_slots.release()
+
+    def run():
+        try:
+            _gongsi_for(region, name)
+        except Exception:
+            log.warning("공시가격 백그라운드 조회 실패")
+        finally:
+            release()
+
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except RuntimeError:
+        release()
+
+
+_complex_locks = [threading.Lock() for _ in range(256)]
+
+
 def complex_detail(region: str, name: str, *, cache_only: bool = False):
     """단지 deep-dive — 실거래 매매·전세 추이 + 평형별 + 전세가율·갭 + 단지 시그널 + 공시가격. DB 캐시(7일)."""
     from realty_signal import db
@@ -2491,7 +2531,9 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
             return out
         ratio = None
         try:                                                     # 공시가격 먼저 → 단지시그널 가격 성분에 사용
-            g = _gongsi_for(region, name, cache_only=cache_only)
+            g = _gongsi_for(region, name, cache_only=True)
+            if not g and not cache_only and d.get("총거래"):
+                _schedule_gongsi(region, name)
             if g and g.get("㎡단가"):
                 out["공시가격"] = g
                 last, gpy = out.get("최근평단가"), g["㎡단가"] * 3.3058 / 10000
@@ -2523,18 +2565,24 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
     pk = config.public_data_key()
     if not pk:
         return deco({"단지명": name, "지원안함": True, "평형별": [], "매매추이": []})
-    try:
-        data = cx.fetch_complex(lawd5, name, pk)
-    except cx.SourceUnavailable:
-        previous = db.kv_get(ckey)
-        if not isinstance(previous, dict) or previous.get("schema_version") != COMPLEX_SCHEMA_VERSION:
-            previous = None
-        return deco({**(previous or {"단지명": name, "평형별": [], "매매추이": []}),
-                     "status": "stale" if previous else "failed", "degraded": True,
-                     "message": "원천 조회 실패 — 거래 0건을 의미하지 않습니다"})
-    data["region"] = region
-    db.kv_set(ckey, data)
-    return deco(data)
+    with _complex_locks[hash(ckey) % len(_complex_locks)]:
+        # Multiple tabs can open the same cold report during a district refresh.
+        cached = db.kv_get(ckey, max_age=_COMPLEX_TTL)
+        if isinstance(cached, dict) and cached.get("schema_version") == COMPLEX_SCHEMA_VERSION:
+            return deco({**cached, "cached": True})
+        try:
+            data = cx.fetch_complex(lawd5, name, pk)
+        except cx.SourceUnavailable:
+            previous = db.kv_get(ckey)
+            if not isinstance(previous, dict) or previous.get("schema_version") != COMPLEX_SCHEMA_VERSION:
+                previous = None
+            return deco({**(previous or {"단지명": name, "평형별": [], "매매추이": []}),
+                         "status": "stale" if previous else "failed", "degraded": True,
+                         "message": "원천 조회 실패 — 거래 0건을 의미하지 않습니다"})
+        from realty_signal.time_kst import now_kst
+        data.update(region=region, prepared_at=now_kst().isoformat())
+        db.kv_set(ckey, data)
+        return deco(data)
 
 
 def complex_quote_check(region: str, name: str, data: dict):
@@ -3465,6 +3513,8 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                             and label.get("display_signal") in {"STRONG_BUY", "BUY", "WATCH", "NEUTRAL", "SELL_RISK"}
                             and region not in db.AMBIGUOUS_LEGACY_REGION_KEYS}
     out = []
+    verified_code = lru_cache(maxsize=256)(_verified_listing_region_code)
+    timing_day = lru_cache(maxsize=1)(_timing_asof)
 
     def add(kind, name, region, signal, mlabel, mval, munit, raw, lat, lng, ref, total=None):
         from realty_signal.signals.timing import listing_timing
@@ -3474,7 +3524,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
         # 한방 v2 캐시는 원천 시·도/시군구를 검증했지만 5자리 코드는 저장하지 않았다.
         # 검증된 현재 KB 식별과 시·도가 일치할 때만 읽기 모델에서 코드를 보강한다.
         if kind == "일반매물" and not source_code:
-            source_code = _verified_listing_region_code(region, raw.get("시도"))
+            source_code = verified_code(region, raw.get("시도"))
         if kind in {"일반매물", "급매", "찐매물"}:
             identity_ok = _listing_region_matches_kb(region, raw.get("시도"), source_code)
         elif kind == "청약":
@@ -3504,7 +3554,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
         identity_status = ("held" if not identity_ok else
                            "not_applicable" if kind not in {"일반매물", "급매", "찐매물"} else
                            "matched" if raw.get("시도") else "name_only")
-        tr = listing_timing(kind, raw, safe_signal, safe_grade, asof=_timing_asof())
+        tr = listing_timing(kind, raw, safe_signal, safe_grade, asof=timing_day())
         row = {"유형": kind, "단지명": name, "지역": region, "시도": raw.get("시도"),
                "동": raw.get("동") if kind == "경매" or (identity_ok and kind == "일반매물") else None,
                "지역코드": source_code, "시그널": safe_signal,
@@ -3546,6 +3596,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
             import time
             fetched = raw.get("fetched_at") or HANBANG_FILE.stat().st_mtime
             row.update(source="hanbang", fetched_at=fetched,
+                       preserved=bool(raw.get("stale")),
                        stale=not 0 <= time.time()-fetched <= _LISTING_PRICE_MAX_AGE,
                        refresh_due=bool(raw.get("stale") or source_failed
                                         or time.time()-fetched >= _RADAR_MAX_AGE),
@@ -3773,6 +3824,11 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         if general_refresh.get("empty_reason") == "no_favorite_complexes":
             general_scope = {"failed_regions": 0, "page_limited_regions": 0,
                              "no_favorite_complexes": True}
+        elif general_refresh.get("scope_version") == _HANBANG_SCOPE_VER:
+            general_scope = {"failed_regions": failed, "page_limited_regions": limited,
+                             "successful_regions": general_refresh.get("successful_requests"),
+                             "interrupted_regions": len(general_refresh.get("interrupted_regions") or []),
+                             "fresh_count": general_refresh.get("fresh_count")}
         elif failed or limited:
             general_scope = {"failed_regions": failed, "page_limited_regions": limited}
     age = _data_age_days()
@@ -3811,7 +3867,7 @@ def certified():
 
 
 def hanbang():
-    """한방 일반 아파트 매매 — 개인 계정 관심단지의 공유 미러. 지역당 3페이지."""
+    """한방 일반 아파트 매매 — 개인 계정의 관심지역과 관심단지 소재지."""
     out = _radar_cached_response(HANBANG_FILE, _HANBANG_SCAN_VER)
     if out.get("last_success_at") is not None and out.get("_scan_ver", 0) < _HANBANG_SCAN_VER:
         out["listings"] = []
@@ -3878,7 +3934,8 @@ def _scan_region_current(region: str) -> bool:
     return bool(code and identity and identity[0] == region and identity[2] == code[:5])
 
 
-_HANBANG_REGION_CAP = 8
+_HANBANG_REGION_CAP = 16
+_HANBANG_SCOPE_VER = 3
 
 
 def _complex_name_key(name: str) -> str:
@@ -3896,11 +3953,7 @@ def _complex_name_allowed(name: str, allowed: set[str]) -> bool:
 
 
 def _hanbang_complex_targets() -> dict[str, set[str]]:
-    """개인 계정이 찍어 둔 관심단지. 지역 → 단지명.
-
-    매수력·관심지역·매수권 구 목록은 수집 범위에 쓰지 않는다. 조회는 이 집합을
-    하루 한 번 받아 두는 공유 미러다.
-    """
+    """개인 계정의 관심지역과 관심단지 소재지. 다른 계정의 선호는 사용하지 않는다."""
     owner_email = config.personal_listing_email()
     owner = db.user_by_email(owner_email) if owner_email else None
     if not owner:
@@ -3908,20 +3961,34 @@ def _hanbang_complex_targets() -> dict[str, set[str]]:
     known = set(_bundled_centroids())
     grouped: dict[str, set[str]] = {}
     for fav in db.fav_list(owner["id"]):
-        if fav.get("kind") != "complex" or "|" not in (fav.get("key") or ""):
+        key = fav.get("key") or ""
+        if fav.get("kind") == "complex" and "|" in key:
+            ref, name = key.split("|", 1)
+            name = name.strip()
+            if not name or ref in db.AMBIGUOUS_LEGACY_REGION_KEYS:
+                continue
+            if ref.startswith("kb:"):
+                identity = db.verified_region_favorite_identity(ref)
+                region = identity and identity["name"]
+            else:
+                region = ref
+        elif fav.get("kind") == "region":
+            identity = db.verified_region_favorite_identity(key)
+            region, name = identity and identity["name"], None
+        else:
             continue
-        region, name = fav["key"].split("|", 1)
-        name = name.strip()
-        if not name or region not in known or not _scan_region_current(region):
+        if region not in known or not _scan_region_current(region):
             continue
         if region not in grouped and len(grouped) >= _HANBANG_REGION_CAP:
             continue
-        grouped.setdefault(region, set()).add(name)
+        names = grouped.setdefault(region, set())
+        if name:
+            names.add(name)
     return grouped
 
 
 def _hanbang_regions() -> list[str]:
-    """관심단지가 있는 시군구. 매수권 구 전체는 받지 않는다."""
+    """지정 계정의 관심 시군구만 조회한다."""
     return list(_hanbang_complex_targets())
 
 
@@ -3935,6 +4002,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
     except Exception:  # noqa: BLE001 - KB 장애가 외부 매물 수집을 막지 않는다
         signals, signal_context = {}, "unavailable"
     listings, seen, succeeded, complete, limited, failures, named = [], set(), [], [], [], [], []
+    interrupted = []
     queryable = 0
     for region in regions[:_HANBANG_REGION_CAP]:
         point = _bundled_centroids().get(region)
@@ -3965,7 +4033,10 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         if used_named:
             named.append(region)
         succeeded.append(region)
-        (complete if status["complete"] else limited).append(region)
+        if status.get("interrupted"):
+            interrupted.append(region)
+        else:
+            (complete if status["complete"] else limited).append(region)
         allowed = (names.get(region) or set()) if names is not None else None
         for item in rows:
             if allowed is not None and not _complex_name_allowed(item.get("단지명") or "", allowed):
@@ -3986,7 +4057,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         "requested_regions": len(regions[:_HANBANG_REGION_CAP]), "queryable_regions": queryable,
         "successful_requests": len(succeeded), "successful_regions": succeeded,
         "complete_regions": complete, "limited_regions": limited,
-        "named_lookup_regions": named,
+        "named_lookup_regions": named, "interrupted_regions": interrupted,
         "failed_requests": len(failures), "required_successes": required,
         "usable": len(succeeded) >= required, "signal_context": signal_context,
         "failures": failures[:3],
@@ -4004,7 +4075,7 @@ def _hanbang_preserve_unscanned(listings: list[dict], scan: dict,
     complete = set(scan["complete_regions"])
     requested = set(scan["regions"])
     kept = [
-        {**row, "stale": True} for row in previous
+        {**row, "stale": True, "fetched_at": row.get("fetched_at") or HANBANG_FILE.stat().st_mtime} for row in previous
         if row.get("hanbang_id") not in ids and row.get("지역") in requested
         and row.get("지역") not in complete
         and time.time() - (row.get("fetched_at") or HANBANG_FILE.stat().st_mtime) <= 7 * 86400
@@ -4093,15 +4164,13 @@ def hanbang_refresh(data: dict = Body(default={})):
         return {"ok": False, "reason": "cooldown", "message": "10분 후 다시 수집할 수 있습니다."}
     requested = data.get("regions")
     known = set(_bundled_centroids())
-    targets = None
     if requested is not None:
         if (not isinstance(requested, list) or len(requested) > 3
                 or any(not isinstance(region, str) or region not in known for region in requested)):
             raise HTTPException(422, "수집 지역은 지원 시군구 최대 3곳만 지정할 수 있습니다.")
         regions = list(dict.fromkeys(requested))
     else:
-        targets = _hanbang_complex_targets()
-        regions = list(targets)
+        regions = _hanbang_regions()
         if not regions:
             scan = {
                 "requested_regions": 0, "queryable_regions": 0, "successful_requests": 0,
@@ -4110,20 +4179,30 @@ def hanbang_refresh(data: dict = Body(default={})):
                 "usable": True, "signal_context": "unused", "failures": [], "regions": [],
                 "empty_reason": "no_favorite_complexes",
             }
-            status = {"attempted_at": time.time(), "ok": True, **scan}
+            status = {"attempted_at": time.time(), "ok": True, "scope_version": _HANBANG_SCOPE_VER, **scan}
             from realty_signal.storage import atomic_json
             atomic_json(HANBANG_FILE, {"ready": True, "listings": [], "regions": [],
                                        "count": 0, "_scan_ver": _HANBANG_SCAN_VER})
             _record_radar_refresh(HANBANG_FILE, status)
             return {"ok": True, "count": 0, "regions": 0, "scan": status}
-    listings, scan = _hanbang_scan_with_status(regions, names=targets)
+    listings, scan = _hanbang_scan_with_status(regions)
     scan["regions"] = regions
     status = {"attempted_at": time.time(), "ok": bool(scan["usable"]), **scan}
     if not scan["usable"]:
         status["error"] = "원천 응답 부족으로 기존 일반 매물 결과를 유지했습니다."
         _record_radar_refresh(HANBANG_FILE, status)
         return {"ok": False, "count": 0, "regions": len(regions), "scan": status}
-    listings = _hanbang_preserve_unscanned(listings, scan, names=targets)
+    status["fresh_count"] = len(listings)
+    if requested is None:
+        status["scope_version"] = _HANBANG_SCOPE_VER
+    else:
+        # A targeted refresh must not remove other saved regions or advance their dates.
+        keep = set(_hanbang_regions()) - set(regions)
+        seen = {row["hanbang_id"] for row in listings}
+        listings.extend(row for row in _hanbang_verified_rows()
+                        if row.get("지역") in keep and row.get("hanbang_id") not in seen
+                        and row.get("fetched_at") and 0 <= time.time()-row["fetched_at"] <= _LISTING_PRICE_MAX_AGE)
+    listings = _hanbang_preserve_unscanned(listings, scan)
     from realty_signal.storage import atomic_json
     atomic_json(HANBANG_FILE, {"ready": True, "listings": listings,
                                "regions": regions, "count": len(listings),

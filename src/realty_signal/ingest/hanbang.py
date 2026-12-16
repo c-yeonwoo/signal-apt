@@ -18,7 +18,7 @@ SOURCE_URL = f"{BASE}/mptl/main2"
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; SignalAPT/1.0; personal-listing-watch)",
             "Accept": "application/json", "Referer": SOURCE_URL}
 PAGE_SIZE = 30
-MAX_PAGES = 3
+MAX_PAGES = 6
 _SOURCE_SIDO = {
     "서울": "서울특별시", "부산": "부산광역시", "대구": "대구광역시",
     "인천": "인천광역시", "광주": "광주광역시", "대전": "대전광역시",
@@ -82,7 +82,7 @@ def normalize(row: dict) -> dict | None:
     if not source_id or price is None:
         return None
     raw_name = str(row.get("hsmpNm") or "")
-    name = raw_name.replace("\\n", "\n").splitlines()[0].strip()
+    name = (raw_name.replace("\\n", "\n").splitlines() or [""])[0].strip()
     name = re.sub(r"\s+\d+(?:동|호)$", "", name)
     if not name:
         return None
@@ -129,13 +129,20 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
             "searchSort": {"searchOrder": "01", "sortOrder": "DESC"},
             "ctpv": 0, "sgg": 0, "emd": 0,
         }
-        groups = _request("/mptl/atlfsl/atlfslList", payload)["data"]
-        if not isinstance(groups, dict):
-            raise ValueError("매물 목록 형식이 예상과 다릅니다")
+        try:
+            groups = _request("/mptl/atlfsl/atlfslList", payload)["data"]
+            if not isinstance(groups, dict) or not all(isinstance(g, list) for g in groups.values()):
+                raise ValueError("매물 목록 형식이 예상과 다릅니다")
+        except Exception:
+            if not listings:
+                raise
+            # Earlier pages remain usable but this district is not complete.
+            return listings, {"ok": True, "pages": page - 1, "complete": False,
+                              "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
+                              "capped": False, "interrupted": True}
+        before = len(seen)
         raw_count = 0
         for group in groups.values():
-            if not isinstance(group, list):
-                raise ValueError("매물 묶음 형식이 예상과 다릅니다")
             raw_count += len(group)
             for raw in group:
                 if not isinstance(raw, dict):
@@ -144,6 +151,8 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                 if item and item["hanbang_id"] not in seen:
                     seen.add(item["hanbang_id"])
                     listings.append(item)
+        if page > 1 and raw_count and len(seen) == before:
+            break
         if raw_count < page_size:
             complete = True
             break

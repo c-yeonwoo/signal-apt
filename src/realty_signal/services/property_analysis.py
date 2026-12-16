@@ -80,7 +80,7 @@ def _current_ask(row: dict, now: float, max_age: int) -> dict | None:
     ref = row.get("ref") or {}
     fetched = _number(row.get("fetched_at"))
     if (not fetched or not 0 <= now - fetched <= max_age
-            or row.get("refresh_failed") or isinstance(row.get("총액"), bool)
+            or row.get("refresh_failed") or row.get("preserved") or isinstance(row.get("총액"), bool)
             or isinstance(ref.get("전용면적"), bool)):
         return None
     item = snapshot(row)

@@ -995,6 +995,24 @@ def kv_set(k: str, v) -> None:
         c.close()
 
 
+def put_complex_batch(updates: dict) -> None:
+    """Publish one district atomically and invalidate the shared listing model once."""
+    if not updates:
+        return
+    if not all(k.startswith("complex:") for k in updates):
+        raise ValueError("expected complex summaries")
+    now = int(time.time())
+    rows = [(key, json.dumps(value, ensure_ascii=False), now) for key, value in updates.items()]
+    c = conn()
+    try:
+        with c:
+            c.executemany("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)", rows)
+            c.execute("INSERT INTO kv(k,v,ts) VALUES('revision:complex','1',?) "
+                      "ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1,ts=excluded.ts", (now,))
+    finally:
+        c.close()
+
+
 def kv_get_many(keys: list[str], *, max_age: int) -> dict:
     """Bounded batch reads; absent, expired or malformed cache entries are omitted."""
     keys = list(dict.fromkeys(keys))

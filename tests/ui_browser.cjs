@@ -139,7 +139,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       if(decoded==='/api/complex/테스트구/테스트단지/asking')data={status:'ready',items:[
         {exclusive_m2:59.9,area_group:59.9,asking:31000,source:'hanbang',collected_at:'2026-09-20'},
         {exclusive_m2:84.9,area_group:84.9,asking:48000,floor:11,source:'hanbang',collected_at:'2026-09-21'}]};
-      if(decoded==='/api/complex/테스트구/테스트단지') data={단지명:'테스트단지',identity_status:'single_observed',
+      if(decoded==='/api/complex/테스트구/테스트단지') data={단지명:'테스트단지',identity_status:'single_observed',prepared_at:'2026-12-16T11:05:03+09:00',
         평형별:[{평형:26,'전용㎡':84.9,reference_ready:true,최근매매:50000,평단가:2000,매매건수:4,
           비교거래:{상태:'관측',건수:4,중앙값:50000,최저:45000,최고:55000,거래월범위:'2026-08~2026-09'}}],
         매매추이:[{ym:'2026-08',평단가:2000,건수:4}],최근평단가:2000,총거래:4,기간:'2026-08',추세pct:0};
@@ -641,6 +641,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('[data-area="84"]').click();
     await page.locator('#districtSales [data-complex]').click();
     await page.locator('#cxPrices .btn.primary').waitFor();
+    assert.match(await page.locator('#cxPricing').textContent(),/실거래 집계 2026-12-16/);
     const priceLayout=await page.evaluate(()=>{
       const sel=document.getElementById('cxQuoteArea'), style=getComputedStyle(sel);
       const body=document.getElementById('cxBody');
@@ -809,9 +810,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#laSourceWarning').isVisible(),false,'guests must not see private refresh status');
     await page.evaluate(()=>_laApplyResponse('일반매물',{
       listings:[],asof:'2026-09-28',meta:{private_access:true,
-        general_scope:{failed_regions:1,page_limited_regions:2}}}));
+        general_scope:{successful_regions:10,fresh_count:1700,failed_regions:1,page_limited_regions:2}}}));
     assert.equal(await page.locator('#laSourceWarning').isVisible(),false);
-    assert.match(await page.locator('#laSourceScope').textContent(),/1곳 조회 실패 · 2곳 페이지 제한/);
+    assert.match(await page.locator('#laSourceScope').textContent(),/한방 10곳에서 1,700건 확인 · 1곳 조회 실패 · 2곳 페이지 제한/);
     assert.equal(await page.locator('#laSourceScope').isVisible(),true);
     assert(await page.locator('#laSourceScope').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=13),
       'partial collection notice must not be tiny body text');
