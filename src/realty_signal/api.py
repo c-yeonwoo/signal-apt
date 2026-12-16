@@ -379,13 +379,15 @@ async def lifespan(app: FastAPI):
     import asyncio
     config.load_env()
     task = asyncio.create_task(_startup_bg())  # 수집·갱신은 백그라운드, 서버는 즉시 서빙
+    warm = asyncio.create_task(asyncio.to_thread(_warm_sale_model))
     brief = asyncio.create_task(_briefing_loop())  # 텔레그램 폴링·데일리 브리핑
     explanation = asyncio.create_task(_explanation_loop())
     yield
     task.cancel()
     brief.cancel()
     explanation.cancel()
-    await asyncio.gather(task, brief, explanation, return_exceptions=True)
+    warm.cancel()
+    await asyncio.gather(task, brief, explanation, warm, return_exceptions=True)
 
 
 class SafeJSONResponse(JSONResponse):
@@ -3675,6 +3677,7 @@ _LISTING_KIND_ORDER = {"일반매물": 0, "급매": 0, "찐매물": 0,
                        "청약": 1, "경매": 2, "재건축": 3}
 _listing_assembly_cache: dict[tuple, tuple[list[dict], int]] = {}
 _listing_assembly_lock = threading.Lock()
+_listing_build_locks = [threading.Lock() for _ in range(32)]
 
 
 def _listing_type_timing_key(row: dict) -> tuple[int, float]:
@@ -3751,21 +3754,35 @@ def _assemble_listings(types: set[str], include_private: bool) -> tuple[list[dic
 def _assembled_listings(types: set[str], include_private: bool) -> tuple[list[dict], int]:
     """합쳐 둔 공통 목록. 계정별 예산·관심은 호출한 쪽에서 얹는다."""
     key = _listing_assembly_key(types, include_private)
-    if key is not None:
+    if key is None:
+        return _assemble_listings(types, include_private)
+    # A warm-up, the first map, and the watch list can start simultaneously.
+    # Serialize only a matching cache bucket, never hold the map lock during I/O.
+    with _listing_build_locks[hash(key) % len(_listing_build_locks)]:
         with _listing_assembly_lock:
             hit = _listing_assembly_cache.get(key)
-        if hit is not None:
-            rows, count = hit
-            return [dict(row) for row in rows], count
-    rows, count = _assemble_listings(types, include_private)
-    if key is not None:
-        stored = [dict(row) for row in rows]
-        with _listing_assembly_lock:
-            if len(_listing_assembly_cache) >= 8:
-                _listing_assembly_cache.clear()
-            _listing_assembly_cache[key] = (stored, count)
-        return [dict(row) for row in stored], count
-    return rows, count
+        if hit is None:
+            rows, count = _assemble_listings(types, include_private)
+            hit = (rows, count)
+            with _listing_assembly_lock:
+                if len(_listing_assembly_cache) >= 8:
+                    _listing_assembly_cache.pop(next(iter(_listing_assembly_cache)))
+                _listing_assembly_cache[key] = hit
+        rows, count = hit
+    return [dict(row) for row in rows], count
+
+
+def _warm_sale_model():
+    """Build the process-local inventory from disk, without a live source request."""
+    if not config.personal_listing_email() or os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    if not store.CACHE_FILE.exists() or not any(
+            path.exists() for path in (HANBANG_FILE, QUICKSALE_FILE, CERTIFIED_FILE)):
+        return
+    try:
+        _assembled_listings({"일반매물", "급매", "찐매물"}, include_private=True)
+    except Exception as exc:
+        log.warning("매매 목록 사전 계산 보류 (%s)", type(exc).__name__)
 
 
 def listings_all(request: Request, types: str = "경매,급매,청약", view: str = "full"):

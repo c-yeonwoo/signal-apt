@@ -131,3 +131,60 @@ def test_auction_screen_does_not_wait_for_hank(monkeypatch):
     monkeypatch.setattr(external, "read_hank_cards", lambda: [])
     auction_routes.auction_listings()
     assert seen == ["sched"]
+
+
+def test_warm_sale_and_readers_build_once_and_keep_personal_data_separate(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    started, release = Event(), Event()
+    calls = []
+    kinds = {"일반매물", "급매", "찐매물"}
+
+    def build(types, include_private):
+        assert types == kinds
+        calls.append(include_private)
+        started.set()
+        assert release.wait(4)
+        return ([{"key": "일반매물:1"}], 1) if include_private else ([], 0)
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(api.config, "personal_listing_email", lambda: "owner@example.com")
+    monkeypatch.setattr(api.store, "CACHE_FILE", tmp_path / "kb")
+    monkeypatch.setattr(api, "HANBANG_FILE", tmp_path / "sale")
+    api.store.CACHE_FILE.touch()
+    api.HANBANG_FILE.touch()
+    monkeypatch.setattr(api, "_listing_assembly_cache", {})
+    monkeypatch.setattr(api, "_assemble_listings", build)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        warm = pool.submit(api._warm_sale_model)
+        assert started.wait(4)
+        reads = [pool.submit(api._assembled_listings, kinds, True) for _ in range(3)]
+        release.set()
+        warm.result()
+        rows = [read.result()[0][0] for read in reads]
+    assert calls == [True]
+    rows[0]["budget_fit"] = "personal"
+    assert "budget_fit" not in rows[1]
+    assert "budget_fit" not in api._assembled_listings(kinds, True)[0][0]
+    assert api._assembled_listings(kinds, False) == ([], 0)
+    api.db.kv_set("complex:11350:x", {})
+    api._assembled_listings(kinds, True)
+    assert calls == [True, False, True]
+
+
+def test_warm_sale_skips_missing_data_and_unconfigured_owner(monkeypatch, tmp_path):
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    calls = []
+    monkeypatch.setattr(api, "_assembled_listings", lambda *a, **kw: calls.append(kw))
+    monkeypatch.setattr(api.store, "CACHE_FILE", tmp_path / "kb")
+    for name in ("HANBANG_FILE", "QUICKSALE_FILE", "CERTIFIED_FILE"):
+        monkeypatch.setattr(api, name, tmp_path / name)
+    monkeypatch.setattr(api.config, "personal_listing_email", lambda: "owner@example.com")
+    api._warm_sale_model()
+    api.store.CACHE_FILE.touch()
+    api._warm_sale_model()
+    api.HANBANG_FILE.touch()
+    monkeypatch.setattr(api.config, "personal_listing_email", lambda: None)
+    api._warm_sale_model()
+    assert not calls
