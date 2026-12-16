@@ -376,7 +376,8 @@ test('returning to a long-lived tab checks market and visible listings at most o
   await ctx.refreshVisibleMarket();
   assert.equal(marketChecks,2);
   assert.equal(listingChecks,2);
-  assert.match(html,/KB \$\{d\.asof\|\|'–'\}.*info\.data_age_days/);
+  assert.match(html,/지역 신호 기준 '\+d\.asof/);
+  assert.match(html,/필터 결과 '\+rows\.length/);
 });
 
 test('entering signal from another view rechecks the current market revision', async () => {

@@ -891,6 +891,18 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#laMoreBtn').click();
     await page.locator('#laBudgetReset').click();
     assert.equal(await page.evaluate(()=>window.__budgetItems.length),2);
+    assert.match(await page.locator('#laStatus').textContent(),/^필터 결과 2건 · 지역 신호 기준 2026-10-05$/);
+    await page.evaluate(()=>{
+      const base=window.__budgetRangeData.listings[0];
+      const listings=[{...base,key:'a',총액:110000},{...base,key:'b',총액:120000}];
+      _laApplyResponse(_SALE_TYPES.join(','),{...window.__budgetRangeData,listings});
+    });
+    assert.match(await page.locator('#laStatus').textContent(),/^필터 결과 0건/);
+    assert.match(await page.locator('#laEmpty').textContent(),/예산 ±10%/);
+    await page.getByRole('button',{name:'가격 제한 없이 2건 보기'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.__budgetItems.map(x=>x.key)),['a','b']);
+    assert.match(await page.locator('#laStatus').textContent(),/^필터 결과 2건/);
+    await page.evaluate(()=>{_laApplyResponse(_SALE_TYPES.join(','),window.__budgetRangeData); resetLaBudget();});
     assert.equal(await page.locator('#laPriceMin').inputValue(),'63000');
     assert.equal(await page.locator('#laPriceMax').inputValue(),'77000');
     await page.evaluate(()=>{_laPriceChoices.clear(); toggleLaMore(false);});
@@ -1565,6 +1577,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       return _ms.laMap.opt.groupSummary([rows[0],{...rows[1],총액:null}]).right;
     });
     assert.match(partialGroup,/호가 5억원.*1\/2건 확인/);
+    const mixed=await page.evaluate(()=>{
+      const rows=_laData.slice(0,2).map((r,i)=>({...r,stale:!i,ref:{...r.ref,전용면적:i?84.63:58.59}}));
+      return [_ms.laMap.opt.groupSummary(rows).right,
+        _ms.laMap.opt.groupSummary(rows.map(r=>({...r,stale:true}))).right];
+    });
+    assert.match(mixed[0],/호가 8억원.*전용 58.59~84.63㎡.*1\/2건 확인/);
+    assert.doesNotMatch(mixed[0],/5억원/);
+    assert.match(mixed[1],/지난 호가 5억원~8억원/);
+
     const precision=await page.evaluate(()=>{
       const rows=_laData.slice(0,2);
       const quotes=rows.map((r,i)=>({...r,총액:50234+i}));
