@@ -284,7 +284,7 @@ def test_report_cash_matches_compare_and_holds_when_evidence_missing(monkeypatch
     forecast = report()["finance"]
     expected = client.post("/api/buying-power/compare", json={"homes": [
         {"region": "노원구", "price": 50000, "exclusive_m2": 95}]}).json()["homes"][0]
-    for field in ["cash", "monthly", "monthly_plus_one", "shortfall"]:
+    for field in ["cash", "monthly", "monthly_plus_one", "shortfall", "monthly_limit", "loan"]:
         assert forecast[field] == expected[field]
     for key, value in [("stale", True), ("source_conflict", True), ("지역식별상태", "held"), ("ref", {})]:
         home = {**row(95), key: value}

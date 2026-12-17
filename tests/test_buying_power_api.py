@@ -321,6 +321,7 @@ def test_home_comparison_uses_same_profile_selected_regions_and_user_rate(client
                                               years=30, big_area=home["exclusive_m2"] > 85)
         expected = buying_power.for_price(home["price"], p)
         assert row["cash"] == expected["필요현금"]
+        assert row["monthly_limit"] == expected["월한도비교"]
         assert row["remaining"] == (-expected["부족"] if expected["부족"] else expected["잔여현금"] - 4000)
         assert row["monthly"] == expected["총월상환"]
         assert row["monthly_plus_one"] > row["monthly"]
@@ -350,6 +351,7 @@ def test_private_post_preview_and_scenario_use_saved_rate_and_same_cash_flow(cli
     assert compare["rate_source"] == "saved" and row["years"] == 30
     assert row["monthly"] == result["총월상환"] and row["cash"] == result["필요현금"]
     assert row["monthly_plus_one"] == result["총월상환금리상승"] > row["monthly"]
+    assert row["monthly_limit"] == result["월한도비교"]
     assert client.post("/api/buying-power/scenario", json={"price": 10000, "rate": 4.0}).status_code == 422
     assert client.post("/api/buying-power/preview", json={**inputs, "uid": 100}).status_code == 422
     assert client.post("/api/buying-power/confirm", json={**inputs, "rate": 0}).json()["ok"]

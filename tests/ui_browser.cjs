@@ -137,6 +137,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         const body=route.request().postDataJSON();homeInputs.push(body);
         data={ready:true,rate:body.rate??0.042,rate_source:body.rate!=null?'manual':'example',years:30,
           homes:body.homes.map((h,i)=>({monthly:120+i*20,monthly_plus_one:138+i*25,
+            monthly_limit:{budget:150,excess_won:0,plus_one_excess_won:i*130000},
             loan:20000,cash:h.price-20000,remaining:1000-i*2000,shortfall:i*1000,costs:{취득세:500}}))};
       }
       if(decoded==='/api/complex/테스트구/테스트단지/asking')data={status:'ready',items:[
@@ -295,7 +296,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           {'상태':'관측비교','표본수':3},
         complex:{identity_status:'single_observed','시그널':'BUY',
           '단지시그널':{'등급':'HELD','판정상태':'held','주의':'지역 판정 보류'}},
-        finance:naverMatched?{cash:26000,monthly:138,monthly_plus_one:157,rate:.0437,years:30,policy:'unverified'}:null,
+        finance:naverMatched?{cash:26000,monthly:138,monthly_plus_one:157,monthly_limit:{budget:150,excess_won:0,plus_one_excess_won:70000},rate:.0437,years:30,policy:'unverified'}:null,
         buyer_fit:naverMatched?{status:'within',gap_manwon:3000}:{status:'unknown'},
         positive:[{text:'동일 조건 실거래가 있습니다.'}],
         cautions:[{text:'현재 판매 여부는 확인되지 않았습니다.'}],
@@ -456,7 +457,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         await new Promise(r=>setTimeout(r,180));
         data={coords:{A:[37,127],B:[37.1,127.1]}};
       }
-      if(url.pathname==='/api/buying-power/scenario') data={ready:true,'상태':'확인 필요','필요대출':20000,'대출가능상한':30000,'필요현금':30000,'부족':0,'월상환':105,'총월상환':105,'잔여현금':5000,'비상자금':3000};
+      if(url.pathname==='/api/buying-power/scenario') data={ready:true,'상태':'확인 필요','필요대출':20000,'대출가능상한':30000,'필요현금':30000,'부족':0,'월상환':105,'총월상환':105,'대출':20000,'총월상환금리상승':120,
+        '월한도비교':{budget:115,excess_won:0,plus_one_excess_won:50000},'잔여현금':5000,'비상자금':3000};
       return route.fulfill({json:data});
     });
     let authAttempts=0;
@@ -733,6 +735,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#hcFinance button').click();
     await page.locator('#hcResult').getByText(/직접 입력 연 4.00%/).waitFor();
     assert.match(await page.locator('#hcResult').textContent(),/월 상환액 A가 20만원 적음/);
+    assert.match(await page.locator('#hcResult').textContent(),/금리 1%p 상승 시에도 한도 이내.*상승 시 13만원 초과/);
     assert.deepEqual(homeInputs.at(-1).homes.map(h=>h.exclusive_m2),[84.9,59.98]);
     assert.equal(homeInputs.at(-1).rate,0.04);
     assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,location.href]).includes('비공개예시집')),false);
@@ -815,7 +818,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.setViewportSize({width:360,height:800});
     await page.getByRole('button',{name:/가격·수급/}).click();
     assert.equal(new URL(page.url()).hash,'#signal');
-    await page.evaluate(()=>{window.__originalPlotPins=plotPins;mapSplit=()=>{};});
+    await page.evaluate(()=>{window.__originalPlotPins=plotPins;window.__realSplit=mapSplit;mapSplit=()=>{};});
     await page.getByRole('button',{name:'매물 찾기',exact:true}).click();
     assert.equal(new URL(page.url()).hash,'#all');
     assert.equal(await page.getByRole('button',{name:'매물 찾기',exact:true}).getAttribute('aria-current'),'page');
@@ -900,6 +903,36 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       listings:[],asof:'2026-09-28',meta:{private_access:false,
         general_scope:{failed_regions:1,page_limited_regions:2}}}));
     assert.equal(await page.locator('#laSourceScope').isVisible(),false,'guests must not see private coverage');
+    // Blocked map library and an exception during initialization must both
+    // leave the real listing renderer and keyboard-operated detail usable.
+    for(const width of [360,1280]){
+      await page.setViewportSize({width,height:800});
+      await page.evaluate(width=>{
+        window.L=width===360?undefined:{map(){throw Error('map unavailable');}};
+        document.getElementById('laResults').classList.add('show-map');
+        const stub=mapSplit;
+        try{
+          mapSplit=window.__realSplit;
+          _laApplyResponse('일반매물',{listings:[{key:'일반매물:fallback',유형:'일반매물',
+            단지명:'목록확인단지',지역:'테스트구',시도:'서울',총액:50000}],
+            asof:'2026-09-28',meta:{private_access:true}});
+        }finally{mapSplit=stub;}
+      },width);
+      assert.equal(await page.locator('#laList .ms-row').count(),1);
+      assert.equal(await page.locator('#laMapSwitch').isVisible(),false);
+      assert.match(await page.locator('#laList [role=status]').textContent(),/지도.*목록/);
+      const row=page.locator('#laList .ms-row');
+      await row.press('Enter');
+      assert.equal(await page.locator('#laList .ms-detail').getByText('매물 리포트 보기').isVisible(),true);
+      await row.press('Space');
+      assert.equal(await row.getAttribute('aria-expanded'),'false');
+    }
+    await page.evaluate(()=>{
+      delete window.L;delete _ms.laMap;
+      document.getElementById('laResults').classList.remove('list-only');
+      document.getElementById('laList').replaceChildren();
+    });
+    await page.setViewportSize({width:360,height:800});
     const budgetUi=await page.evaluate(()=>{
       mapSplit=(_list,_map,items,opt)=>{window.__budgetItems=items;window.__budgetOpt=opt;};
       const row={key:'일반매물:budget',유형:'일반매물',단지명:'예산테스트단지',지역:'테스트구',
@@ -1204,7 +1237,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.evaluate(()=>switchTab('dashboard'));
     await page.evaluate(()=>openLoanCalc(50000,'합성 후보'));
     await page.getByText('확인 필요 · 가정 기반 추정, 은행 승인 전',{exact:true}).waitFor();
-    await page.keyboard.press('Escape');
+    assert.match(await page.locator('#loanOut').textContent(),/월 한도 115만원 · 금리 1%p 상승 시 5만원 초과/);
+    await page.locator('#ln_rate').fill('4.00');
+    await page.locator('#loanOut').getByText(/직접 입력 연 4.00%/).waitFor();
+    assert(await page.locator('#loanDlg').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.getByRole('button',{name:'대출 계산기 닫기'}).click();
 
     // Execute real row rendering and selection against the browser DOM.
     await page.evaluate(()=>{
@@ -1842,6 +1879,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#lrPrice .lr-band').textContent(),/2001년 준공.*8층[\s\S]*가운데 50% 가격대.*5억 1,000만원/);
     assert.equal(await page.locator('.v2-report-price').textContent(),'5억원');
     assert.match(await page.locator('.lr-finance').textContent(),/기존 대출/);
+    assert.match(await page.locator('.lr-finance').textContent(),/월 한도 150만원 · 금리 1%p 상승 시 7만원 초과/);
     assert.equal(await page.locator('.lr-actions .watch-btn').count(),1);
     assert.equal(await page.locator('#v2ReportBody .watch-btn').count(),1);
     // Report hierarchy, keyboard jump links and widths are tested independently of the map.
