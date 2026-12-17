@@ -1,14 +1,12 @@
-"""KB 주간 가격 흐름 기반의 지역 경기국면 추정.
-
-현재 배지와 과거 밴드는 같은 26주 가격 모형을 사용한다. 매수심리는
-보조 지표로만 표시하며, 가격이 보합이면 회복/상승을 단정하지 않는다.
-"""
+"""현재 시장과 조기 변화는 별도 확인한다. 장기 병합은 과거 차트 전용이다."""
 
 from __future__ import annotations
 
 from datetime import date
+from math import isfinite
 
 from realty_signal.signals.freshness import kb_window
+from realty_signal.signals.market_flow import confirmed_flow, early_change, price_phase
 from realty_signal.time_kst import today_kst
 
 
@@ -16,20 +14,22 @@ def _dir(mom: float, up: float = 0.03, down: float = -0.03) -> str:
     return "상승" if mom >= up else "하락" if mom <= down else "보합"
 
 
-def current_phase(kb, region: str = "서울", *, today: date | None = None) -> dict | None:
+def current_phase(kb, region: str = "서울", *, today: date | None = None,
+                  monthly: dict | None = None) -> dict | None:
+    today = today or today_kst()
     sale = kb.series(region, "sale_change").dropna()
-    if sale.empty:
+    if (len(sale) < 27 or not sale.index.is_unique or not sale.index.is_monotonic_increasing
+            or not all(map(isfinite, sale))):
         return None
-    observations = _price_phases(sale)
-    if not observations:
-        return None
-    bands = _merge_bands(observations)
     asof = sale.index[-1].date()
-    window = kb_window(asof, today or today_kst())
+    window = kb_window(asof, today)
+    market = confirmed_flow(sale, 12, today=today)
+    if not market["phase"]:
+        return None
     age_days = window["age_days"]
     if not window["current"]:
         return {"region": region, "phase": None, "status": "held",
-                "observed_phase": bands[-1]["phase"], "asof": asof.isoformat(),
+                "observed_phase": market["phase"], "asof": asof.isoformat(),
                 "age_days": age_days,
                 "reason": (f"KB 매매 자료의 마지막 관측일이 {asof.isoformat()}입니다. "
                            "새 주간 자료를 확인하기 전에는 현재 국면으로 표시하지 않습니다.")}
@@ -52,28 +52,32 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
                  "둔화" if (bs_now is not None and bs_prev is not None and bs_now < bs_prev - 2) else "보합"
     jsv = round(float(js.tail(4).mean()), 1) if not js.empty else None
 
-    phase = bands[-1]["phase"]
-    # The UI must distinguish the latest price direction from a smoothed band.
-    latest = observations[-1][1]
-    first = len(observations) - 1
-    while first and observations[first-1][1] == latest:
-        first -= 1
+    early, volume = early_change(sale, today, monthly)
+    # Keep the unsmoothed 26-observation comparison for chart context only.
+    observations = _price_phases(sale)
+    latest = basis = None
+    if observations:
+        first = len(observations) - 1
+        while first and observations[first-1][1] == observations[-1][1]:
+            first -= 1
+        latest = {"phase": observations[-1][1], "since": observations[first][0].date().isoformat(),
+                  "count": len(observations) - first}
+        previous = sale.iloc[-52:-26]
+        basis = {"recent": round(float(sale.tail(26).mean()), 3),
+                 "previous": round(float(previous.mean()), 3), "previous_count": len(previous)}
 
     reasons = [
-        "국면은 아파트 매매가격 변동률의 최근 26회 평균을 직전 기간과 비교합니다. 거래 건수는 포함하지 않습니다.",
-        f"단기 매매 모멘텀 {price_dir} (최근 8주 평균 {mom:+.2f}%, 직전 대비 {accel:+.2f}%p)",
+        "현재 시장은 최근 12회와 직전 12회 가격을 비교해 같은 흐름이 4회 이어질 때 변경합니다.",
+        f"단기 매매가격 {price_dir} (최근 8회 평균 {mom:+.2f}%, 직전 대비 {accel:+.2f}%p)",
         f"보조 매수심리(매수우위) {demand_dir}" + (f" — 현재 {bs_now:.0f}" if bs_now is not None else " (자료 없음)"),
     ]
     if jsv is not None:
         reasons.append(f"전세수급 {jsv:.0f} ({'전세난' if jsv >= 170 else '타이트' if jsv >= 140 else '보통' if jsv >= 100 else '공급우위'})")
 
     return {
-        "region": region, "phase": phase, "status": "ready", "reasons": reasons,
-        "latest_price_phase": {"phase": latest, "since": observations[first][0].date().isoformat(),
-                               "count": len(observations) - first},
-        "phase_basis": {"recent": round(float(sale.tail(26).mean()), 3),
-                        "previous": round(float(sale.iloc[-52:-26].mean()), 3),
-                        "previous_count": len(sale.iloc[-52:-26])},
+        "region": region, "phase": market["phase"], "status": "ready", "reasons": reasons,
+        "market": market, "early": early, "volume": volume,
+        "latest_price_phase": latest, "phase_basis": basis,
         "price": {"dir": price_dir, "mom": round(mom, 3), "accel": accel,
                   "weekly": [{"date": day.date().isoformat(), "change": round(float(value), 3)}
                              for day, value in sale.tail(12).items()]},
@@ -84,7 +88,7 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
 
 
 def cycle_history(kb, region: str = "서울") -> list[dict]:
-    """매매 모멘텀·가속도 기반 국면 밴드. 현재 배지도 이 마지막 밴드를 사용한다.
+    """가격 자료로 재구성한 장기 국면 밴드. 현재 시장 판정에 사용하지 않는다.
 
     가격만으로 산출(지역별 고유) → 지역마다 곡선이 다름. 잡음 방지 위해 26개 관측 평활 + 짧은 밴드 반복 병합.
     """
@@ -104,15 +108,7 @@ def _price_phases(sale) -> list[tuple]:
         m, p = mom.get(d), prev.get(d)
         if m is None or p is None or pd.isna(m) or pd.isna(p):
             continue
-        # 작은 변화는 방향이 아니라 관망으로 둔다. 0과 양수/음수의 경계에서
-        # 관찰 노이즈가 자동 매수 신호로 승격되는 것을 막는다.
-        if abs(m) < 0.03:
-            phase = "관망"
-        elif m >= 0.03:
-            phase = "후퇴기" if m - p < -0.02 else "상승기"
-        else:
-            phase = "회복기" if m - p > 0.02 else "침체기"
-        seq.append((d, phase))
+        seq.append((d, price_phase(m, p)))
     return seq
 
 

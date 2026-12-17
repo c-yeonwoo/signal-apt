@@ -1550,7 +1550,7 @@
   #cycleGuideDlg :is(b,summary) { color:var(--txt); }
   #cycleGuideDlg summary { padding-block:var(--space-sm); cursor:pointer; }
   #cycleGuideDlg #cycleGraph .brief-chart { padding:0; border-top:0; }
-  #cycleInsight { border-left:3px solid var(--accent); padding-left:var(--space-md); }
+  #cycleInsight { border-top:1px solid var(--line); padding-top:var(--space-lg); }
 </style>
 <style>
 #scoreDlg {padding:clamp(16px,4vw,24px);font-size:14px;line-height:1.55;word-break:keep-all}
@@ -1678,6 +1678,7 @@
       <section id="signalPanelTrend" class="signal-pane" tabindex="0">
         <div id="signalSummary" aria-live="polite"></div>
         <div id="haesolPanel" aria-live="polite"></div>
+        <div id="signalFlow" class="region-flow" aria-live="polite"></div>
         <div id="signalTrendStatus" role="status" class="signal-trend-status"></div>
         <div class="chartbar"><div id="trendPeriod" aria-label="차트 표시 기간" role="group">
           <button type="button" data-months="6" aria-pressed="false">6개월</button>
@@ -2077,8 +2078,8 @@
       <span>두 집의 가격과 필요한 현금, 매달 갚을 금액을 나란히 확인하세요.</span>
       <i aria-hidden="true" class="chevron"></i></button>
     <h3>지표 읽는 법</h3>
-    <button type="button" onclick="openCycleGuide()"><b>시장 국면 산정 기준</b>
-      <span>최근 가격이 올라도 장기 흐름은 여전히 약세인 이유를 알아보세요.</span>
+    <button type="button" onclick="openCycleGuide()"><b>시장 흐름 계산 근거</b>
+      <span>가격과 거래량으로 현재 시장과 조기 변화를 구분하는 방법을 알아보세요.</span>
       <i aria-hidden="true" class="chevron"></i></button>
     <button type="button" onclick="openScoreboard()"><b>과거 시그널 비교</b>
       <span>과거 자료로 신호를 다시 계산해 12주 뒤 가격이 어느 방향으로 움직였는지 비교합니다.</span>
@@ -2091,10 +2092,10 @@
 
 <dialog id="cycleGuideDlg" aria-labelledby="cycleGuideTitle">
   <div class="brief-head">
-    <h3 id="cycleGuideTitle">시장 국면 산정 기준</h3>
+    <h3 id="cycleGuideTitle">시장 흐름 계산 근거</h3>
     <button type="button" class="btn" onclick="this.closest('dialog').close()">닫기</button>
   </div>
-  <label>권역 <select id="cycleRegion" class="ctrl" onchange="loadCycle()"><option>서울</option><option>경기</option><option>인천</option></select></label>
+  <label>지역 <select id="cycleRegion" class="ctrl" onchange="loadCycle()"><option>서울</option><option>경기</option><option>인천</option></select></label>
   <div id="cycleNow" aria-live="polite"></div>
   <div id="cycleGraph"></div>
   <div id="cycleInsight"></div>
@@ -3359,13 +3360,71 @@ function briefChart(series){
     '<div><span>'+esc(series[0].date.slice(5).replace('-','.'))+'</span><span>기준선 0%</span><span>'+
     esc(series.at(-1).date.slice(5).replace('-','.'))+'</span></div></figure>';
 }
-function priceTrend(d){
-  const latest=d.latest_price_phase;
-  const name=latest?.phase||d.phase;
-  const trend=({회복기:'가격 하락폭 축소',상승기:'가격 상승',후퇴기:'가격 상승세 둔화',
-    침체기:'가격 하락',관망:'가격 보합'})[name]||'가격 흐름 확인 중';
-  const changed=!!latest && name!==d.phase && Number.isInteger(latest.count) && latest.count>0;
-  return {trend,changed,context:changed?'최근 '+latest.count+'회 연속 · 장기 국면은 '+d.phase:'장기 국면 · '+d.phase};
+function flowLabel(phase){
+  return ({회복기:'하락폭 축소',상승기:'상승',후퇴기:'상승폭 둔화',침체기:'하락',관망:'보합'})[phase] || '확인 중';
+}
+function flowReady(d,region,ref){
+  return d?.status==='ready' && d.region===region && d.phase && d.phase===d.market?.phase &&
+    d.market.span===12 && d.early?.span===8 && (!ref || d.region_id===ref);
+}
+function flowPeriod(start,end){
+  const month=ym=>Number(ym.slice(4));
+  return start.slice(0,4)===end.slice(0,4) ? start.slice(0,4)+'. '+month(start)+'~'+month(end)+'월'
+    : start.slice(0,4)+'. '+month(start)+'월~'+end.slice(0,4)+'. '+month(end)+'월';
+}
+function flowProgress(f){
+  if(!f || !f.candidate || f.candidate===f.phase)return '';
+  return '<span class="flow-pending">'+esc(flowLabel(f.candidate))+' 확인 중 · '+Number(f.count)+'/'+Number(f.required)+'회</span>';
+}
+function flowRows(d,detail=false){
+  const price=(title,f)=>'<div><dt>'+title+'</dt><dd><strong>'+esc(flowLabel(f.phase))+'</strong>'+
+    flowProgress(f)+(detail?'<span>'+f.span+'회 평균 · '+briefPct(f.previous,3)+' → '+briefPct(f.recent,3)+'</span>'+
+      (f.confirmed_on?'<span>'+esc(flowLabel(f.phase))+' 확인 기준일 '+esc(f.confirmed_on)+'</span>':''):'')+'</dd></div>';
+  const v=d.volume;
+  const counts=v && Number.isFinite(v.ratio);
+  return '<dl class="flow-rows">'+price('현재 시장',d.market)+price('조기 변화',d.early)+
+    '<div><dt>거래량</dt><dd><strong>'+(counts?esc(v.activity)+' · '+v.ratio.toFixed(2)+'배':'미확인')+'</strong>'+
+    (counts?'<span>'+esc(flowPeriod(v.start,v.end))+' · '+Number(v.total).toLocaleString('ko-KR')+'건</span>'+
+      (detail?'<span>월평균 '+Math.round(v.total/3).toLocaleString('ko-KR')+'건 · 직전 12개월 월평균 '+Math.round(v.baseline_total/12).toLocaleString('ko-KR')+'건</span>':'')
+      :'<span>가격만으로 4회 확인</span>')+'</dd></div></dl>';
+}
+function flowExplain(d){
+  const {market,early}=d;
+  if(market.phase!==early.phase && early.phase){
+    return '조기 변화는 '+flowLabel(early.phase)+', 현재 시장은 '+flowLabel(market.phase)+' 상태예요. 두 흐름의 확인 기간이 달라요.';
+  }
+  if(market.candidate!==market.phase)return '12회 평균의 변화가 4회 이어지는지 확인하고 있어요.';
+  return ({후퇴기:'가격은 오르고 있지만 상승폭이 줄었어요.',회복기:'가격은 내리고 있지만 하락폭이 줄었어요.',
+    상승기:'최근 가격은 상승 흐름을 이어가고 있어요.',침체기:'최근 가격은 하락 흐름을 이어가고 있어요.',
+    관망:'최근 가격은 큰 변화 없이 움직이고 있어요.'})[market.phase]||'';
+}
+async function requestFlow(region){
+  const response=await fetch('/api/cycle?region='+encodeURIComponent(region));
+  if(!response.ok)throw Error();
+  return response.json();
+}
+async function showRegionFlow(host,row){
+  const {region,region_id:ref}=row;
+  const token=Symbol();
+  host.flowToken=token;
+  host.replaceChildren();
+  if(!/^kb:\d{10}$/.test(ref))return;
+  host.textContent='가격 흐름 확인 중…';
+  try{
+    const d=await requestFlow(region);
+    if(host.flowToken!==token||!host.isConnected)return;
+    if(!flowReady(d,region,ref)){
+      host.textContent=d.region===region && d.status==='held'?'새 주간 가격 자료를 기다리고 있어요.':'현재 지역의 가격 흐름을 확인할 수 없어요.';
+      return;
+    }
+    host.innerHTML=flowRows(d)+'<button type="button" class="brief-link" aria-label="'+esc(region)+' 시장 흐름 근거 보기">'+
+      (d.asof!==meta?.last_date?'KB '+esc(d.asof)+' · ':'')+'근거 보기</button>';
+    host.querySelector('button').onclick=()=>openCycleGuide(region,ref);
+  }catch{
+    if(host.flowToken!==token||!host.isConnected)return;
+    host.innerHTML='<button type="button" class="brief-link">가격 흐름 다시 확인</button>';
+    host.querySelector('button').onclick=()=>showRegionFlow(host,row);
+  }
 }
 async function briefCycle(){
   const host=document.getElementById('briefCycle'), version=++brief.cycleVersion;
@@ -3376,26 +3435,23 @@ async function briefCycle(){
   }
   host.textContent=scope+' 시장 흐름을 불러오는 중…';
   try{
-    const response=await fetch('/api/cycle?region='+encodeURIComponent(scope));
-    if(!response.ok)throw Error();
-    const d=await response.json();
+    const d=await requestFlow(scope);
     if(version!==brief.cycleVersion)return;
-    if(d.region!==scope||d.status!=='ready'||!d.phase||!Number.isFinite(d.price?.mom)){
+    if(!flowReady(d,scope)){
       host.innerHTML='<p>'+esc(scope)+' 시장 국면은 새 주간 자료를 기다리고 있어요.'+
-        (d.asof?' 마지막 관측 '+esc(d.asof):'')+'</p>';
+        (d?.region===scope&&d.asof?' 마지막 관측 '+esc(d.asof):'')+'</p>';
       return;
     }
-    const {trend,context}=priceTrend(d);
-    const change=d.price.accel;
-    const delta=Number.isFinite(change)?(change===0?'직전 8주와 동일':
-      '직전 8주 대비 '+(change>0?'+':'')+change.toFixed(3)+'%p'):'';
-    const demand=Number.isFinite(d.demand?.now)?'<span>매수우위지수 <b>'+d.demand.now+' · '+esc(d.demand.dir)+'</b></span>':'';
-    host.innerHTML='<div class="brief-lead"><h3>'+esc(scope)+' <strong>'+esc(trend)+'</strong></h3>'+
-      '<p>'+esc(context)+'<br>최근 8주 평균 <b>'+briefPct(d.price.mom,3)+'/주</b>'+(delta?' · <span class="brief-delta">'+delta+'</span>':'')+'</p>'+
-      '<div class="brief-meta">'+demand+'<span>KB '+esc(d.asof)+' 기준'+
-        (d.next_release?' · 다음 발표 예정 '+esc(d.next_release.slice(5).replace('-','.')):'')+'</span></div>'+
-      '<button class="brief-link" type="button">시장 국면 산정 기준</button></div>'+briefChart(d.price.weekly);
-    host.querySelector('button').onclick=()=>{document.getElementById('cycleRegion').value=scope;openCycleGuide();};
+    const v=d.volume, f=d.early;
+    host.innerHTML='<div class="brief-lead"><h3>'+esc(scope)+' <strong>가격 '+esc(flowLabel(d.market.phase))+'</strong></h3>'+
+      '<p>현재 시장 · 최근 12회 주간 평균 <b>'+briefPct(d.market.recent,3)+'</b></p>'+flowProgress(d.market)+
+      '<dl class="flow-rows"><div><dt>조기 변화</dt><dd><strong>'+esc(flowLabel(f.phase))+'</strong>'+
+      flowProgress(f)+'<span>최근 8회 평균 '+briefPct(f.recent,3)+'</span></dd></div>'+
+      '<div><dt>거래량</dt><dd><strong>'+(v?esc(v.activity)+' · '+v.ratio.toFixed(2)+'배':'미확인')+'</strong>'+
+      '<span>'+(v?esc(flowPeriod(v.start,v.end))+' · 직전 12개월 대비':'가격만으로 4회 확인')+'</span></dd></div></dl>'+
+      '<div class="flow-foot"><span>KB '+esc(d.asof)+' 기준</span><button class="brief-link" type="button">계산 근거 보기</button></div></div>'+
+      briefChart(d.price?.weekly);
+    host.querySelector('button').onclick=()=>openCycleGuide(scope);
   }catch{
     if(version!==brief.cycleVersion)return;
     host.innerHTML='<p>시장 자료를 불러오지 못했어요. <button type="button" class="brief-link">다시 시도</button></p>';
@@ -3697,12 +3753,13 @@ async function showDistrictAsks(row,area,version){
 async function showBriefDistrict(row){
   const detail=document.getElementById('districtDetail'),version=++brief.tradeVersion;
   const area=brief.area, ref=row.region_id;
-  detail.innerHTML=briefExplanation(row)+'<div class="brief-head"><h4>'+esc(row.region)+' 단지</h4>'+
+  detail.innerHTML=briefExplanation(row)+'<div class="region-flow" aria-live="polite"></div><div class="brief-head"><h4>'+esc(row.region)+' 단지</h4>'+
     '<div class="area-choices" role="group" aria-label="전용면적 기준">'+[59,84].map(n=>
       '<button type="button" data-area="'+n+'" aria-pressed="'+(n===area)+'">'+n+'㎡</button>').join('')+'</div></div>'+
     '<div class="district-links"><button class="brief-link" type="button" id="districtWhy">판정 근거와 추세</button>'+
     '<button class="btn primary" type="button" id="districtListings">'+area+'㎡ ±5㎡ 매물 보기</button></div>'+
     '<div id="districtAsks" aria-live="polite" hidden></div><div id="districtSales" aria-live="polite"></div>';
+  showRegionFlow(detail.querySelector('.region-flow'),row);
   detail.querySelectorAll('[data-area]').forEach(b=>b.onclick=()=>{
     brief.area=Number(b.dataset.area);
     if(atlasArea){atlasArea=brief.area;renderBriefDistricts();}
@@ -4851,39 +4908,41 @@ function renderGlossary(){
 let _cycleGuideGeneration=0;
 async function loadCycle(){
   const generation=++_cycleGuideGeneration;
-  const region=document.getElementById('cycleRegion').value;
+  const selector=document.getElementById('cycleRegion'),region=selector.value;
+  const ref=selector.selectedOptions[0]?.dataset.ref;
   const now=document.getElementById('cycleNow'), grid=document.getElementById('cyclePhases');
-  now.innerHTML='<div style="color:var(--dim)">국면 분석 중…</div>'; grid.innerHTML='';
-  document.getElementById('cycleGraph').innerHTML='';
-  document.getElementById('cycleInsight').innerHTML='';
-  let d; try{
-    const response=await fetch('/api/cycle?region='+encodeURIComponent(region));
-    if(!response.ok) throw new Error('cycle unavailable');
-    d=await response.json();
-  }catch(e){ if(generation===_cycleGuideGeneration) now.innerHTML='<div role="status" style="color:#dc2626">국면 자료를 불러오지 못했습니다.</div>'; return; }
-  if(generation!==_cycleGuideGeneration) return;
-  if(d?.status!=='ready'||!d.phase||d.region!==region){
+  now.textContent='가격 흐름 확인 중…'; grid.replaceChildren();
+  document.getElementById('cycleGraph').replaceChildren();
+  document.getElementById('cycleInsight').replaceChildren();
+  let d;
+  try{ d=await requestFlow(region); }
+  catch{
+    if(generation===_cycleGuideGeneration){
+      now.innerHTML='<button class="brief-link" type="button">시장 자료 다시 불러오기</button>';
+      now.querySelector('button').onclick=loadCycle;
+    }
+    return;
+  }
+  if(generation!==_cycleGuideGeneration)return;
+  if(!flowReady(d,region,ref)){
     now.innerHTML=_cycleUnavailableHtml(d?.region&&d.region!==region?null:d);
     return;
   }
-  const basis=d.phase_basis;
-  const comparison=Number.isFinite(basis?.recent)&&Number.isFinite(basis.previous)?
-    '<p>주당 평균 변동률은 직전 '+Number(basis.previous_count)+'회 <b>'+briefPct(basis.previous,3)+
-    '</b>에서 최근 26회 <b>'+briefPct(basis.recent,3)+'</b>로 바뀌었어요.</p>':'';
-  const {trend,changed}=priceTrend(d);
-  const recent=d.latest_price_phase;
-  now.innerHTML='<h4>'+esc(region)+' · '+esc(trend)+'</h4><p>KB 주간 아파트 매매가격 기준 · '+esc(d.asof)+'</p>'+comparison+
-    (changed?'<p>'+esc(recent.since)+'부터 '+recent.count+'회 연속 '+esc(recent.phase)+' 기준에 해당합니다. 장기 국면은 짧은 변화를 걸러내기 때문에 아직 '+esc(d.phase)+'로 표시됩니다.</p>':
-      '<p>장기 국면은 '+esc(d.phase)+'입니다.</p>');
+  const v=d.volume, basis=d.phase_basis;
+  now.innerHTML='<h4>'+esc(region)+' · 가격 '+esc(flowLabel(d.market.phase))+'</h4>'+
+    '<p>'+esc(flowExplain(d))+'</p>'+flowRows(d,true)+
+    '<p class="flow-source"><span>KB 매매가격 · '+esc(d.asof)+' 기준</span>'+(d.next_release?'<span>다음 발표 예정 '+esc(d.next_release)+'</span>':'')+'</p>'+
+    (v?'<p class="flow-source"><span>'+esc(v.source)+' · '+esc(v.checked_on)+' 집계</span><span>해제 거래 제외</span></p>':'');
   document.getElementById('cycleGraph').innerHTML=briefChart(d.price?.weekly);
-  document.getElementById('cycleInsight').innerHTML=cycleInsight(recent?.phase||d.phase);
-  grid.innerHTML='<h4>최근 흐름과 국면이 왜 다를까요?</h4>'+
-    '<p>막대는 전주 대비 가격지수의 변화입니다. 0% 위에서 막대가 낮아지면 가격은 오르지만 상승폭이 줄었다는 뜻이에요. 거래 건수는 국면 계산에 쓰지 않습니다.</p>'+
-    '<p>8주 평균은 단기 흐름입니다. 가격 국면은 최근 26회와 직전 최대 26회의 주간 변동률 평균을 비교해요.</p>'+
-    '<details><summary>다섯 국면을 나누는 기준</summary>'+
-    '<p>주당 평균 변동률의 절댓값이 0.03% 미만이면 관망입니다. 그 밖에 가격이 오르면 상승기, 내리면 침체기로 봅니다.</p>'+
-    '<p>상승 폭이 이전보다 0.02%p 넘게 줄면 후퇴기, 하락 폭이 0.02%p 넘게 줄면 회복기로 구분합니다.</p>'+
-    '<p>장기 국면은 새 흐름이 20회 미만이면 이전 국면을 유지합니다. 최근 관망이 4회 이상 이어지면 따로 표시합니다. 관측이 빠진 주는 건너뜁니다.</p></details>';
+  document.getElementById('cycleInsight').innerHTML=cycleInsight(d.market.phase);
+  grid.innerHTML='<h4>두 흐름은 어떻게 다른가요?</h4>'+
+    '<p><b>현재 시장</b>은 최근 12회와 직전 12회의 평균 가격 변동률을 비교해요. 같은 흐름이 4회 연속 나타나면 바꿔요.</p>'+
+    '<p><b>조기 변화</b>는 8회씩 비교해요. 거래가 위축되면서 가격이 내리거나 상승폭이 줄면 2회부터 반영해요. 거래가 활발해지면서 가격이 오르거나 하락폭이 줄 때도 같아요. 다른 경우에는 4회가 필요해요.</p>'+
+    '<p>거래량은 월말부터 35일이 지난 최근 3개월의 월평균을 직전 12개월 월평균과 비교해요. 0.8배 미만은 위축, 1.2배 이상은 활발로 봐요.</p>'+
+    '<details><summary>가격 기준과 장기 차트 비교</summary>'+
+    '<p>주당 평균이 −0.03%보다 크고 +0.03%보다 작으면 보합이에요. 그 밖에는 상승과 하락으로 구분하고, 변동 폭이 직전보다 0.02%p 넘게 줄면 둔화 또는 축소로 표시해요.</p>'+
+    (basis?'<p>직전 '+Number(basis.previous_count)+'회 '+briefPct(basis.previous,3)+' → 최근 26회 '+briefPct(basis.recent,3)+'/주</p>':'')+
+    '<p>과거 차트는 26회 평균으로 계산하고 20회 미만의 짧은 흐름은 앞 구간에 합쳐요. 마지막 보합 구간은 4회부터 표시해요. 현재 시장과 조기 변화는 이 병합을 적용하지 않아요.</p></details>';
 }
 function _cycleUnavailableHtml(d){
   if(d?.status==='held') return `<section style="border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--panel)" role="status">
@@ -4900,7 +4959,7 @@ function cycleInsight(phase){
     침체기:'가격 약세가 이어지는 구간입니다. 급매라도 거래 근거와 자금 여력을 따로 검증하세요.',
     관망:'뚜렷한 방향이 없어 시기만으로 매수·매도를 판단하기 어렵습니다. 지역과 단지의 최근 실거래, 자금 부담을 함께 보세요.'}[phase]||'';
   return '<h4>이 국면에서 살펴볼 것</h4><p>'+esc(now)+'</p>'+
-    '<p>국면은 지역의 과거 흐름을 요약합니다. 개별 단지의 다음 가격은 예측할 수 없어요.</p>';
+    '<p>거래량은 조기 변화의 확인 기간에만 반영해요. 매수·매도 등급은 별도로 계산하며, 이 흐름만으로 개별 단지의 다음 가격을 예측할 수 없어요.</p>';
 }
 function redevTab(name){
   ['screener','stages','calc','zones'].forEach(n=>
@@ -8111,6 +8170,7 @@ async function selectRegion(region, focusHeading=false){
   document.getElementById('signalSummary').replaceChildren();
   document.getElementById('haesolPanel').textContent = '판정 근거를 확인하고 있습니다…';
   document.getElementById('signalPanelTrend').scrollTop=0;
+  showRegionFlow(document.getElementById('signalFlow'),r);
   window.SignalV2?.paintRegion(region, r.region_id);
 }
 let sigMap=null, _gradeDraw=Promise.resolve();
@@ -8532,7 +8592,18 @@ async function toggleCycleOverlay(){
   if(_lastM) drawChart(selected, _lastM, _lastSig);
   _updOvlBtn();
 }
-function openCycleGuide(){ loadCycle(); document.getElementById('cycleGuideDlg').showModal(); }
+function openCycleGuide(region=brief.scope,ref){
+  const selector=document.getElementById('cycleRegion'), dlg=document.getElementById('cycleGuideDlg');
+  selector.querySelector('[data-ref]')?.remove();
+  if(ref&&!['서울','경기','인천'].includes(region)){
+    const option=new Option(region,region);
+    option.dataset.ref=ref;
+    selector.add(option);
+  }
+  selector.value=region;
+  if(!selector.value)selector.value='서울';
+  loadCycle(); dlg.showModal(); dlg.scrollTop=0;
+}
 async function toggleHist(){
   _showHist=!_showHist;
   document.getElementById('histBtn').classList.toggle('on', _showHist);

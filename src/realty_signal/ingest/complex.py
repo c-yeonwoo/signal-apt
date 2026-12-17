@@ -39,6 +39,14 @@ def _items_parallel(base: str, lawd5: str, key: str, yms: list[str], *, backgrou
     with ThreadPoolExecutor(max_workers=2 if background else 4) as ex:
         for items in ex.map(load, yms):
             out.extend(items)
+    if base == _TRADE and len(yms) >= 16 and not lawd5.startswith("11"):
+        from realty_signal.services.cycle_volume import save_district
+        import sqlite3
+        try:
+            save_district(lawd5, yms, out)
+        except sqlite3.Error:
+            # Optional aggregate cache must not prevent a successful complex lookup.
+            pass
     return out
 
 
