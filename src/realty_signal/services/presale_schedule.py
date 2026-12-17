@@ -25,8 +25,18 @@ def milestones(row: dict) -> list[dict]:
     ranked = ranked_days(row)
     by_rank_day = {}
     for name, day in ranked.items():
-        rank, area = name.split(" ", 1)
+        rank, _, area = name.partition(" ")
+        window = (row.get("순위별기간") or {}).get(name)
+        if not area or window:
+            continue
         by_rank_day.setdefault((rank, day), []).append(area)
+    for name, window in (row.get("순위별기간") or {}).items():
+        rank, _, area = name.partition(" ")
+        a, b = valid_day(window.get("시작")), valid_day(window.get("종료"))
+        if a:
+            by_rank_day.setdefault((rank, a), []).append(area+(" 시작" if a != b else ""))
+        if b and b != a:
+            by_rank_day.setdefault((rank, b), []).append(area+" 마감")
     events = [{"date": day, "label": rank + " · " + "·".join(areas)}
               for (rank, day), areas in by_rank_day.items()]
     for label, begin, end in WINDOWS:
@@ -34,6 +44,8 @@ def milestones(row: dict) -> list[dict]:
         if first and last and first > last:
             continue
         if label == "청약 접수":
+            if row.get("순위별기간"):
+                continue
             # Generic bounds can coincide with the special or rank-specific dates.
             known = {e["date"] for e in events}
             if first in known:

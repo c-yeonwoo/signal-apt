@@ -1,0 +1,679 @@
+{
+  "APT": {
+    "notices": [
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2027-01-04",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-21",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2027-01-04",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-21",
+        "GNRL_RNK1_ETC_GG_ENDDE": "2027-01-04",
+        "GNRL_RNK1_ETC_GG_RCPTDE": "2026-12-21",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2027-01-05",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2027-01-05",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2027-01-05",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2027-01-05",
+        "GNRL_RNK2_ETC_GG_ENDDE": "2027-01-05",
+        "GNRL_RNK2_ETC_GG_RCPTDE": "2027-01-05",
+        "HOUSE_DTL_SECD_NM": "국민",
+        "HOUSE_MANAGE_NO": "2026000644",
+        "HOUSE_NM": "시흥거모지구 A-10블록 공공분양주택(본청약)",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "경기도 시흥시 거모동, 군자동 일원 시흥거모 공공주택지구내 A-10블록",
+        "PBLANC_NO": "2026000644",
+        "RCEPT_BGNDE": "2026-12-21",
+        "RCEPT_ENDDE": "2027-01-05",
+        "RCRIT_PBLANC_DE": "2026-12-11",
+        "SUBSCRPT_AREA_CODE_NM": "경기"
+      },
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-21",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-21",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-21",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-21",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-22",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-22",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-22",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-22",
+        "HOUSE_DTL_SECD_NM": "민영",
+        "HOUSE_MANAGE_NO": "2026000635",
+        "HOUSE_NM": "시흥 은계 에피트(조합원 취소분)(2회차)",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "경기도 시흥시 은행동 289-31번지 일원",
+        "PBLANC_NO": "2026000635",
+        "RCEPT_BGNDE": "2026-12-21",
+        "RCEPT_ENDDE": "2026-12-22",
+        "RCRIT_PBLANC_DE": "2026-12-11",
+        "SUBSCRPT_AREA_CODE_NM": "경기"
+      },
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-22",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-22",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-23",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-23",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-24",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-24",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-24",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-24",
+        "HOUSE_DTL_SECD_NM": "민영",
+        "HOUSE_MANAGE_NO": "2026000610",
+        "HOUSE_NM": "남한산성입구역 한신더휴 아르크엘",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "경기도 성남시 중원구 금광동 4071번지 일원",
+        "PBLANC_NO": "2026000610",
+        "RCEPT_BGNDE": "2026-12-21",
+        "RCEPT_ENDDE": "2026-12-24",
+        "RCRIT_PBLANC_DE": "2026-12-11",
+        "SPSPLY_RCEPT_BGNDE": "2026-12-21",
+        "SPSPLY_RCEPT_ENDDE": "2026-12-21",
+        "SUBSCRPT_AREA_CODE_NM": "경기"
+      },
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-16",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-15",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-16",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-15",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-18",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-17",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-18",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-17",
+        "HOUSE_DTL_SECD_NM": "국민",
+        "HOUSE_MANAGE_NO": "2026000621",
+        "HOUSE_NM": "의정부법조타운지구 S1블록 공공분양주택",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "경기도 의정부시 고산동 698번지 일원 의정부법조타운 공공주택지구 내 S1블록",
+        "PBLANC_NO": "2026000621",
+        "RCEPT_BGNDE": "2026-12-15",
+        "RCEPT_ENDDE": "2026-12-18",
+        "RCRIT_PBLANC_DE": "2026-12-04",
+        "SUBSCRPT_AREA_CODE_NM": "경기"
+      },
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-16",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-15",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-16",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-15",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-18",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-17",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-18",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-17",
+        "HOUSE_DTL_SECD_NM": "국민",
+        "HOUSE_MANAGE_NO": "2026000617",
+        "HOUSE_NM": "의정부법조타운지구 S3블록 공공분양주택",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 내 S3블록",
+        "PBLANC_NO": "2026000617",
+        "RCEPT_BGNDE": "2026-12-15",
+        "RCEPT_ENDDE": "2026-12-18",
+        "RCRIT_PBLANC_DE": "2026-12-04",
+        "SUBSCRPT_AREA_CODE_NM": "경기"
+      },
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-16",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-16",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-16",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-16",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-17",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-17",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-17",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-17",
+        "HOUSE_DTL_SECD_NM": "민영",
+        "HOUSE_MANAGE_NO": "2026000595",
+        "HOUSE_NM": "용인반도체클러스터 라온프라이빗 파크원",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "경기도 용인시 처인구 원삼면 용인반도체클러스터 일반산업단지 D2BL",
+        "PBLANC_NO": "2026000595",
+        "RCEPT_BGNDE": "2026-12-14",
+        "RCEPT_ENDDE": "2026-12-17",
+        "RCRIT_PBLANC_DE": "2026-12-04",
+        "SPSPLY_RCEPT_BGNDE": "2026-12-14",
+        "SPSPLY_RCEPT_ENDDE": "2026-12-15",
+        "SUBSCRPT_AREA_CODE_NM": "경기"
+      },
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-14",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-14",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-14",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-14",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-15",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-15",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-15",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-15",
+        "HOUSE_DTL_SECD_NM": "민영",
+        "HOUSE_MANAGE_NO": "2026000619",
+        "HOUSE_NM": "용인 양지 서희스타힐스 하이뷰(조합원취소분)(2회차)",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "경기도 용인시 처인구 양지읍 양지리 산105-8번지 일원",
+        "PBLANC_NO": "2026000619",
+        "RCEPT_BGNDE": "2026-12-14",
+        "RCEPT_ENDDE": "2026-12-15",
+        "RCRIT_PBLANC_DE": "2026-12-03",
+        "SUBSCRPT_AREA_CODE_NM": "경기"
+      },
+      {
+        "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-15",
+        "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-15",
+        "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-16",
+        "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-16",
+        "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-17",
+        "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-17",
+        "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-17",
+        "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-17",
+        "HOUSE_DTL_SECD_NM": "민영",
+        "HOUSE_MANAGE_NO": "2026000547",
+        "HOUSE_NM": "서초 롯데캐슬 아트팰리스",
+        "HOUSE_SECD_NM": "APT",
+        "HSSPLY_ADRES": "서울특별시 서초구 서초동 1448번지",
+        "PBLANC_NO": "2026000547",
+        "RCEPT_BGNDE": "2026-12-14",
+        "RCEPT_ENDDE": "2026-12-17",
+        "RCRIT_PBLANC_DE": "2026-12-03",
+        "SPSPLY_RCEPT_BGNDE": "2026-12-14",
+        "SPSPLY_RCEPT_ENDDE": "2026-12-14",
+        "SUBSCRPT_AREA_CODE_NM": "서울"
+      }
+    ],
+    "types": {
+      "2026000547": [
+        {
+          "HOUSE_MANAGE_NO": "2026000547",
+          "HOUSE_TY": "035.3230 ",
+          "LFE_FRST_HSHLDCO": 1,
+          "LTTOT_TOP_AMOUNT": "88350",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000547",
+          "SUPLY_AR": "61.1484",
+          "SUPLY_HSHLDCO": 16
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000547",
+          "HOUSE_TY": "037.9190A",
+          "LFE_FRST_HSHLDCO": 1,
+          "LTTOT_TOP_AMOUNT": "101820",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000547",
+          "SUPLY_AR": "66.2614",
+          "SUPLY_HSHLDCO": 16
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000547",
+          "HOUSE_TY": "037.8344B",
+          "LFE_FRST_HSHLDCO": 2,
+          "LTTOT_TOP_AMOUNT": "101970",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000547",
+          "SUPLY_AR": "65.7102",
+          "SUPLY_HSHLDCO": 19
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000547",
+          "HOUSE_TY": "037.6645C",
+          "LFE_FRST_HSHLDCO": 1,
+          "LTTOT_TOP_AMOUNT": "100480",
+          "MODEL_NO": "04",
+          "PBLANC_NO": "2026000547",
+          "SUPLY_AR": "65.0711",
+          "SUPLY_HSHLDCO": 14
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000547",
+          "HOUSE_TY": "039.9628B",
+          "LFE_FRST_HSHLDCO": 2,
+          "LTTOT_TOP_AMOUNT": "109260",
+          "MODEL_NO": "05",
+          "PBLANC_NO": "2026000547",
+          "SUPLY_AR": "68.4173",
+          "SUPLY_HSHLDCO": 18
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000547",
+          "HOUSE_TY": "046.7159 ",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "117340",
+          "MODEL_NO": "06",
+          "PBLANC_NO": "2026000547",
+          "SUPLY_AR": "80.2139",
+          "SUPLY_HSHLDCO": 9
+        }
+      ],
+      "2026000595": [
+        {
+          "HOUSE_MANAGE_NO": "2026000595",
+          "HOUSE_TY": "059.9800A",
+          "LFE_FRST_HSHLDCO": 36,
+          "LTTOT_TOP_AMOUNT": "43950",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000595",
+          "SUPLY_AR": "80.5753",
+          "SUPLY_HSHLDCO": 9
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000595",
+          "HOUSE_TY": "059.9800B",
+          "LFE_FRST_HSHLDCO": 24,
+          "LTTOT_TOP_AMOUNT": "43000",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000595",
+          "SUPLY_AR": "80.7653",
+          "SUPLY_HSHLDCO": 3
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000595",
+          "HOUSE_TY": "084.9800 ",
+          "LFE_FRST_HSHLDCO": 38,
+          "LTTOT_TOP_AMOUNT": "56130",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000595",
+          "SUPLY_AR": "112.6637",
+          "SUPLY_HSHLDCO": 8
+        }
+      ],
+      "2026000610": [
+        {
+          "HOUSE_MANAGE_NO": "2026000610",
+          "HOUSE_TY": "015.9900 ",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "19540",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000610",
+          "SUPLY_AR": "22.5000",
+          "SUPLY_HSHLDCO": 1
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000610",
+          "HOUSE_TY": "059.9900 ",
+          "LFE_FRST_HSHLDCO": 1,
+          "LTTOT_TOP_AMOUNT": "116310",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000610",
+          "SUPLY_AR": "82.5000",
+          "SUPLY_HSHLDCO": 11
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000610",
+          "HOUSE_TY": "075.9900A",
+          "LFE_FRST_HSHLDCO": 1,
+          "LTTOT_TOP_AMOUNT": "129270",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000610",
+          "SUPLY_AR": "102.7000",
+          "SUPLY_HSHLDCO": 8
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000610",
+          "HOUSE_TY": "075.9900B",
+          "LFE_FRST_HSHLDCO": 3,
+          "LTTOT_TOP_AMOUNT": "126700",
+          "MODEL_NO": "04",
+          "PBLANC_NO": "2026000610",
+          "SUPLY_AR": "102.1900",
+          "SUPLY_HSHLDCO": 18
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000610",
+          "HOUSE_TY": "084.9900A",
+          "LFE_FRST_HSHLDCO": 1,
+          "LTTOT_TOP_AMOUNT": "138360",
+          "MODEL_NO": "05",
+          "PBLANC_NO": "2026000610",
+          "SUPLY_AR": "114.5000",
+          "SUPLY_HSHLDCO": 2
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000610",
+          "HOUSE_TY": "084.9900B",
+          "LFE_FRST_HSHLDCO": 2,
+          "LTTOT_TOP_AMOUNT": "140380",
+          "MODEL_NO": "06",
+          "PBLANC_NO": "2026000610",
+          "SUPLY_AR": "113.8000",
+          "SUPLY_HSHLDCO": 18
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000610",
+          "HOUSE_TY": "104.9900 ",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "149330",
+          "MODEL_NO": "07",
+          "PBLANC_NO": "2026000610",
+          "SUPLY_AR": "140.3900",
+          "SUPLY_HSHLDCO": 14
+        }
+      ],
+      "2026000617": [
+        {
+          "HOUSE_MANAGE_NO": "2026000617",
+          "HOUSE_TY": "059.0000A",
+          "LFE_FRST_HSHLDCO": 40,
+          "LTTOT_TOP_AMOUNT": "44831",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000617",
+          "SUPLY_AR": "81.4736",
+          "SUPLY_HSHLDCO": 70
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000617",
+          "HOUSE_TY": "059.0000B",
+          "LFE_FRST_HSHLDCO": 21,
+          "LTTOT_TOP_AMOUNT": "44794",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000617",
+          "SUPLY_AR": "81.4057",
+          "SUPLY_HSHLDCO": 38
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000617",
+          "HOUSE_TY": "081.0000A",
+          "LFE_FRST_HSHLDCO": 13,
+          "LTTOT_TOP_AMOUNT": "59352",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000617",
+          "SUPLY_AR": "111.1992",
+          "SUPLY_HSHLDCO": 20
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000617",
+          "HOUSE_TY": "081.0000B",
+          "LFE_FRST_HSHLDCO": 7,
+          "LTTOT_TOP_AMOUNT": "59374",
+          "MODEL_NO": "04",
+          "PBLANC_NO": "2026000617",
+          "SUPLY_AR": "111.2399",
+          "SUPLY_HSHLDCO": 11
+        }
+      ],
+      "2026000619": [
+        {
+          "HOUSE_MANAGE_NO": "2026000619",
+          "HOUSE_TY": "059.9671A",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "43100",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000619",
+          "SUPLY_AR": "82.4639",
+          "SUPLY_HSHLDCO": 2
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000619",
+          "HOUSE_TY": "059.9960B",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "41900",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000619",
+          "SUPLY_AR": "83.0805",
+          "SUPLY_HSHLDCO": 1
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000619",
+          "HOUSE_TY": "069.9865A",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "47000",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000619",
+          "SUPLY_AR": "95.6338",
+          "SUPLY_HSHLDCO": 1
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000619",
+          "HOUSE_TY": "084.9999A",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "56200",
+          "MODEL_NO": "04",
+          "PBLANC_NO": "2026000619",
+          "SUPLY_AR": "115.7877",
+          "SUPLY_HSHLDCO": 1
+        }
+      ],
+      "2026000621": [
+        {
+          "HOUSE_MANAGE_NO": "2026000621",
+          "HOUSE_TY": "059.0000A",
+          "LFE_FRST_HSHLDCO": 29,
+          "LTTOT_TOP_AMOUNT": "44807",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000621",
+          "SUPLY_AR": "83.3736",
+          "SUPLY_HSHLDCO": 49
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000621",
+          "HOUSE_TY": "059.0000B",
+          "LFE_FRST_HSHLDCO": 11,
+          "LTTOT_TOP_AMOUNT": "44770",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000621",
+          "SUPLY_AR": "83.3041",
+          "SUPLY_HSHLDCO": 20
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000621",
+          "HOUSE_TY": "074.0000A",
+          "LFE_FRST_HSHLDCO": 6,
+          "LTTOT_TOP_AMOUNT": "54283",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000621",
+          "SUPLY_AR": "104.1301",
+          "SUPLY_HSHLDCO": 8
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000621",
+          "HOUSE_TY": "084.0000A",
+          "LFE_FRST_HSHLDCO": 8,
+          "LTTOT_TOP_AMOUNT": "61581",
+          "MODEL_NO": "04",
+          "PBLANC_NO": "2026000621",
+          "SUPLY_AR": "118.1300",
+          "SUPLY_HSHLDCO": 11
+        }
+      ],
+      "2026000635": [
+        {
+          "HOUSE_MANAGE_NO": "2026000635",
+          "HOUSE_TY": "039.1570 ",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "30977",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000635",
+          "SUPLY_AR": "54.8990",
+          "SUPLY_HSHLDCO": 1
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000635",
+          "HOUSE_TY": "048.8190 ",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "36500",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000635",
+          "SUPLY_AR": "68.7140",
+          "SUPLY_HSHLDCO": 1
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000635",
+          "HOUSE_TY": "059.0050B",
+          "LFE_FRST_HSHLDCO": 0,
+          "LTTOT_TOP_AMOUNT": "44600",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000635",
+          "SUPLY_AR": "83.5460",
+          "SUPLY_HSHLDCO": 1
+        }
+      ],
+      "2026000644": [
+        {
+          "HOUSE_MANAGE_NO": "2026000644",
+          "HOUSE_TY": "051.0000A",
+          "LFE_FRST_HSHLDCO": 2,
+          "LTTOT_TOP_AMOUNT": "40534",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026000644",
+          "SUPLY_AR": "73.3102",
+          "SUPLY_HSHLDCO": 3
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000644",
+          "HOUSE_TY": "059.0000A",
+          "LFE_FRST_HSHLDCO": 7,
+          "LTTOT_TOP_AMOUNT": "46665",
+          "MODEL_NO": "02",
+          "PBLANC_NO": "2026000644",
+          "SUPLY_AR": "84.3130",
+          "SUPLY_HSHLDCO": 12
+        },
+        {
+          "HOUSE_MANAGE_NO": "2026000644",
+          "HOUSE_TY": "059.0000B",
+          "LFE_FRST_HSHLDCO": 7,
+          "LTTOT_TOP_AMOUNT": "47048",
+          "MODEL_NO": "03",
+          "PBLANC_NO": "2026000644",
+          "SUPLY_AR": "83.5936",
+          "SUPLY_HSHLDCO": 12
+        }
+      ]
+    }
+  },
+  "OPT": {
+    "notices": [
+      {
+        "HOUSE_MANAGE_NO": "2026940273",
+        "HOUSE_NM": "서울대벤처타운역 푸르지오",
+        "HOUSE_SECD_NM": "임의공급",
+        "HSSPLY_ADRES": "서울특별시 관악구 신림동 316-62번지 일대",
+        "PBLANC_NO": "2026940273",
+        "RCRIT_PBLANC_DE": "20261210",
+        "SUBSCRPT_AREA_CODE_NM": "서울",
+        "SUBSCRPT_RCEPT_BGNDE": "20261214",
+        "SUBSCRPT_RCEPT_ENDDE": "20261214"
+      }
+    ],
+    "types": {
+      "2026940273": [
+        {
+          "HOUSE_MANAGE_NO": "2026940273",
+          "HOUSE_TY": "084.9843A",
+          "LTTOT_TOP_AMOUNT": "93,796",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026940273",
+          "SUPLY_HSHLDCO": 1
+        }
+      ]
+    }
+  },
+  "Remndr": {
+    "notices": [
+      {
+        "HOUSE_MANAGE_NO": "2026910308",
+        "HOUSE_NM": "화성 향남 롯데캐슬 시그니처",
+        "HOUSE_SECD_NM": "무순위",
+        "HSSPLY_ADRES": "경기도 화성시 만세구 향남읍 상신리 산 13-13 일원",
+        "PBLANC_NO": "2026910308",
+        "RCRIT_PBLANC_DE": "2026-12-02",
+        "SUBSCRPT_AREA_CODE_NM": "경기",
+        "SUBSCRPT_RCEPT_BGNDE": "2026-12-08",
+        "SUBSCRPT_RCEPT_ENDDE": "2026-12-08"
+      },
+      {
+        "GNRL_RCEPT_BGNDE": "2026-12-02",
+        "GNRL_RCEPT_ENDDE": "2026-12-02",
+        "HOUSE_MANAGE_NO": "2026930047",
+        "HOUSE_NM": "청량리 롯데캐슬 하이루체",
+        "HOUSE_SECD_NM": "불법행위 재공급",
+        "HSSPLY_ADRES": "서울특별시 동대문구 청량리동 199번지 일원",
+        "PBLANC_NO": "2026930047",
+        "RCRIT_PBLANC_DE": "2026-11-26",
+        "SUBSCRPT_AREA_CODE_NM": "서울",
+        "SUBSCRPT_RCEPT_BGNDE": "2026-12-02",
+        "SUBSCRPT_RCEPT_ENDDE": "2026-12-02"
+      }
+    ],
+    "types": {
+      "2026910308": [
+        {
+          "HOUSE_MANAGE_NO": "2026910308",
+          "HOUSE_TY": "084.4447D",
+          "LTTOT_TOP_AMOUNT": "53900",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026910308",
+          "SUPLY_AR": null,
+          "SUPLY_HSHLDCO": 37
+        }
+      ],
+      "2026930047": [
+        {
+          "HOUSE_MANAGE_NO": "2026930047",
+          "HOUSE_TY": "059.9314B",
+          "LTTOT_TOP_AMOUNT": "82383",
+          "MODEL_NO": "01",
+          "PBLANC_NO": "2026930047",
+          "SUPLY_AR": "81.5514",
+          "SUPLY_HSHLDCO": 1
+        }
+      ]
+    }
+  },
+  "rank_day": {
+    "notice": {
+      "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-15",
+      "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-15",
+      "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-16",
+      "GNRL_RNK1_ETC_AREA_RCPTDE": "2026-12-16",
+      "GNRL_RNK2_CRSPAREA_ENDDE": "2026-12-17",
+      "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-12-17",
+      "GNRL_RNK2_ETC_AREA_ENDDE": "2026-12-17",
+      "GNRL_RNK2_ETC_AREA_RCPTDE": "2026-12-17",
+      "HOUSE_DTL_SECD_NM": "민영",
+      "HOUSE_MANAGE_NO": "2026000618",
+      "HOUSE_NM": "의왕역 한신더휴(조합원 취소분)",
+      "HOUSE_SECD_NM": "APT",
+      "HSSPLY_ADRES": "경기도 의왕시 삼동 244-1번지 일원",
+      "PBLANC_NO": "2026000618",
+      "RCEPT_BGNDE": "2026-12-14",
+      "RCEPT_ENDDE": "2026-12-17",
+      "RCRIT_PBLANC_DE": "2026-12-02",
+      "SPSPLY_RCEPT_BGNDE": "2026-12-14",
+      "SPSPLY_RCEPT_ENDDE": "2026-12-14",
+      "SUBSCRPT_AREA_CODE_NM": "경기"
+    },
+    "types": [
+      {
+        "HOUSE_MANAGE_NO": "2026000618",
+        "HOUSE_TY": "049.9881 ",
+        "LFE_FRST_HSHLDCO": 1,
+        "LTTOT_TOP_AMOUNT": "55700",
+        "MODEL_NO": "01",
+        "PBLANC_NO": "2026000618",
+        "SUPLY_AR": "70.2764",
+        "SUPLY_HSHLDCO": 1
+      },
+      {
+        "HOUSE_MANAGE_NO": "2026000618",
+        "HOUSE_TY": "059.9942A",
+        "LFE_FRST_HSHLDCO": 0,
+        "LTTOT_TOP_AMOUNT": "73500",
+        "MODEL_NO": "02",
+        "PBLANC_NO": "2026000618",
+        "SUPLY_AR": "84.0902",
+        "SUPLY_HSHLDCO": 2
+      },
+      {
+        "HOUSE_MANAGE_NO": "2026000618",
+        "HOUSE_TY": "074.9930 ",
+        "LFE_FRST_HSHLDCO": 0,
+        "LTTOT_TOP_AMOUNT": "86200",
+        "MODEL_NO": "03",
+        "PBLANC_NO": "2026000618",
+        "SUPLY_AR": "104.2502",
+        "SUPLY_HSHLDCO": 2
+      },
+      {
+        "HOUSE_MANAGE_NO": "2026000618",
+        "HOUSE_TY": "084.9956A",
+        "LFE_FRST_HSHLDCO": 0,
+        "LTTOT_TOP_AMOUNT": "96200",
+        "MODEL_NO": "04",
+        "PBLANC_NO": "2026000618",
+        "SUPLY_AR": "118.1551",
+        "SUPLY_HSHLDCO": 5
+      }
+    ]
+  }
+}
