@@ -2800,10 +2800,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.evaluate(()=>psKoreaDay(new Date('2026-12-31T15:00:00Z'))),'2027-01-01');
     await page.evaluate(()=>{
       const original=window.fetch;
-      let saved=null;
+      let saved=null, peerAttempts=0;
       window.fetch=async (url,opts={})=>{
         if(typeof url==='string'&&url.startsWith('/api/presale/peers?')){
           if(url!=='/api/presale/peers?house=77&notice=11&area=84')throw Error('unexpected query');
+          if(++peerAttempts===1 || peerAttempts>=3)return new Response(JSON.stringify({status:'pending'}));
           return new Response(JSON.stringify({status:'ready',dong:'테스트동',area:84,since:'2026-07',through:'2026-12-30',
             items:[{name:'비교단지',count:3,median:32500,through:'2026-12-15'}]}));
         }
@@ -2859,6 +2860,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await fundDialog.innerText(),/1억 2,000만원 부족/);
     await fundDialog.locator('.pf-market button').click();
     await fundDialog.getByText('3억 2,500만원',{exact:true}).waitFor();
+    await fundDialog.locator('.pf-market button').click();
+    await fundDialog.getByText(/실거래 수집이 길어지고 있습니다/).waitFor();
+    assert(await fundDialog.locator('.pf-market button').isEnabled());
     for(const width of [1280,360,320]){
       await page.setViewportSize({width,height:800});
       const dims=await fundDialog.evaluate(el=>[el.scrollWidth,el.clientWidth]);

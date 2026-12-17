@@ -99,5 +99,9 @@ def compare(house, notice, area):
     dong, code = parts[0], location["code"][:5]
     months = transaction_months(6)
     cache_key = f"presale_sales:v1:{code}:{dong}:{area}:{months[0]}"
-    result = _batch({"peers": (cache_key, _collect, (code, dong, area, months))})
+    # A timed-out wait does not cancel the shared six-month collection.
+    result = _batch(
+        {"peers": (cache_key, _collect, (code, dong, area, months))},
+        pending_result={"status": "pending"},
+    )
     return result.get("peers", {"status": "unavailable"})
