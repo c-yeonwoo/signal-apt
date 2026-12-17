@@ -7,7 +7,9 @@ load()      → KBWeekly  (캐시에서 즉시 로드)
 from __future__ import annotations
 
 import json
+from datetime import date
 from hashlib import sha256
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 import pandas as pd
@@ -101,27 +103,38 @@ def build(xlsx_path: str | Path, out: Path = CACHE_FILE) -> KBWeekly:
     return _save(kb_weekly.load(xlsx_path), out)
 
 
-def fetch(out: Path = CACHE_FILE, with_supply: bool = True) -> KBWeekly:
-    """KB 데이터허브에서 최신 지표(+입주물량)를 받아 캐시로 저장하고 반환."""
+def fetch(out: Path | None = None, with_supply: bool = True, *, not_before: date | None = None) -> KBWeekly:
+    """Stage the complete release before replacing the previous verified cache."""
+    out = out or CACHE_FILE
     kb = kb_datahub.fetch()
-    _save(kb, out)
-    if kb.codes:
-        CODES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CODES_FILE.write_text(json.dumps(kb.codes, ensure_ascii=False), encoding="utf-8")
-    if out == CACHE_FILE and kb.identity_verified and kb.codes:
-        manifest = {"version": IDENTITY_VERSION, "long_sha256": _digest(out),
-                    "codes_sha256": _digest(CODES_FILE)}
-        tmp = IDENTITY_FILE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(IDENTITY_FILE)
-    try:
-        MACRO_FILE.write_text(json.dumps(kb_datahub.fetch_macro(), ensure_ascii=False), encoding="utf-8")
-    except Exception:
-        pass
-    if with_supply and kb.codes:
-        supply = kb_supply.fetch_supply(kb.codes)
-        SUPPLY_FILE.parent.mkdir(parents=True, exist_ok=True)
-        supply.to_parquet(SUPPLY_FILE, index=False)
+    if out == CACHE_FILE and (out.exists() or not_before is not None):
+        previous = load(out) if out.exists() else None
+        kb_datahub.validate_release(kb, previous=previous, not_before=not_before)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out.parent) as folder:
+        stage = Path(folder)
+        prices, codes, identity = stage / "prices", stage / "codes", stage / "identity"
+        kb.long.to_parquet(prices, index=False)
+        codes.write_text(json.dumps(kb.codes, ensure_ascii=False), encoding="utf-8")
+        if out == CACHE_FILE:
+            manifest = {"version": IDENTITY_VERSION, "long_sha256": _digest(prices),
+                        "codes_sha256": _digest(codes)}
+            identity.write_text(json.dumps(manifest), encoding="utf-8")
+        try:
+            macro = kb_datahub.fetch_macro()
+        except Exception:
+            macro = None
+        if macro:
+            (stage / "macro").write_text(json.dumps(macro, ensure_ascii=False), encoding="utf-8")
+        if with_supply and kb.codes:
+            supply = kb_supply.fetch_supply(kb.codes)
+            if not supply.empty:
+                supply.to_parquet(stage / "supply", index=False)
+        for src, dst in ((stage / "macro", MACRO_FILE), (stage / "supply", SUPPLY_FILE),
+                         (codes, CODES_FILE), (prices, out), (identity, IDENTITY_FILE)):
+            if src.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                src.replace(dst)
     return kb
 
 

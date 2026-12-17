@@ -3280,7 +3280,7 @@ function rotationView(data, detail=false){
       Array.isArray(r.tier_avgs) && r.tier_avgs.length===5 &&
       r.tier_avgs.every((t,i)=>t['급지']==='ABCDE'[i] && Number.isFinite(t.avg_rise)) &&
       [0,1,2,3].includes(r.warning?.level);
-    if(!valid)return '<section class="tier-line">'+heading+'<span>가격대 자료 확인 중</span></section>';
+    if(!valid)return '<section class="tier-line"><div class="tier-heading">'+heading+'<span>가격대 자료 확인 중</span></div></section>';
     const past=data.status!=='ready'||r.status!=='ready';
     const w=r.warning, v=r.volume, bands=r.tier_avgs;
     const own=_GRADE_NAMES['ABCDE'.indexOf(r.local_tier||'?')];
@@ -3398,7 +3398,7 @@ async function showRegionFlow(host,row){
     if(host.flowToken!==token||!host.isConnected)return;
     if(!flowReady(d,region,ref)){
       const past=d.region===region && d.region_id===ref && d.status==='held';
-      host.textContent=past?'새 주간 가격 자료를 기다리고 있어요.':'현재 지역의 가격 흐름을 확인할 수 없어요.';
+      host.textContent=past?(kbPublicationText(d)||'새 주간 가격 자료를 기다리고 있어요.'):'현재 지역의 가격 흐름을 확인할 수 없어요.';
       if(past && d.rotation?.length){
         host.insertAdjacentHTML('beforeend','<button type="button" class="brief-link">지난 근거 보기</button>'+rotationView(d));
         host.querySelector('button').onclick=()=>openCycleGuide(region,ref);
@@ -3426,7 +3426,8 @@ async function briefCycle(){
     const d=await requestFlow(scope);
     if(version!==brief.cycleVersion)return;
     if(!flowReady(d,scope)){
-      host.innerHTML='<p>'+esc(scope)+' 시장 국면은 새 주간 자료를 기다리고 있어요.'+
+      const status=d?.region===scope&&d.status==='held'?kbPublicationText(d):'';
+      host.innerHTML=status?'<p>'+esc(status)+'</p>':'<p>'+esc(scope)+' 시장 국면은 새 주간 자료를 기다리고 있어요.'+
         (d?.region===scope&&d.asof?' 마지막 관측 '+esc(d.asof):'')+'</p>';
       if(d?.region===scope && d.status==='held' && d.rotation?.length){
         host.insertAdjacentHTML('beforeend','<button class="brief-link" type="button">지난 근거 보기</button>'+rotationView(d));
@@ -3921,8 +3922,22 @@ function weeklyObservationCurrent(d){
   if(d.kb_window)return d.kb_window.asof===d.as_of&&d.kb_window.current===true;
   return !(d.stale_days > 8);
 }
+function kbPublicationText(d){
+  const p=d?.publication;
+  const label=({waiting:'KB 주간 발표 대기',scheduled:'오늘 KB 주간 발표 예정',
+    partial:'KB 지표별 기준일·지역 범위 확인 중',failed:'KB 자동 수집 실패',
+    delayed:'KB 새 조사일 확인 중'})[p?.state];
+  if(!label)return '';
+  const checked=p.checked_kst?' · 마지막 확인 '+p.checked_kst:'';
+  const retry=({waiting:'30분마다 새 자료를 확인해요.',scheduled:'새 자료가 나오면 자동으로 반영해요.',
+    partial:'자료가 일치할 때까지 이전 기록만 보여드려요.',failed:'15분 뒤 자동으로 다시 시도해요.',
+    delayed:'최근 확인한 자료를 보여드려요.'})[p.state];
+  return label+checked+' · '+retry;
+}
 function _staleBanner(d){
   if(weeklyObservationCurrent(d)) return '';
+  const status=kbPublicationText(d);
+  if(status)return '<p class="hc-note">'+esc(status)+'</p>';
   const f = d.kb_fetch || {};
   const err = f.error;
   const days = d.stale_days;
@@ -4109,12 +4124,15 @@ async function _loadNotifyStatus(){
 
 async function _loadWeekly(){
   const wrap=document.getElementById('dashWeeklyWrap'); if(!wrap) return;
+  const request=wrap.weeklyRequest=Symbol();
   wrap.innerHTML=_dashCard(_dashH('이번 주 변화')+'<div style="color:var(--dim);font-size:14px">지난주와 비교하는 중…</div>');
   let d; try{
     const r=await fetch('/api/weekly-change');
     if(!r.ok) throw new Error('http '+r.status);
     d=await r.json();
+    if(wrap.weeklyRequest!==request)return;
   } catch(e){
+    if(wrap.weeklyRequest!==request)return;
     wrap.innerHTML=_weeklyQuiet('지난주와 비교할 데이터가 아직 없어요.');
     return;
   }
@@ -4169,8 +4187,9 @@ async function _loadWeekly(){
       +`<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden">${unverified.map(s=>_sigMoveRow(s,allMine.includes(s))).join('')}</div>`;
   }
   if(!weeklyObservationCurrent(d)){
-    wrap.innerHTML=_dashCard(_dashH('주간 변화 확인 보류')+stale+
-      `<p style="font-size:13px;color:var(--dim)">새 등급 변화를 확인할 수 없습니다. 아래 비교는 ${esc(d.as_of||'기준일 미확인')} 관측 당시의 기록입니다.</p>`+
+    const pending=['waiting','scheduled'].includes(d.publication?.state);
+    wrap.innerHTML=_dashCard(_dashH(pending?'이번 주 발표 대기':'주간 변화 확인 보류')+(pending?'':stale)+
+      `<p style="font-size:13px;color:var(--dim)">${pending?'월요일 조사 결과가 금요일에 발표되면 갱신해요.':'새 등급 변화를 확인할 수 없습니다.'} 아래는 ${esc(d.as_of||'기준일 미확인')} 조사 기준입니다.</p>`+
       _holdBlock(d.holds)+_dashMore('과거 비교 보기',detail));
     return;
   }
@@ -4919,9 +4938,10 @@ async function loadCycle(){
     '<p>과거 차트는 26회 평균으로 계산하고 20회 미만의 짧은 흐름은 앞 구간에 합쳐요. 마지막 보합 구간은 4회부터 표시해요. 현재 시장과 조기 변화는 이 병합을 적용하지 않아요.</p></details>';
 }
 function _cycleUnavailableHtml(d){
+  const pending=['waiting','scheduled'].includes(d?.publication?.state);
   if(d?.status==='held') return `<section style="border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--panel)" role="status">
-    <h3 style="margin:0 0 6px;font-size:17px">현재 국면 판단 보류</h3>
-    <p style="margin:0 0 6px">${esc(d.reason||'최근 KB 주간 자료를 확인하지 못했습니다.')}</p>
+    <h3 style="margin:0 0 6px;font-size:17px">${pending?'KB 주간 발표 대기':'현재 국면 판단 보류'}</h3>
+    <p style="margin:0 0 6px">${esc(pending?'KB는 월요일 기준으로 조사해 금요일에 발표합니다. 새 자료를 확인하면 자동으로 반영합니다.':d.reason||'최근 KB 주간 자료를 확인하지 못했습니다.')}</p>
     <p style="margin:0;color:var(--dim)">마지막 계산 국면 · ${esc(d.observed_phase||'미확인')} (${esc(d.asof||'기준일 미확인')} 관측, 과거 참고)</p>
   </section>`;
   return `<div role="status" style="color:var(--dim)">${esc(d?.reason||'국면을 계산할 주간 자료가 부족합니다.')}</div>`;
@@ -8468,7 +8488,7 @@ async function _fetchMarketData(){
   return {meta:freshMeta,signals,regime,macro};
 }
 function _marketRevision(meta){
-  return [meta?.last_date,meta?.signal_config_version,meta?.signal_guard_version,meta?.rotation_revision].join('|');
+  return [meta?.last_date,meta?.kb_revision,meta?.signal_config_version,meta?.signal_guard_version,meta?.rotation_revision].join('|');
 }
 function _defaultSignalRegion(){
   const query=document.getElementById('search').value.trim();
@@ -8485,8 +8505,12 @@ function _defaultSignalRegion(){
   return (allSignals.find(visible)||allSignals[0])?.region;
 }
 function _applyMarketData(data){
+  const revised=meta && (meta.last_date!==data.meta.last_date||meta.kb_revision!==data.meta.kb_revision);
   meta=data.meta; allSignals=data.signals;
-  if(document.body?.classList.contains('tab-dashboard'))renderMarketBrief();
+  if(document.body?.classList.contains('tab-dashboard')){
+    if(revised) loadDashboard();
+    else renderMarketBrief();
+  }
   _signalTrendRegion=null;
   document.getElementById('dateTxt').textContent = `KB 기준 ${meta.last_date}`;
   {
@@ -9894,7 +9918,8 @@ async function loadFreshness(){
   }
   box.innerHTML=`<div style="font-size:13px;font-weight:700;margin-bottom:2px">데이터 신선도 <span style="font-weight:400;font-size:11px;color:var(--dim)">· 소스별 최종 갱신</span></div>
     <div style="font-size:11px;color:var(--dim);margin-bottom:8px">분석 기준일 <b style="color:var(--txt)">${d['기준일']||'–'}</b> (KB 시장 시그널)</div>`
-    + (kbStatus==='stale' ? `<p class="v2-caution" style="font-size:11px;margin:0 0 8px">KB 관측 기준일이 ${kbAgeDays}일 전입니다. ${kbCheck?.changed===false?'최근 수집 확인에서도 새 관측일이 없었습니다. ':''}최신 공표를 확인하기 전까지 이 시그널을 현재 시장 상황으로 단정하지 마세요.</p>` :
+    + (d.publication ? '<p class="hc-note">'+esc(kbPublicationText(d))+'</p>' :
+       kbStatus==='stale' ? `<p class="v2-caution" style="font-size:11px;margin:0 0 8px">KB 관측 기준일이 ${kbAgeDays}일 전입니다. ${kbCheck?.changed===false?'최근 수집 확인에서도 새 관측일이 없었습니다. ':''}최신 공표를 확인하기 전까지 이 시그널을 현재 시장 상황으로 단정하지 마세요.</p>` :
        kbStatus==='unknown' ? '<p class="v2-caution" style="font-size:11px;margin:0 0 8px">KB 관측 기준일을 확인할 수 없습니다. 현재 시장 시그널로 판단하지 마세요.</p>' : '')
     + d.sources.map(s=>`<div style="display:flex;align-items:flex-start;gap:9px;padding:8px 0;border-bottom:1px solid var(--line)">
         <span style="width:8px;height:8px;border-radius:50%;background:${dot(s)};margin-top:5px;flex:none"></span>

@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from realty_signal import jsonx
 from realty_signal import auction, auth, buying_power, config, db, store
 from realty_signal.signals.engine import SignalConfig
-from realty_signal.time_kst import today_kst
+from realty_signal.time_kst import KST, today_kst
 
 log = logging.getLogger("realty_signal")
 
@@ -54,7 +54,8 @@ def _personal_listings_allowed(*, request: Request | None = None, uid: int | Non
 
 _REFRESH_EVERY_DAYS = 7   # 관측이 신선할 때의 KB 점검 간격
 _STALE_REFRESH_EVERY_DAYS = 0.25  # 관측이 지연되면 6시간마다 새 공표분 확인
-_REFRESH_RETRY_HOURS = 6  # 수집 실패 시 하루를 기다리지 않고 이만큼 뒤 재시도
+KB_RELEASE_POLL = 30 * 60  # 금요일에는 매매 지표 한 개만 먼저 확인
+KB_RETRY = 15 * 60
 
 # 수집 상태 kv 키 — **실패를 화면에서 볼 수 있게 하는 것이 목적이다.**
 # 예전엔 실패가 log.error 로만 남아, prod 컨테이너 로그를 못 보면 2주 내내 실패해도
@@ -82,13 +83,41 @@ def kb_fetch_health() -> dict:
     }
 
 
+def kb_publication(asof: str, today: date) -> dict | None:
+    """Only attach a successful check to the exact observation it verified."""
+    from realty_signal.signals.freshness import kb_window
+
+    window = kb_window(date.fromisoformat(asof), today)
+    if window["current"] or window["age_days"] < 0:
+        return None
+    health = kb_fetch_health()
+    check = health["observation_check"]
+    stamp = check.get("checked_at") if check.get("asof") == asof else None
+    checked = datetime.fromtimestamp(stamp, KST) if stamp else None
+    error = health["error"] or {}
+    if error:
+        state = "partial" if error.get("message") == "IncompleteRelease" else "failed"
+    elif checked and checked.date() == today and window["release_day"]:
+        state = "waiting"
+    elif window["release_day"]:
+        state = "scheduled"
+    else:
+        state = "delayed"
+    return {"state": state, "next_release": window["next_release"],
+            "checked_kst": checked.strftime("%m.%d %H:%M") if checked else None}
+
+
 def _data_age_days() -> float | None:
     """현재 캐시 데이터의 경과일(없으면 None)."""
     return md.data_age_days()
 
 
 def _kb_refresh_due(last_fetch: float, data_age_days: float | None, now: float) -> bool:
-    """관측이 8일 넘게 지연되면, 새 공표분이 나왔는지 6시간마다 확인한다."""
+    """Do not let a Thursday check postpone Friday's first publication check."""
+    instant = datetime.fromtimestamp(now, KST)
+    if instant.weekday() == 4 and (data_age_days is None or data_age_days >= 7):
+        return (datetime.fromtimestamp(last_fetch, KST).date() < instant.date()
+                or now - last_fetch >= KB_RELEASE_POLL)
     interval = (_STALE_REFRESH_EVERY_DAYS if data_age_days is None or data_age_days > 8
                 else _REFRESH_EVERY_DAYS)
     return now - last_fetch >= interval * 86400
@@ -96,28 +125,55 @@ def _kb_refresh_due(last_fetch: float, data_age_days: float | None, now: float) 
 
 def _kb_due_now() -> bool:
     last = db.kv_get("last_kb_fetch") or 0
-    return not store.CACHE_FILE.exists() or _kb_refresh_due(last, _data_age_days(), time.time())
+    check = db.kv_get("kb_observation_check") or {}
+    if not store.CACHE_FILE.exists():
+        return True
+    age, now = _data_age_days(), time.time()
+    # An old check without a probe type cannot establish publication-day coverage.
+    if age is not None and age >= 7 and datetime.fromtimestamp(now, KST).weekday() == 4 and check and not check.get("kind"):
+        return True
+    return _kb_refresh_due(max(last, check.get("checked_at", 0)), age, now)
 
 
-def _do_refresh() -> dict:
-    """KB 재수집 + 파생 캐시 무효화. /api/refresh·스케줄러 공용."""
-    import time
-    previous = db.kv_get("kb_observation_check") or {}
-    kb = store.fetch()
-    checked_at = time.time()
-    asof = str(kb.last_date.date())
-    previous_asof = previous.get("asof")
+def _record_kb_check(asof, previous_asof, checked_at, kind):
     db.kv_set("kb_observation_check", {
         "asof": asof, "previous_asof": previous_asof,
         "changed": None if previous_asof is None else asof != previous_asof,
-        "checked_at": checked_at,
+        "checked_at": checked_at, "kind": kind,
     })
-    db.kv_set("last_kb_fetch", checked_at)   # 마지막 수집 시각(스케줄러 기준)
+
+
+def _poll_kb():
+    """Checks never republish old grades. A daily full read still picks up corrections."""
+    from realty_signal.ingest import kb_datahub
+    last = db.kv_get("last_kb_fetch") or 0
+    if store.CACHE_FILE.exists() and 0 <= time.time() - last < 86400:
+        current = md.kb()
+        if current.identity_verified:
+            published = kb_datahub.latest_sale_date()
+            previous = current.last_date.date()
+            if published < previous:
+                raise kb_datahub.IncompleteRelease("KB returned an older observation")
+            if published == previous:
+                _record_kb_check(previous.isoformat(), previous.isoformat(), time.time(), "sale_probe")
+                return {"ok": True, "last_date": previous.isoformat(), "signal_changes": 0}
+            return _do_refresh(not_before=published)
+    return _do_refresh()
+
+
+def _do_refresh(*, not_before: date | None = None) -> dict:
+    """KB 재수집 + 파생 캐시 무효화. /api/refresh·스케줄러 공용."""
+    previous = db.kv_get("kb_observation_check") or {}
+    kb = store.fetch(not_before=not_before) if not_before is not None else store.fetch()
+    checked_at = time.time()
+    asof = str(kb.last_date.date())
     md.clear_caches()
     from realty_signal.services.complex_signal import clear_uv_cache
     clear_uv_cache()
     _presale.cache_clear()
-    changed = _snapshot_signals(str(kb.last_date.date()))
+    changed = _snapshot_signals(asof)
+    _record_kb_check(asof, previous.get("asof"), checked_at, "full")
+    db.kv_set("last_kb_fetch", checked_at)
     return {"ok": True, "last_date": str(kb.last_date.date()), "regions": len(kb.regions),
             "signal_changes": len(changed)}
 
@@ -216,7 +272,7 @@ def _refresh_kb_if_due():
         return
     db.kv_set(_KB_LAST_ATTEMPT, time.time())
     try:
-        result = _do_refresh()
+        result = _poll_kb()
         db.kv_set(_KB_LAST_ERROR, None)
         return result
     except Exception as exc:
@@ -294,7 +350,7 @@ async def _auto_refresh_loop():
         while True:
             try:
                 await asyncio.to_thread(jobs.run, name, fn, interval=interval,
-                                        retry={"presale_documents": 900, "tier_rotation": 180}.get(name, 3600),
+                                        retry={"presale_documents": 900, "tier_rotation": 180, "kb": KB_RETRY}.get(name, 3600),
                                         expedite=(name == "complex_prefetch" and first) or
                                                  (name == "kb" and _kb_due_now()) or
                                                  (name == "hanbang" and bool(config.personal_listing_email())
@@ -2499,6 +2555,8 @@ def cycle(region: str = "서울"):
     if not result:
         return {"region": region, "phase": None, "status": "unavailable",
                 "reason": "국면을 계산할 주간 매매 자료가 부족합니다."}
+    if result.get("status") == "held" and result.get("asof"):
+        result["publication"] = kb_publication(result["asof"], today)
     from realty_signal.services.tier_rotation import summaries
     if len(code) == 10 and kb.identity_verified and code.startswith(("11", "41", "28")):
         result["rotation"] = summaries(md.rotation(), region, code)
