@@ -91,7 +91,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         const area=Number(url.searchParams.get('area')),price=area===59?50000:80000;
         const months=['202605','202606','202607','202608','202609','202610'];
         return route.fulfill({json:{sido:'11',area,months,rows:{
-          'kb:1114000000':{count:25,median_manwon:price,monthly:months.map((month,i)=>({
+          'kb:1114000000':{count:25,median_manwon:price,computed_at:'2026-10-05T07:30:00+09:00',monthly:months.map((month,i)=>({
             month,count:[1,1,1,1,9,12][i],median_manwon:price}))},
           'kb:1111000000':{count:9,median_manwon:99990,monthly:[]},
         }}});
@@ -650,6 +650,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#atlasMap path[class*="level-"]').count(),1);
     await pricedDistrict.dispatchEvent('click');
     await page.locator('#atlasSample > b').filter({hasText:'5억원'}).waitFor();
+    assert.match(await page.locator('#atlasSample').textContent(),/10\.05 07:30 집계/);
     assert.equal(await page.locator('#atlasSample .atlas-months span').count(),6);
     assert.deepEqual(await page.locator('#atlasSample .atlas-months b').allTextContents(),['—','—','—','—','—','5.0']);
     await mode(84).click();
@@ -925,6 +926,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#laEmpty button').click();
     await page.locator('#cxFindDlg[open]').waitFor();
     await page.keyboard.press('Escape');
+    await page.evaluate(()=>switchTab('watch'));
+    assert.equal(await page.locator('#hcSale').isVisible(),false);
+    assert.equal(await page.locator('.hc-actions .primary:visible').textContent(),'단지 찾기');
+    await page.locator('#hcComplex').click();
+    await page.locator('#cxFindDlg[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>switchTab('all'));
     // The large inventory should be fetched only when the owner's source files changed.
     const priorInventory=calls.filter(path=>path==='/api/listings/all').length;
     let observedVersion='version-1';
@@ -935,7 +943,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         general_scope:{fresh_count:12,successful_regions:1}}};
       _laCache.set(types,{at:Date.now(),data});
       _laApplyResponse(types,data);
+      _laSel=new Set(['경매']);
+      switchTab('watch');
     });
+    await page.locator('#hcSale').click();
+    assert.equal(await page.evaluate(()=>[..._laSel].join(',')), '일반매물,급매,찐매물');
+    assert.equal(await page.locator('#laTypeChips').getByRole('button',{name:'매매',exact:true}).getAttribute('aria-pressed'),'true');
     await page.evaluate(()=>checkVisibleSaleVersion());
     assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorInventory);
     observedVersion='version-2';

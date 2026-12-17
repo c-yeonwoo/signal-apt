@@ -2570,8 +2570,8 @@
  <div>
   <div class="watch-heading"><h2 class="page-head">자금 비교</h2>
     <section id="homeCompare" aria-label="주택 구입 자금 비교">
-      <div class="hc-actions"><button type="button" class="btn primary" onclick="switchTab('all')">매물에서 선택</button>
-        <button type="button" class="btn" onclick="openComplexFind()">단지 찾기</button>
+      <div class="hc-actions"><button id="hcSale" type="button" class="btn primary" hidden onclick="openTypedList('매매')">매물에서 선택</button>
+        <button id="hcComplex" type="button" class="btn primary" onclick="openComplexFind()">단지 찾기</button>
         <button type="button" class="btn" onclick="openBuyingPower()">내 예산 설정</button></div>
       <div id="hcHomes"></div>
       <div id="hcResult" role="status" aria-live="polite"></div>
@@ -3380,9 +3380,12 @@ function atlasDetail(aggregate,region){
   }
   if(!item){
     const message=document.createElement('p');
-    message.textContent=region?'확인된 가격이 없어요. 단지 목록에서 조회 결과를 확인하세요.':'지역을 선택하면 월별 거래와 단지를 볼 수 있어요.';
+    message.textContent=region?'확인된 가격이 없어요. 단지 목록에서 조회 결과를 확인하세요.':'최근 24시간 집계 · 지역을 선택해 월별 거래와 단지를 확인하세요.';
     sample.insertBefore(message,sample.querySelector('button'));return;
   }
+  const stamp=typeof item.computed_at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(item.computed_at)
+    ?item.computed_at.slice(5,16).replace('-','.').replace('T',' ')+' 집계':'최근 24시간 집계';
+  sample.querySelector('p').append(document.createElement('br'),stamp);
   const bars=months.map(ym=>item.monthly?.find(cell=>cell.month===ym));
   const high=Math.max(1,...bars.map(atlasPrice));
   const heading=document.createElement('b');
@@ -3652,7 +3655,7 @@ async function showBriefDistrict(row){
       const key=ref.slice(3,5)+'-'+area;
       const cache=atlasCache.get(key);
       if(cache&&cache.data.months.every((ym,i)=>data.atlas.monthly?.[i]?.month===ym)){
-        cache.data.rows[ref]=data.atlas;
+        cache.data.rows[ref]={...data.atlas,computed_at:data.computed_at};
       }else{
         atlasCache.delete(key);
       }
@@ -5162,9 +5165,10 @@ function _laViewKey(types){
   return JSON.stringify([types,_focusRegion,_mtBuyOnly,[..._mtGradeSet].sort(),_mtRegionChoice.laMtFilter,_laSort,
     _laPrice?.min,_laPrice?.max,_laPrice?.active,_laPrice?.unbounded,_laPrice?.mode,_laSaleFilter,document.getElementById('laShowPast')?.checked]);
 }
-let _laDisplayed=null;
+let _laDisplayed=null, _canChooseSale=false;
 function _laApplyResponse(types,d){
   _laDisplayed=d;
+  _canChooseSale=d.meta?.private_access===true;
   _laCurrentTypes=types; _laData=d.listings||[];
   const info=d.meta||{};
   _laConfirmedBudget=info.confirmed_budget===true;
@@ -8824,6 +8828,8 @@ async function hcEvidence(home,node){
   }catch{ node.textContent='실거래를 불러오지 못했습니다. 자금 계산은 계속합니다.'; }
 }
 function renderHomeComparison(){
+  document.getElementById('hcSale').hidden=!_canChooseSale;
+  document.getElementById('hcComplex').classList.toggle('primary',!_canChooseSale);
   const host=document.getElementById('hcHomes'), form=document.getElementById('hcFinance');
   hcGeneration++;
   host.replaceChildren();
@@ -8859,7 +8865,7 @@ function renderHomeComparison(){
     remove.setAttribute('aria-label',letter+' '+home.name+' 빼기');
     remove.onclick=()=>{
       manualHomes.splice(i,1); renderHomeComparison();
-      document.querySelector('#homeCompare .hc-actions button').focus();
+      document.querySelector('#homeCompare .hc-actions button:not([hidden])').focus();
     };
     row.append(title,remove);host.append(row);hcEvidence(home,evidence);
   });
@@ -10491,6 +10497,7 @@ async function authSubmit(){
   }catch{document.getElementById('startupUnavailable').showModal();return;}
   _userEmail = me.email||''; _profile = me.profile||{}; _isAdmin = !!me.admin;
   window._featureFlags = me.features||{};
+  _canChooseSale=me.private_access===true;
   hideAuthGate();
   if(signup) track('signup');
   await startApp(signup);
@@ -10498,6 +10505,7 @@ async function authSubmit(){
 async function logout(all=false){
   if(all && !confirm('이 기기를 포함해 모두 로그아웃할까요? 사용 전인 비밀번호 재설정 링크와 텔레그램 연결 코드도 만료됩니다.'))return;
   manualHomes.length=0;
+  _canChooseSale=false;
   renderHomeComparison();
   try{
     const res=await fetch(all?'/api/account/logout-all':'/api/auth/logout',{method:'POST'});
@@ -11526,6 +11534,7 @@ async function startApp(needOnboard){
     const me = await r.json();
     _userEmail = me.email; _profile = me.profile||{}; _isAdmin = !!me.admin;
     window._featureFlags = me.features||{};
+    _canChooseSale=me.private_access===true;
     await startApp(false);
   }catch(e){ document.getElementById('startupUnavailable').showModal(); }
 })();

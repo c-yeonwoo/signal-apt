@@ -113,6 +113,7 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #v2ReportBody .lr-alternatives { margin:10px 0 0; }
 
 /* Cash comparison. Preserve the same A / B order from the candidates through the table. */
+#homeCompare #hcSale[hidden] { display:none; }
 #homeCompare .hc-actions { margin:12px 0 16px; gap:6px; }
 #homeCompare #hcHomes:has(.hc-row + .hc-row) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 #homeCompare #hcHomes .hc-row { position:relative; display:block; padding:16px; border:0; border-radius:12px; }

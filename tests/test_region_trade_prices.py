@@ -160,21 +160,27 @@ def test_atlas_only_exposes_verified_current_cached_aggregates(monkeypatch):
     kb = SimpleNamespace(identity_verified=True, regions=list(codes), codes=codes)
     monkeypatch.setattr(md, "kb", lambda: kb)
     bars = [{"month": m, "count": 2, "median_manwon": 99, "extra": "excluded"} for m in months[::-1]]
+    from datetime import timedelta
+    # Still visible late in the daily preparation cycle, with the actual timestamp.
+    stamp = time_kst.now_kst() - timedelta(hours=21)
     row = {"region_id": "kb:1135000000", "area": 59, "status": "ready",
+           "computed_at": stamp.isoformat(),
            "requested_months": ["202605", "202610"],
            "atlas": {"count": 12, "median_manwon": 50000, "monthly": bars, "extra": "excluded"}}
 
     def read(keys, *, max_age):
-        assert keys == [prices_key("11350", 59, "202610")] and max_age == 21600
+        assert keys == [prices_key("11350", 59, "202610")] and max_age == 86400
         return {keys[0]: row}
 
     monkeypatch.setattr(db, "kv_get_many", read)
     result = routes.district_atlas("11", 59)
     assert result["months"] == months[::-1]
     assert result["rows"]["kb:1135000000"]["median_manwon"] == 50000
+    assert result["rows"]["kb:1135000000"]["computed_at"] == stamp.isoformat()
     assert "excluded" not in str(result)
     assert all(v["median_manwon"] is None for v in result["rows"]["kb:1135000000"]["monthly"])
-    for field, value in [("status", "stale"), ("area", 84), ("region_id", "kb:1111000000"),
+    for field, value in [("computed_at", (stamp - timedelta(hours=4)).isoformat()),
+                         ("computed_at", "unavailable"), ("status", "stale"), ("area", 84), ("region_id", "kb:1111000000"),
                          ("requested_months", ["202604", "202609"])]:
         original, row[field] = row[field], value
         assert not routes.district_atlas("11", 59)["rows"]

@@ -9,6 +9,7 @@ from realty_signal.services import market_data as md
 from realty_signal.time_kst import now_kst, transaction_months
 
 log = logging.getLogger("realty_signal")
+DISTRICT_REFRESH_SECONDS = 24 * 3600
 DISTRICTS = 12
 COMPLEXES = 60
 
@@ -112,7 +113,7 @@ def schedule(code):
     if os.environ.get("PYTEST_CURRENT_TEST") or not config.public_data_key():
         return
     def due():
-        marker = db.kv_get(f"prepared:year:v{cx.SCHEMA_VERSION}:{code}", max_age=86400)
+        marker = db.kv_get(f"prepared:year:v{cx.SCHEMA_VERSION}:{code}", max_age=DISTRICT_REFRESH_SECONDS)
         return marker != transaction_months(1)[0]
 
     listing_refresh._enqueue("complex_prefetch", due, run, interval=3600)
@@ -128,7 +129,7 @@ def run():
     up_to_date = 0
     for code, (identity, names) in targets.items():
         marker = f"prepared:year:v{cx.SCHEMA_VERSION}:{code}"
-        if db.kv_get(marker, max_age=86400) == months[0]:
+        if db.kv_get(marker, max_age=DISTRICT_REFRESH_SECONDS) == months[0]:
             up_to_date += 1
             continue
         if transaction_source.quota_blocked(key) or not transaction_source.room_for_prefetch():

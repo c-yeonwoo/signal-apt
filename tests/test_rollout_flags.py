@@ -43,6 +43,10 @@ def test_authenticated_bootstrap_exposes_only_rollout_booleans(monkeypatch):
     monkeypatch.setattr(auth_routes.auth, "current_user", lambda token: {"id": 7, "email": "x@example.com"})
     monkeypatch.setattr(auth_routes.db, "profile_get", lambda uid: {})
     request = type("Request", (), {"cookies": {}})()
+    monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "other@example.com")
+    assert auth_routes.auth_me(request)["private_access"] is False
+    monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "x@example.com")
     result = auth_routes.auth_me(request)
+    assert result["private_access"] is True
     assert "nick_global_entry_enabled" not in result["features"]
     assert result["features"]["report_v2_enabled"] is True

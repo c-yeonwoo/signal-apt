@@ -117,6 +117,7 @@ def auth_me(request: Request):
     profile = _client_profile(u["id"])
     return {"auth": True, "email": u["email"], "profile": profile,
             "onboarded": bool(profile),
+            "private_access": config.personal_listing_allowed(u["email"]),
             "admin": (u["email"] or "").lower() in config.admin_whitelist(),
             "features": config.rollout_flags()}
 

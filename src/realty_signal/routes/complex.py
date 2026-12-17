@@ -43,12 +43,14 @@ def _atlas_sample(data, months):
 @router.get("/api/district-atlas")
 def district_atlas(sido: str, area: int):
     """Only prepared public aggregates. No fan-out to MOLIT or household data on a map view."""
+    from collections import Counter
+    from datetime import datetime
     from fastapi import HTTPException
     from realty_signal import db
     from realty_signal.services import market_data as md
-    from realty_signal.services.complex_prefetch import prices_key
+    from realty_signal.services.complex_prefetch import DISTRICT_REFRESH_SECONDS, prices_key
     from realty_signal.services.signal_assessment import INCHEON_RETIRED_CODES
-    from realty_signal.time_kst import transaction_months
+    from realty_signal.time_kst import now_kst, transaction_months
 
     if sido not in {"11", "41", "28"} or area not in {59, 84}:
         raise HTTPException(422, "unsupported map scope")
@@ -56,20 +58,25 @@ def district_atlas(sido: str, area: int):
     kb = md.kb()
     rows = {}
     if kb.identity_verified:
-        from collections import Counter
-
         codes = Counter(str(kb.codes.get(name) or "") for name in kb.regions)
         refs = {prices_key(code[:5], area, months[0]): "kb:" + code
                 for code, n in codes.items()
                 if n == 1 and len(code) == 10 and code.isdigit() and code.startswith(sido)
                 and code.endswith("00000") and code[2:5] != "000" and code[:5] not in INCHEON_RETIRED_CODES}
-        for key, row in db.kv_get_many(list(refs), max_age=6 * 3600).items():
+        # Show dated district snapshots for one preparation cycle. Opening a
+        # district still revalidates its more detailed evidence after six hours.
+        for key, row in db.kv_get_many(list(refs), max_age=DISTRICT_REFRESH_SECONDS).items():
             if (key in refs and isinstance(row, dict) and row.get("region_id") == refs[key] and row.get("area") == area
                     and row.get("requested_months") == [months[-1], months[0]]
                     and row.get("status") == "ready" and isinstance(row.get("atlas"), dict)):
                 sample = _atlas_sample(row["atlas"], months[::-1])
                 if sample:
-                    rows[refs[key]] = sample
+                    try:
+                        stamp = now_kst(datetime.fromisoformat(row["computed_at"]))
+                    except (KeyError, ValueError, TypeError, OverflowError):
+                        continue
+                    if 0 <= (now_kst() - stamp).total_seconds() <= DISTRICT_REFRESH_SECONDS:
+                        rows[refs[key]] = {**sample, "computed_at": stamp.isoformat()}
     return {"sido": sido, "area": area, "months": list(reversed(months)), "rows": rows}
 
 
