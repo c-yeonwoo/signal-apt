@@ -13,7 +13,26 @@ from realty_signal.auction import Listing
 from realty_signal.time_kst import today_kst
 
 PURPOSES = {"owner", "flip", "rent"}
-ENGINE_VERSION = "auction-bid-1"
+ENGINE_VERSION = "auction-bid-2"
+COURT_CHECKS = {
+    "notice": "매각물건명세서와 특별매각조건",
+    "occupancy": "현황조사서와 실제 점유",
+    "appraisal": "감정평가서와 전용면적",
+    "registry": "등기·배당과 인수 가능 금액",
+    "round": "이번 기일·최저매각가·보증금",
+}
+
+
+def review_timing(lst: Listing) -> str | None:
+    if lst.낙찰일 or lst.낙찰가:
+        return "낙찰 기록이 있어 과거 조건으로만 계산합니다."
+    try:
+        day = date.fromisoformat(lst.입찰기일)
+    except (TypeError, ValueError):
+        return "입찰기일이 확인되지 않아 가정으로만 계산합니다."
+    if day < today_kst():
+        return "지난 기일입니다. 변경·유찰 여부와 다음 기일을 확인하세요."
+    return None
 
 
 def _number(data: dict, key: str, default: float | None = None) -> float | None:
@@ -251,8 +270,16 @@ def evaluate(lst: Listing, data: dict) -> dict:
             hi = mid - 1
     # 사용자가 입력한 근거는 법원·세무·은행의 확인 결과와 같지 않다.
     pending = []
-    if data.get("court_documents_checked") is not True:
-        pending.append("법원 서류 직접 확인")
+    checks = data.get("court_checks")
+    if not isinstance(checks, dict):
+        checks = {}
+    pending.extend(label + " 확인" for key, label in COURT_CHECKS.items() if checks.get(key) is not True)
+    if warning := review_timing(lst):
+        pending.append(warning)
+    if not str(lst.사건번호 or "").strip():
+        pending.append("법원 사건번호 확인")
+    if lst.입찰보증금 is not None and court_deposit != lst.입찰보증금:
+        pending.append("입력한 보증금과 저장한 사건별 보증금 불일치")
     if data.get("tax_checked") is not True:
         pending.append("취득·매도 세금 확인")
     if data.get("costs_checked") is not True:

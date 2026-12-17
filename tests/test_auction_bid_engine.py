@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 
 from realty_signal import auction
 from realty_signal.auction import Listing
-from realty_signal.auction_bid_engine import evaluate
+from realty_signal.auction_bid_engine import COURT_CHECKS, evaluate
 from realty_signal.time_kst import today_kst
 
 
@@ -94,11 +94,23 @@ def test_checked_status_requires_fresh_official_samples_and_cost_checks():
     obj.실거래표본 = [{"source": "molit", "price": price,
                     "exclusive_m2": 59, "sold_at": today_kst().isoformat()}
                    for price in (12_000, 11_800, 12_100)]
-    checks = {"court_documents_checked": True, "tax_checked": True, "costs_checked": True}
+    checks = {"court_checks": dict.fromkeys(COURT_CHECKS, True), "tax_checked": True, "costs_checked": True}
+    obj.입찰기일 = today_kst().isoformat()
     result = evaluate(obj, inputs(**checks))
     assert result["status"] == "conditional_ceiling"
     assert result["review_ceiling"] == result["scenario_ceiling"]
     assert result["review_ceiling"] <= 11_800
+    for key in COURT_CHECKS:
+        partial = {**checks, "court_checks": {**checks["court_checks"], key: 1}}
+        assert evaluate(obj, inputs(**partial, court_documents_checked=True))["review_ceiling"] is None
+    for field, value in [("사건번호", ""), ("입찰기일", "2020-01-01"), ("입찰기일", ""),
+                         ("입찰기일", "2026-02-30"), ("낙찰가", 6800), ("입찰보증금", 1280)]:
+        original = getattr(obj, field)
+        setattr(obj, field, value)
+        held = evaluate(obj, inputs(**checks))
+        assert held["status"] == "assumption_only" and held["review_ceiling"] is None
+        assert held["scenario_ceiling"] is not None
+        setattr(obj, field, original)
     obj.실거래표본갱신일 = "2020-01-01"
     stale = evaluate(obj, inputs(**checks))
     assert stale["status"] == "assumption_only" and stale["review_ceiling"] is None

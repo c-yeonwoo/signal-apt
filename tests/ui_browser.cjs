@@ -41,11 +41,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         timing:[],nbhd:[],changes:[],digest:[],unread:0,prefs:{}}});
       if(url.pathname==='/api/alerts/track-record') return route.fulfill({json:{ok:true,track_record:null}});
       if(url.pathname==='/api/alerts/seen') return route.fulfill({json:{ok:true}});
-      if(url.pathname==='/api/auction/calc/auction-1') return route.fulfill({json:{listing:{
+      if(url.pathname==='/api/auction/calc/auction-1') return route.fulfill({json:{terms_version:'case-v1',listing:{
         id:'auction-1','단지명':'검증단지','최저매각가':6400,'시세':12000,'인수보증금':null,
         '미납관리비':0,'수리비':0,'월임대료':0,'임대보증금':0},recommend:{},table:[]}});
       if(decodeURIComponent(url.pathname)==='/api/auction/calc/hank:1479397')
-        return route.fulfill({json:{source:'hank',rights_ready:false,listing:{
+        return route.fulfill({json:{source:'hank',rights_ready:false,terms_version:'hank-v1',timing_note:'지난 기일입니다.',listing:{
           id:'hank:1479397','단지명':'목록단지','사건번호':'2026타경12',region:'수지구',
           '최저매각가':6400,'전용면적':0,'입찰기일':'2026-11-11'},recommend:{'입찰가':null},table:[]}});
       if(url.pathname==='/api/auction/scenario/auction-1'){
@@ -2754,11 +2754,33 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#aucScenarioResult').textContent(),/최대 필요 현금/);
     assert(Math.abs(auctionScenarioPayloads.at(-1).tax_rate-0.011)<1e-9);
     assert.equal(auctionScenarioPayloads.at(-1).confirmed_loan,0);
+    assert.equal(auctionScenarioPayloads.at(-1).terms_version,'case-v1');
+    await page.locator('#aucChecks summary').click();
+    assert.equal(await page.locator('#aucChecksCount').textContent(),'0 / 7');
+    await page.locator('#aucChecks [data-court=round]').check();
+    await page.locator('#aucTaxChecked').check();
+    assert.equal(await page.locator('#aucChecksCount').textContent(),'2 / 7');
     await page.locator('#aucTax').fill('1.2');
+    assert.equal(await page.locator('#aucTaxChecked').isChecked(),false);
+    assert.equal(await page.locator('#aucChecksCount').textContent(),'1 / 7');
     assert.match(await page.locator('#aucScenarioResult').textContent(),/입력이 바뀌었습니다/);
     await page.locator('#aucPurpose').selectOption('rent');
     assert.equal(await page.locator('#aucRentFields').isVisible(),true);
     assert.equal(await page.locator('#aucOwnerFields').isVisible(),false);
+    await page.locator('#aucBidSlider').press('ArrowRight');
+    await page.locator('#aucScenarioResult').getByText(/가정상 상한/).first().waitFor();
+    assert.equal(auctionScenarioPayloads.at(-1).court_checks.round,true);
+    assert.equal(auctionScenarioPayloads.at(-1).court_checks.notice,false);
+    await page.route('**/api/auction/scenario/auction-1',route=>route.fulfill({status:409,json:{detail:'changed'}}));
+    await page.evaluate(()=>runAuctionScenario());
+    assert.match(await page.locator('#aucScenarioResult').textContent(),/기일과 최저매각가/);
+    assert.doesNotMatch(await page.locator('#aucScenarioResult').textContent(),/최대 필요 현금/);
+    assert.equal(await page.locator('#aucBid').isDisabled(),true);
+    await page.getByRole('button',{name:'최신 조건으로 다시 열기'}).click();
+    await page.locator('#aucScenarioResult').getByText(/내 자금과 사건별 비용/).waitFor();
+    assert.equal(await page.locator('#aucCash').inputValue(),'');
+    assert.equal(await page.locator('#aucChecksCount').textContent(),'0 / 7');
+    await page.unroute('**/api/auction/scenario/auction-1');
     await page.evaluate(()=>{
       document.getElementById('calcDlg').close();
       _mtBuyOnly=false; _mtGradeSet=new Set(['A','B','C','D','E']); _focusRegion=null;
@@ -2773,6 +2795,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await hankButton.evaluate(el=>el.click());
     await page.locator('#aucContext').getByText('목록 최저매각가').waitFor();
     assert.match(await page.locator('#aucContext').textContent(),/2026타경12/);
+    assert.match(await page.locator('#aucTermsNote').textContent(),/지난 기일/);
     assert.equal(await page.locator('#aucMissingFacts').isVisible(),true);
     assert.equal(await page.locator('#aucArea').inputValue(),'');
     assert.equal(await page.locator('#aucAssumedRights').inputValue(),'');

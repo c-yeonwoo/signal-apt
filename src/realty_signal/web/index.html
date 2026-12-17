@@ -324,6 +324,13 @@
   /* 경매 */
   #calcDlg { box-sizing:border-box; width:min(760px,calc(100vw - 24px)); max-height:min(92vh,900px);
     padding:20px; border:1px solid var(--line); border-radius:18px; box-shadow:0 24px 70px #17243b35; }
+  #aucInputs { min-width:0; margin:0; padding:0; border:0; }
+  #aucChecks summary { cursor:pointer; font-weight:650; font-size:15px; line-height:1.5; }
+  #aucChecks label { display:flex; align-items:center; gap:10px; min-height:44px; padding:6px 0; font-size:14px; line-height:1.45; }
+  #aucChecks label[hidden] { display:none; }
+  #aucChecks label + label { border-top:1px solid var(--line); }
+  #aucChecks input { flex:none; width:18px; height:18px; accent-color:var(--accent); }
+  #aucTermsNote:not(:empty) { font-size:14px; margin:10px 0; font-weight:600; line-height:1.55; }
   #calcDlg::backdrop { background:#102035aa; }
   .auc-context { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px;
     padding:14px 16px; margin:14px 0; border:1px solid #cbd7e8; border-radius:12px;
@@ -2058,13 +2065,15 @@
   <div id="cyclePhases"></div>
 </dialog>
 
-<dialog id="calcDlg" oninput="auctionScenarioDirty()" onchange="auctionScenarioDirty()">
+<dialog id="calcDlg" aria-labelledby="calcTitle" oninput="auctionScenarioDirty(event)" onchange="auctionScenarioDirty(event)">
   <div style="display:flex;justify-content:space-between;align-items:start;gap:10px">
     <div><h3 id="calcTitle" style="margin:0 0 5px">내 입찰 상한 계산</h3>
       <p class="auc-note">내 목표와 자금으로 감당 가능한 상한을 시험합니다. 예상 낙찰가나 입찰 권유가 아닙니다.</p></div>
     <button type="button" class="btn" onclick="document.getElementById('calcDlg').close()" aria-label="닫기">✕</button>
   </div>
   <div id="aucContext" class="auc-context" aria-live="polite"></div>
+  <div id="aucTermsNote" role="status"></div>
+  <fieldset id="aucInputs" disabled hidden>
   <p class="auc-note">사건번호로 법원 서류·기일을 직접 대조하세요. <a href="https://www.courtauction.go.kr/" target="_blank" rel="noopener noreferrer">법원경매정보 열기 ↗</a></p>
   <section class="auc-section">
     <h4>목적과 자금</h4>
@@ -2077,7 +2086,7 @@
       <label class="auc-field">사용 가능 현금 · 만원<input id="aucCash" type="number" min="1" step="1" placeholder="잔금 전 준비 가능액"></label>
     </div>
     <label class="auc-field" style="margin-top:12px">입찰가를 움직여 비용·현금을 비교하세요
-      <input id="aucBidSlider" type="range" min="1" max="100000" step="1" oninput="auctionSlide()" onchange="runAuctionScenario()"></label>
+      <input id="aucBidSlider" type="range" min="1" max="100000" step="1" oninput="auctionSlide()"></label>
   </section>
   <section class="auc-section auc-assumption" id="aucMissingFacts" style="display:none">
     <h4>목록에 없는 물건 정보</h4>
@@ -2135,15 +2144,22 @@
       <label class="auc-field">예비비 · 만원<input id="aucContingency" type="number" min="0" step="1" value="0"></label>
     </div>
   </details>
-  <div class="auc-section" style="font-size:var(--type-meta);line-height:1.8">
-    <label><input type="checkbox" id="aucDocsChecked"> 법원 매각물건명세서·현황조사서·평가서와 기일을 직접 확인했습니다</label><br>
-    <label><input type="checkbox" id="aucTaxChecked"> 내 주택 수·취득/매도 세금과 입력 범위의 최대치를 확인했습니다</label><br>
-    <label><input type="checkbox" id="aucCostsChecked"> 점유·명도·관리비·수리 범위와 비용을 확인했습니다</label><br>
-    <label><input type="checkbox" id="aucLoanChecked"> 입력한 대출액·금리를 금융기관에 확인했습니다</label>
-    <div style="color:var(--dim);font-size:var(--type-meta)">체크만으로 법률·세무·대출 승인을 보증하지 않습니다. 관리자 실거래 갱신은 직접 등록한 물건에서만 사용할 수 있습니다.</div>
-  </div>
+  <details class="auc-section" id="aucChecks">
+    <summary>입찰 전 확인 <span id="aucChecksCount"></span></summary>
+    <p class="auc-note">이번 회차 원문을 보고 체크하세요. 체크 내역은 이 창에서만 사용합니다.</p>
+    <label><input type="checkbox" data-court="round">기일·최저매각가·입찰보증금이 이번 공고와 일치해요</label>
+    <label><input type="checkbox" data-court="notice">매각물건명세서에서 특별매각조건을 확인했어요</label>
+    <label><input type="checkbox" data-court="occupancy">현황조사서와 실제 점유 상태를 대조했어요</label>
+    <label><input type="checkbox" data-court="appraisal">감정평가서에서 대상 물건과 전용면적을 확인했어요</label>
+    <label><input type="checkbox" data-court="registry">등기·배당 내역과 인수할 수 있는 금액을 검토했어요</label>
+    <label><input type="checkbox" id="aucTaxChecked">내 주택 수와 매수·매도 시 적용될 세금을 확인했어요</label>
+    <label><input type="checkbox" id="aucCostsChecked">명도비·관리비·수리비를 확인했어요</label>
+    <label id="aucLoanCheckLabel"><input type="checkbox" id="aucLoanChecked">대출 실행액과 금리를 금융기관에 확인했어요</label>
+    <p class="auc-note">체크해도 권리 안전성이나 대출 승인이 보장되지는 않습니다.</p>
+  </details>
   <button type="button" id="aucRefreshMarket" class="btn" style="display:none;width:100%;justify-content:center;margin:0 0 8px" onclick="refreshAuctionScenarioMarket()">이 물건의 국토부 실거래 갱신</button>
   <button type="button" class="btn primary" onclick="runAuctionScenario()" style="width:100%;justify-content:center">내 입찰 상한·필요 현금 계산</button>
+  </fieldset>
   <div id="aucScenarioResult" class="auc-output" aria-live="polite">조건을 입력하면 목적별 비용과 가정상 입찰 상한을 보여 줍니다.</div>
   <div id="calcRights" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0"></div>
 </dialog>
@@ -9714,9 +9730,39 @@ function renderStrategy(rows,todayKst=auctionTodayKst()){
     card('권리·점유 확인 필요', rightsPending.length+'건', '확인 전에는 입찰가를 확정하지 않습니다');
 }
 
-let _auctionScenarioId=null, _auctionScenarioSeq=0;
+let _auctionScenarioId=null, _auctionScenarioSeq=0, _auctionLoadSeq=0, _auctionTerms=null;
+function auctionCheckCount(){
+  const loan=+document.getElementById('aucLoan').value>0;
+  document.getElementById('aucLoanCheckLabel').hidden=!loan;
+  const fields=[...document.querySelectorAll('#aucChecks input')].filter(el=>loan||el.id!=='aucLoanChecked');
+  document.getElementById('aucChecksCount').textContent=fields.filter(el=>el.checked).length+' / '+fields.length;
+}
+function auctionRecheck(message){
+  _auctionTerms=null;
+  ++_auctionScenarioSeq;
+  document.getElementById('aucInputs').disabled=true;
+  document.getElementById('aucRefreshMarket').style.display='none';
+  document.getElementById('calcRights').replaceChildren();
+  const output=document.getElementById('aucScenarioResult');
+  output.dataset.calculated='0';
+  const retry=document.createElement('button');
+  retry.type='button'; retry.className='btn'; retry.textContent='최신 조건으로 다시 열기';
+  retry.onclick=()=>openCalc(_auctionScenarioId);
+  output.replaceChildren(message+' 이전 입력은 초기화됩니다. ',retry);
+  retry.focus();
+}
 let _auctionScenarioNeedsArea=false, _auctionScenarioNeedsRights=false;
-function auctionScenarioDirty(){
+function auctionScenarioDirty(event){
+  const id=event.target.id;
+  const reset={aucDeposit:'[data-court="round"]',aucArea:'[data-court="appraisal"]',
+    aucAssumedRights:'[data-court="registry"]',aucLoan:'#aucLoanChecked',aucRate:'#aucLoanChecked',
+    aucTax:'#aucTaxChecked',aucSaleTax:'#aucTaxChecked',aucPurpose:'#aucTaxChecked',
+    aucEviction:'#aucCostsChecked',aucLegal:'#aucCostsChecked',aucManagement:'#aucCostsChecked',
+    aucRepair:'#aucCostsChecked',aucContingency:'#aucCostsChecked'}[id];
+  if(reset)document.querySelector('#aucChecks '+reset).checked=false;
+  if(id==='aucAssumedRights')document.getElementById('aucRightsReviewed').checked=false;
+  auctionCheckCount();
+  if(id==='aucBidSlider'&&event.type==='change'){ void runAuctionScenario();return; }
   const output=document.getElementById('aucScenarioResult');
   const stale=output.dataset.calculated==='1'||output.textContent==='계산 중…';
   ++_auctionScenarioSeq; // 입력을 바꾼 뒤 도착한 옛 응답은 무시한다.
@@ -9750,7 +9796,9 @@ function _auctionScenarioData(){
     const raw=document.getElementById(id).value;
     if(raw!=='') body[key]=+raw/(pct.has(id)?100:1);
   }
-  body.court_documents_checked=document.getElementById('aucDocsChecked').checked;
+  body.terms_version=_auctionTerms;
+  body.court_checks=Object.fromEntries([...document.querySelectorAll('#aucChecks [data-court]')]
+    .map(el=>[el.dataset.court,el.checked]));
   body.tax_checked=document.getElementById('aucTaxChecked').checked;
   body.costs_checked=document.getElementById('aucCostsChecked').checked;
   body.loan_checked=document.getElementById('aucLoanChecked').checked;
@@ -9766,7 +9814,7 @@ function _auctionScenarioData(){
   return body;
 }
 async function runAuctionScenario(){
-  if(!_auctionScenarioId) return;
+  if(!_auctionScenarioId||!_auctionTerms||!document.getElementById('calcDlg').open) return;
   const output=document.getElementById('aucScenarioResult'), seq=++_auctionScenarioSeq;
   output.textContent='계산 중…';
   let response, data;
@@ -9775,7 +9823,11 @@ async function runAuctionScenario(){
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(_auctionScenarioData())});
     data=await response.json();
   }catch(e){ if(seq===_auctionScenarioSeq) output.textContent='계산 요청에 실패했습니다. 다시 시도해 주세요.'; return; }
-  if(seq!==_auctionScenarioSeq) return;
+  if(seq!==_auctionScenarioSeq||!document.getElementById('calcDlg').open) return;
+  if(response.status===409||response.status===404){
+    auctionRecheck(response.status===409?'물건 조건이 바뀌어 계산을 멈췄습니다. 기일과 최저매각가를 다시 확인하세요.':'현재 목록에서 이 물건을 찾을 수 없습니다.');
+    return;
+  }
   if(!response.ok){ output.textContent=data.detail||'입력값을 확인해 주세요.'; return; }
   output.dataset.calculated='1';
   if(data.status==='needs_review'){
@@ -9813,36 +9865,46 @@ async function runAuctionScenario(){
     ${purpose==='rent'?' · 임대보증금은 반환할 부채이며 최대 필요 현금에서 미리 차감하지 않았습니다.':''}</p>`;
 }
 async function refreshAuctionScenarioMarket(){
-  if(!_auctionScenarioId || !_isAdmin) return;
-  const button=document.getElementById('aucRefreshMarket'), id=_auctionScenarioId;
+  if(!_auctionScenarioId || !_auctionTerms || !_isAdmin) return;
+  const button=document.getElementById('aucRefreshMarket'), id=_auctionScenarioId, generation=_auctionLoadSeq;
   button.disabled=true; button.textContent='국토부 실거래 확인 중…';
   try{
     const response=await fetch(`/api/auction/refresh-market/${encodeURIComponent(id)}`,{method:'POST'});
     const data=await response.json();
     if(!response.ok || data.ok===false) throw new Error('refresh failed');
-    if(_auctionScenarioId===id){
-      button.textContent=`갱신 완료 · 저장 표본 ${data.sample_count||0}건`;
+    if(_auctionLoadSeq===generation){
+      button.textContent=data.updated?`갱신 완료 · 저장 표본 ${data.sample_count||0}건`:'새 표본을 확인하지 못했습니다 · 다시 시도';
       await runAuctionScenario();
     }
-  }catch(e){ if(_auctionScenarioId===id) button.textContent='갱신 실패 · 다시 시도'; }
-  finally{ button.disabled=false; }
+  }catch(e){ if(_auctionLoadSeq===generation) button.textContent='갱신 실패 · 다시 시도'; }
+  finally{ if(_auctionLoadSeq===generation)button.disabled=false; }
 }
 async function openCalc(id){
+  const generation=++_auctionLoadSeq;
   _auctionScenarioId=id;
+  _auctionTerms=null;
   ++_auctionScenarioSeq;
+  const fields=document.getElementById('aucInputs');
+  fields.hidden=true; fields.disabled=true;
+  document.getElementById('calcRights').replaceChildren();
+  document.getElementById('aucTermsNote').textContent='';
   _auctionScenarioNeedsArea=false; _auctionScenarioNeedsRights=false;
   document.getElementById('calcTitle').textContent='내 입찰 상한 계산';
   document.getElementById('aucContext').textContent='물건 정보를 확인하는 중…';
   document.getElementById('aucScenarioResult').textContent='물건 정보를 불러오는 중…';
   document.getElementById('aucScenarioResult').dataset.calculated='0';
   const refresh=document.getElementById('aucRefreshMarket');
-  refresh.style.display='none'; refresh.textContent='이 물건의 국토부 실거래 갱신';
-  document.getElementById('calcDlg').showModal();
+  refresh.disabled=false; refresh.style.display='none'; refresh.textContent='이 물건의 국토부 실거래 갱신';
+  const dialog=document.getElementById('calcDlg');
+  if(!dialog.open)dialog.showModal();
+  dialog.scrollTop=0;
   try{
     const response=await fetch(`/api/auction/calc/${encodeURIComponent(id)}`);
     if(!response.ok) throw new Error('not found');
     const d=await response.json(), lst=d.listing||{}, set=(key,value)=>{document.getElementById(key).value=value??'';};
-    if(_auctionScenarioId!==id || !document.getElementById('calcDlg').open) return;
+    if(generation!==_auctionLoadSeq || !document.getElementById('calcDlg').open) return;
+    if(!d.terms_version)throw Error('terms unavailable');
+    document.getElementById('aucTermsNote').textContent=[d.timing_note,d.special_condition?'목록 특별조건 · '+d.special_condition:''].filter(Boolean).join(' ');
     const hank=d.source==='hank';
     _auctionScenarioNeedsArea=!(+lst['전용면적']>0);
     _auctionScenarioNeedsRights=d.rights_ready!==true;
@@ -9872,7 +9934,9 @@ async function openCalc(id){
     set('aucManagement',lst['미납관리비']||0); set('aucRepair',lst['수리비']||0);
     for(const key of ['aucSaleBroker','aucSaleTax','aucProfit','aucVacancy','aucOperating','aucYield']) set(key,'');
     set('aucPrincipal',0); set('aucLegal',100); set('aucContingency',0);
-    for(const key of ['aucDocsChecked','aucTaxChecked','aucCostsChecked','aucLoanChecked']) document.getElementById(key).checked=false;
+    document.querySelectorAll('#aucChecks input').forEach(el=>el.checked=false);
+    document.getElementById('aucChecks').open=false;
+    auctionCheckCount();
     const slider=document.getElementById('aucBidSlider');
     slider.min=lst['최저매각가']||1; slider.max=Math.max(+slider.min+1,lst['시세']||lst['최근실거래가']||(+slider.min*2));
     slider.value=lst['최저매각가']||slider.min;
@@ -9887,8 +9951,11 @@ async function openCalc(id){
       rightsArea.textContent=hank?'목록에는 권리·점유 정보가 없습니다. 법원 원본 서류를 확인한 뒤 가정값을 입력해 주세요.':
         '권리·점유 원본 서류는 직접 확인하세요. 저장된 입력 원문은 공개하지 않습니다.';
     }
+    _auctionTerms=d.terms_version;
+    fields.disabled=false; fields.hidden=false;
+    dialog.scrollTop=0;
     document.getElementById('aucScenarioResult').textContent='내 자금과 사건별 비용을 입력해 계산해 보세요.';
-  }catch(e){ if(_auctionScenarioId===id){
+  }catch(e){ if(generation===_auctionLoadSeq){
     document.getElementById('aucContext').textContent='현재 목록에서 물건을 확인하지 못했습니다.';
     document.getElementById('aucScenarioResult').textContent='물건 정보를 불러오지 못했습니다. 목록을 새로고침한 뒤 다시 열어 주세요.';
   } }
@@ -9956,7 +10023,7 @@ async function rxSave(){
   if(_auctionScenarioId===_rxId && document.getElementById('calcDlg').open){
     const b=document.querySelector('#calcRights button');
     if(b) b.textContent=d['분석']['인수합계']==null?'권리·점유 확인 필요':`권리·점유 확인 · 입력 인수 ${won(d['분석']['인수합계'])}`;
-    runAuctionScenario();
+    auctionRecheck('권리 검토 내용이 변경됐습니다. 인수금액을 다시 확인하세요.');
   }
   loadAuction();
 }
