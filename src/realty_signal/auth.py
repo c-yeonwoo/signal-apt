@@ -57,9 +57,6 @@ def signup(
     if uid is None:
         return None, "이미 가입된 이메일입니다."
     meta: dict = {"tos_accepted_at": int(time.time()), "tos_version": "2026-07", "cohort": "student"}
-    code = (invite_code or "").strip().lower()
-    if code:
-        meta["invite_code"] = code
     db.profile_set(uid, meta)
     return _new_session(uid), None
 

@@ -4299,8 +4299,7 @@ async function _loadDashBudget(){
     return;
   }
   try{
-    const q=`/api/conclusion?capital=${cap}`+(p['연소득']?`&income=${+p['연소득']}`:'');
-    const d=await (await fetch(q)).json();
+    const d=await buyerStrategy('/api/conclusion',{capital:cap,income:+p['연소득']||undefined});
     const listings=(d.listings||[]).filter(c=>c['예산내']).slice(0,3);
     const inb=(d.cards||[]).filter(c=>c['예산내']).slice(0,3);
     const budget=d.budget;
@@ -4379,12 +4378,15 @@ async function loadTradeup(){
   if(!region||!value){ toast('현재 거주지와 시세를 입력해 주세요'); return; }
   const loan=+document.getElementById('tuLoan').value||0;
   const cash=+document.getElementById('tuCash').value||0;
-  const ltv=(+document.getElementById('tuLtv').value||70)/100;
+  const ltvRaw=document.getElementById('tuLtv').value;
+  const ltv=ltvRaw==='' ? 0.7 : Number(ltvRaw)/100;
   const income=+document.getElementById('tuIncome').value||0;
   document.getElementById('tuCards').innerHTML='<p style="color:var(--dim)">계산 중…</p>';
-  let q=`/api/tradeup?current_region=${encodeURIComponent(region)}&current_value=${value}&loan_balance=${loan}&extra_cash=${cash}&ltv=${ltv}`;
-  if(income) q+=`&income=${income}`;
-  try{ const d=await (await fetch(q)).json(); _tuData=d; renderTradeup(d); }
+  try{
+    const d=await buyerStrategy('/api/tradeup',{current_region:region,current_value:value,loan_balance:loan,
+      extra_cash:cash,ltv,income:income||undefined});
+    _tuData=d; renderTradeup(d);
+  }
   catch(e){ document.getElementById('tuCards').innerHTML='<p style="color:var(--dim)">불러오기 실패</p>'; }
 }
 function renderTradeup(d){
@@ -6504,24 +6506,32 @@ function _ccListingCard(L, eok){
     </div>
   </details>`;
 }
+async function buyerStrategy(path,inputs){
+  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(inputs)});
+  if(!res.ok)throw Error('strategy unavailable');
+  return res.json();
+}
 async function loadConclusion(){
   const capital = +document.getElementById('ccCapital').value || 0;
   const ltvRaw = document.getElementById('ccLtv').value;
   const ltv = ltvRaw===''? null : (+ltvRaw)/100;
   const pyeong = +document.getElementById('ccPyeong').value || 25.7;
   const income = +document.getElementById('ccIncome').value || 0;
-  const rate = (+document.getElementById('ccRate').value || 4) / 100;
+  const rawRate=document.getElementById('ccRate').value;
+  const rate=rawRate===''?undefined:Number(rawRate)/100;
   const preferStrong = document.getElementById('ccStrongOnly')?.checked !== false;
   const box = document.getElementById('ccCards');
   const listBox = document.getElementById('ccListings');
   const empty = document.getElementById('ccEmpty');
   if(capital <= 0){ box.innerHTML=''; if(listBox) listBox.innerHTML=''; empty.textContent='가용자본을 입력하거나 매수력을 확정하세요.'; return; }
-  track('report_open',{capital});
+  track('report_open');
   empty.textContent='분석 중…'; box.innerHTML=''; if(listBox) listBox.innerHTML='';
-  const qs = new URLSearchParams({capital, pyeong, rate, prefer_strong: preferStrong?'true':'false'});
-  if(ltv!=null) qs.set('ltv', ltv);
-  if(income>0) qs.set('income', income);
-  const d = await (await fetch('/api/conclusion?'+qs)).json();
+  let d;
+  try{
+    d=await buyerStrategy('/api/conclusion',{capital,pyeong,rate,prefer_strong:preferStrong,ltv,income:income||undefined});
+  }catch{
+    empty.textContent='입력 조건을 확인하고 다시 계산해 주세요.'; return;
+  }
   if(d.ready===false){ empty.textContent=d.message||'계산할 수 없습니다.'; return; }
   _ccBudget = d.budget; _ccPyeong = d.pyeong||pyeong;
   const eok = n => n==null?'–':(n/10000).toFixed(1)+'억';
@@ -8209,8 +8219,7 @@ async function renderAha(){
     el.style.display='block'; return;
   }
   try{
-    const inc=_profile['연소득']?`&income=${_profile['연소득']}`:'';
-    const d=await (await fetch(`/api/conclusion?capital=${cap}&pyeong=25.7${inc}`)).json();
+    const d=await buyerStrategy('/api/conclusion',{capital:+cap,pyeong:25.7,income:+_profile['연소득']||undefined});
     const topL=(d.listings||[]).filter(c=>c['예산내']).slice(0,3);
     const top=(d.cards||[]).filter(c=>c['예산내']).slice(0,3);
     el.innerHTML=`<div style="font-size:12px;color:var(--dim);margin-bottom:6px">매수가능 <b style="color:var(--txt)">${_eok(d.budget)}</b> · <b style="color:var(--accent)">통합 매물 추천</b></div>`
@@ -10198,7 +10207,7 @@ function saveOnboarding(){
     관심평수:[..._sizeSel.ob], 거주지:v('ob_region').trim(), 거주지코드:_obRegionCode,
     부양가족:+v('ob_family')||0, 청약통장개월:+v('ob_account')||0};
   fetch('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(_profile)});
-  if(_profile['가용자본']) track('profile_complete',{capital:_profile['가용자본']});
+  if(_profile['가용자본']) track('profile_complete');
   document.getElementById('onbDlg').close();
   applyProfileHeader(); loadData();
 }
@@ -10576,7 +10585,7 @@ function saveMyPage(){
   if(prevPower) _profile['매수력']=prevPower;   // 확정 매수력은 프로필 저장으로 지워지지 않는다
   _laInvalidateCache();
   fetch('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(_profile)});
-  if(_profile['가용자본']) track('profile_complete',{capital:_profile['가용자본']});
+  if(_profile['가용자본']) track('profile_complete');
   renderMyPageSummary(); applyProfileHeader(); applyProfileDefaults(); renderAha();
   toast('프로필을 저장했습니다.');
   if(typeof loadData==='function') loadData();

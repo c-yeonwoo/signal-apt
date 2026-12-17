@@ -78,7 +78,9 @@ def test_profile_save_after_link_does_not_disconnect_or_spoof(uid, monkeypatch):
     profile = client.get("/api/auth/me").json()["profile"]
     assert profile["거주지"] == "별내동"
     assert profile["tos_version"] == "2026-07"
-    assert telegram.chat_id_of(profile) == 777
+    assert "telegram" not in profile
+    assert "telegram" not in client.get("/api/profile").json()
+    assert telegram.chat_id_of(db.profile_get(uid)) == 777
     assert client.get("/api/telegram/status").json()["linked"] is True
 
     response = client.put("/api/profile", json={"거주지": "강남구", "telegram": {"chat_id": 999}})

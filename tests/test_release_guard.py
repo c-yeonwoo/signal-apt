@@ -1,4 +1,5 @@
 """Release checks against a disposable DB. No external calls or real mail."""
+import json
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -116,3 +117,96 @@ def test_interrupt_is_not_counted_as_success():
     with pytest.raises(KeyboardInterrupt):
         jobs.run("kb", interrupted, interval=60)
     assert jobs.recent()["items"][0]["last_outcome"] == "interrupted"
+
+
+@pytest.mark.parametrize("phase", ["_claim", "_finish"])
+def test_job_state_retry_does_not_replay_callback(monkeypatch, caplog, phase):
+    original = getattr(jobs, phase)
+    calls, executions = [], []
+
+    def once_locked(*args, **kwargs):
+        calls.append(phase)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("database is locked: secret")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(jobs, phase, once_locked)
+    assert jobs.run("localities", lambda: executions.append(1), interval=60)["status"] == "complete"
+    assert len(calls) == 2 and executions == [1]
+    assert jobs.recent()["items"][0]["complete"] == 1
+    assert "DatabaseBusy" in caplog.text and "secret" not in caplog.text
+
+
+def test_state_retry_is_bounded_and_never_retries_unrelated_errors():
+    calls = []
+
+    def locked():
+        calls.append(1)
+        raise sqlite3.OperationalError("database is locked")
+
+    with pytest.raises(sqlite3.OperationalError):
+        jobs._state_change("source", "claim", locked)
+    assert len(calls) == 3
+
+    def broken():
+        calls.append(1)
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with pytest.raises(sqlite3.OperationalError):
+        jobs._state_change("source", "claim", broken)
+    assert len(calls) == 4
+
+
+def test_late_finish_cannot_clear_new_owner_or_overwrite_interruption():
+    assert jobs._claim("source", "previous", 60)
+    with closing(db.conn()) as c, c:
+        c.execute("UPDATE jobs SET lease_until=0 WHERE name='source'")
+    assert jobs._claim("source", "next", 60)
+    jobs._finish("source", "previous", "complete", None, 3600, 60)
+    record = jobs.recent()["items"][0]
+    assert record["running"] == record["interrupted"] == 1 and record["complete"] == 0
+    assert not jobs._claim("source", "third", 60)
+
+
+def test_legacy_profile_and_report_exclude_connection_details():
+    from realty_signal import ai_report
+    uid = db.user_create("buyer@example.test", "hash")
+    db.session_create("testcookie", uid)
+    client = TestClient(api.app)
+    client.cookies.set(auth.COOKIE, "testcookie")
+    legacy = {"telegram": {"chat_id": 777}, "invite_code": "private-demo", "가용자본": 32000,
+              "직장": "example", "직장좌표": [37, 127], "메모": "private text", "tos_version": "v1"}
+    db.profile_set(uid, legacy)
+    for profile in (client.get("/api/profile").json(), client.get("/api/auth/me").json()["profile"]):
+        assert "telegram" not in profile and "invite_code" not in profile
+        assert profile["가용자본"] == 32000 and profile["tos_version"] == "v1"
+    assert ai_report.profile_inputs(legacy) == {"가용자본": 32000}
+    assert not ai_report.profile_inputs({"가용자본": {"nested": "private"}})
+    assert db.profile_get(uid) == legacy
+
+
+def test_legacy_events_never_persist_assets_or_personal_notes():
+    for name in ("report_open", "profile_complete", "listing_detail_open"):
+        assert db.event_log(1, name, {"capital": 99123, "income": 7890, "region": "노원구",
+                                      "kind": "급매", "name": "private", "memo": {"test": 1}})
+    with closing(db.conn()) as c:
+        rows = dict(c.execute("SELECT name,props FROM events"))
+    assert rows["report_open"] == rows["profile_complete"] == "{}"
+    assert json.loads(rows["listing_detail_open"]) == {"region": "노원구", "kind": "급매"}
+
+
+def test_strategy_uses_private_post_and_rejects_foreign_identity(monkeypatch):
+    uid = db.user_create("buyer@example.test", "hash")
+    db.session_create("testcookie", uid)
+    client = TestClient(api.app)
+    assert client.post("/api/conclusion", json={}).status_code == 401
+    client.cookies.set(auth.COOKIE, "testcookie")
+    monkeypatch.setattr(api, "conclusion", lambda request, **kwargs: kwargs)
+    monkeypatch.setattr(api, "tradeup", lambda *args, **kwargs: {"args": args})
+    result = client.post("/api/conclusion", json={"capital": 35000, "rate": 0, "ltv": 0})
+    assert "no-store" in result.headers["cache-control"]
+    assert result.json()["rate"] == result.json()["ltv"] == 0
+    trade = {"current_region": "노원구", "current_value": 56000, "ltv": 0, "extra_cash": 7500}
+    assert client.post("/api/tradeup", json=trade).json()["args"][:5] == ["노원구", 56000, 0, 7500, 0]
+    assert client.post("/api/tradeup", json={**trade, "uid": 2}).status_code == 422
+    assert client.post("/api/conclusion", json={"rate": 3.5}).status_code == 422

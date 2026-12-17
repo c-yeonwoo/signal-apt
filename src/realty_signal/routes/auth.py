@@ -93,20 +93,26 @@ def auth_reset_password(data: dict = Body(...), *, blocked=Depends(access_guard.
     return {"ok": True, "message": "비밀번호가 변경되었습니다. 로그인해 주세요."}
 
 
+def _client_profile(uid: int) -> dict:
+    # Preserve server-owned links in storage, including legacy signup metadata.
+    return {k: v for k, v in db.profile_get(uid).items() if k not in {"telegram", "invite_code"}}
+
+
 @router.get("/api/auth/me")
 def auth_me(request: Request):
     u = auth.current_user(request.cookies.get(auth.COOKIE))
     if not u:
         return JSONResponse({"auth": False}, status_code=401)
-    return {"auth": True, "email": u["email"], "profile": db.profile_get(u["id"]),
-            "onboarded": bool(db.profile_get(u["id"])),
+    profile = _client_profile(u["id"])
+    return {"auth": True, "email": u["email"], "profile": profile,
+            "onboarded": bool(profile),
             "admin": (u["email"] or "").lower() in config.admin_whitelist(),
             "features": config.rollout_flags()}
 
 
 @router.get("/api/profile")
 def profile_get(request: Request):
-    return db.profile_get(deps.uid(request))
+    return _client_profile(deps.uid(request))
 
 
 @router.put("/api/profile")
@@ -132,7 +138,7 @@ def report_ai(request: Request, data: dict = Body(...)):
     ust = deps.usage_status(uid, "report", unlimited=unlimited)
     model = ai_report.OPUS if opus else ai_report.SONNET
     tier = "opus" if opus else "sonnet"
-    profile = db.profile_get(uid)
+    profile = ai_report.profile_inputs(db.profile_get(uid))
     from realty_signal import api as app_api
     summary = app_api.conclusion(request)  # 클라이언트가 조작한 금융·시장 수치를 근거로 쓰지 않는다.
     favorites = deps.fav_context(uid)
@@ -142,7 +148,7 @@ def report_ai(request: Request, data: dict = Body(...)):
         wk = "na"
     from realty_signal.services.buyer_decision import cache_payload, fingerprint
     news = db.news_recent_for_ai(12)
-    sig = fingerprint(cache_payload([profile, summary, favorites, news, model, "buyer-explanation-v3"]))
+    sig = fingerprint(cache_payload([profile, summary, favorites, news, model, "buyer-explanation-v4"]))
     ckey = f"aireport:{uid}:{wk}:{sig}"
     cached = db.kv_get(ckey, max_age=14 * 86400)
     if cached is not None:
@@ -319,7 +325,7 @@ def track_event(request: Request, data: dict = Body(...)):
     uid = deps.uid(request)
     if not uid:
         return JSONResponse({"ok": False, "reason": "login_required"}, status_code=401)
-    name = (data.get("name") or "").strip()
+    name = data["name"].strip() if isinstance(data.get("name"), str) else ""
     props = data.get("props") if isinstance(data.get("props"), dict) else {}
     ok = db.event_log(uid, name, props)
     if not ok:

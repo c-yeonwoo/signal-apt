@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from realty_signal.services.presale_strategy import Strategy
 
@@ -143,6 +144,37 @@ def levers(request: Request, price: float | None = None, jeonse: float | None = 
     params = _api()._buyer_params(profile)
     return board.compare(params, price=price, jeonse=jeonse, contribution=contribution,
                          auction_price=auction_price, auction_state=auction_state)
+
+
+class BuyerInputs(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    income: float | None = Field(default=None, ge=0)
+    rate: float | None = Field(default=None, ge=0, le=1)
+    years: int | None = Field(default=None, ge=1, le=50)
+    ltv: float | None = Field(default=None, ge=0, le=1)
+    pyeong: float | None = Field(default=None, gt=0, le=1000)
+
+
+class ConclusionInputs(BuyerInputs):
+    capital: float | None = Field(default=None, ge=0)
+    prefer_strong: bool = True
+
+
+class TradeupInputs(BuyerInputs):
+    current_region: str = Field(min_length=1, max_length=80)
+    current_value: float = Field(gt=0)
+    loan_balance: float = Field(default=0, ge=0)
+    extra_cash: float = Field(default=0, ge=0)
+
+
+@router.post("/api/conclusion")
+def conclusion_post(request: Request, data: ConclusionInputs):
+    return conclusion(request, **data.model_dump(exclude_none=True))
+
+
+@router.post("/api/tradeup")
+def tradeup_post(request: Request, data: TradeupInputs):
+    return tradeup(request, **data.model_dump(exclude_none=True))
 
 
 @router.get("/api/conclusion")

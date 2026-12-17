@@ -43,7 +43,7 @@ def test_invite_code_required_and_accepted(tmp_path, monkeypatch):
     u = db.user_by_email("a@example.com")
     p = db.profile_get(u["id"])
     assert p.get("cohort") == "student"
-    assert p.get("invite_code") == "cohort2026a"
+    assert "invite_code" not in p
 
 
 def test_allowlist_bypasses_invite(tmp_path, monkeypatch):

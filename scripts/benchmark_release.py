@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Read-only warm-cache benchmark for the authenticated Signal APT 2.0 paths.
+"""Read-only warm-cache benchmark for the authenticated Signal APT buyer paths.
 
 Credentials and listing identity are read only from environment variables and
-are never printed. The script does not clear caches or request source refreshes.
+are never printed. The script does not clear caches or call refresh endpoints. The service may
+schedule background refreshes on reads, so reject changing samples.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ COOKIE_ENV = "SIGNAL_APT_SESSION_COOKIE"
 LISTING_KEY_ENV = "SIGNAL_APT_BENCH_LISTING_KEY"
 BASE_URL_ENV = "SIGNAL_APT_BASE_URL"
 SPEC_FILE_ENV = "SIGNAL_APT_BENCH_SPEC_FILE"
+RELEASE_RUNS = 100
 DISCOVERY_P95_TARGET_MS = 500
 REPORT_P95_TARGET_MS = 800
 LISTINGS_P95_TARGET_MS = 800
@@ -94,20 +96,69 @@ def _request_json(url: str, cookie: str, payload: dict | None) -> tuple[dict, fl
     return result, elapsed_ms
 
 
+def _identity(row):
+    if not isinstance(row, dict):
+        raise BenchmarkError("invalid_candidate")
+    item = row.get("listing", row)
+    if not isinstance(item, dict) or not isinstance(item.get("key"), str) or not item["key"]:
+        raise BenchmarkError("missing_candidate_key")
+    return item["key"]
+
+
+def _workload(label, response, listing_key=None):
+    """Compare inputs in memory only. No keys or raw payloads in logs or reports."""
+    meta = response.get("meta")
+    meta = meta if isinstance(meta, dict) else {}
+    if label in {"discovery", "listings"}:
+        if response.get("private_access", meta.get("private_access")) is not True:
+            raise BenchmarkError("personal_listing_access_not_confirmed")
+    if label == "discovery":
+        groups = response.get("groups")
+        if not isinstance(groups, dict) or not all(isinstance(rows, list) for rows in groups.values()):
+            raise BenchmarkError("invalid_discovery")
+        keys = [(group, _identity(row)) for group, rows in groups.items() for row in rows]
+        if not keys or response.get("source_state") not in ("ready", "partial"):
+            raise BenchmarkError("empty_or_unavailable_discovery")
+        summary = _source_summary(response)
+        if not summary["sources"] or not sum(row["count"] for row in summary["sources"]):
+            raise BenchmarkError("discovery_source_counts_missing")
+        return keys, response["source_state"], summary, response.get("next_cursor")
+    if label == "listings":
+        rows = response.get("listings")
+        if not isinstance(rows, list) or not rows or not meta.get("sale_version"):
+            raise BenchmarkError("empty_or_unversioned_inventory")
+        return [_identity(row) for row in rows], meta["sale_version"], meta.get("general_refresh_failed")
+    subject = response.get("subject")
+    if (not isinstance(subject, dict) or subject.get("key") != listing_key
+            or response.get("type") != "listing" or response.get("status") not in ("ready", "partial", "stale")):
+        raise BenchmarkError("report_subject_or_status_invalid")
+    return subject["key"], response["status"], response.get("asof"), subject.get("asking_manwon")
+
+
 def _sample(label: str, url: str, cookie: str, payload: dict | None,
-            warmups: int, runs: int, *, require_personal: bool = False) -> dict:
+            warmups: int, runs: int, *, listing_key=None) -> dict:
     initial, initial_ms = _request_json(url, cookie, payload)
-    if require_personal and (initial.get("private_access")
-                             if "private_access" in initial else
-                             (initial.get("meta") or {}).get("private_access")) is not True:
-        raise BenchmarkError("personal_listing_access_not_confirmed")
-    for _ in range(warmups):
-        _request_json(url, cookie, payload)
-    times = [_request_json(url, cookie, payload)[1] for _ in range(runs)]
+    baseline = _workload(label, initial, listing_key)
+    times = []
+    for index in range(warmups + runs):
+        value, elapsed = _request_json(url, cookie, payload)
+        if _workload(label, value, listing_key) != baseline:
+            raise BenchmarkError(f"{label}_changed_during_measurement")
+        if index >= warmups:
+            times.append(elapsed)
+    target = {"discovery": DISCOVERY_P95_TARGET_MS, "listings": LISTINGS_P95_TARGET_MS,
+              "listing_report": REPORT_P95_TARGET_MS}[label]
+    p95 = percentile(times, 95)
+    degraded = ((label == "discovery" and (baseline[1] != "ready" or any(
+                    row["state"] not in ("ready", "empty") for row in baseline[2]["sources"])))
+                or (label == "listing_report" and baseline[1] != "ready")
+                or (label == "listings" and bool(baseline[2])))
+    status = ("insufficient_samples" if runs < RELEASE_RUNS else "degraded_data" if degraded
+              else "p95_exceeded" if sorted(times)[math.ceil(.95 * runs) - 1] > target else "ok")
     return {"label": label, "initial_ms": round(initial_ms, 1),
-            "steady_runs": runs, "warmups": warmups,
-            "p50_ms": percentile(times, 50), "p95_ms": percentile(times, 95),
-            "max_ms": round(max(times), 1), "status": "ok",
+            "steady_runs": runs, "warmups": warmups, "target_ms": target,
+            "p50_ms": percentile(times, 50), "p95_ms": p95,
+            "max_ms": round(max(times), 1), "status": status,
             "initial_source_summary": _source_summary(initial) if label == "discovery" else None}
 
 
@@ -117,10 +168,13 @@ def _source_summary(result: dict) -> dict:
         groups = {}
     sources = []
     for source in result.get("sources") or []:
-        if not isinstance(source, dict):
-            continue
-        sources.append({"kind": source.get("kind"), "state": source.get("state"),
-                        "count": source.get("count"),
+        if (not isinstance(source, dict) or source.get("kind") not in ("일반매물", "급매", "찐매물")
+                or type(source.get("count")) is not int or source["count"] < 0):
+            raise BenchmarkError("discovery_source_counts_invalid")
+        state = source.get("state")
+        known = ("ready", "empty", "partial", "stale", "unverified", "never_scanned", "failed")
+        sources.append({"kind": source["kind"], "state": state if state in known else "other",
+                        "count": source["count"],
                         "region_count": len(source.get("regions") or [])
                         if isinstance(source.get("regions"), list) else None})
     return {"private_access": result.get("private_access"),
@@ -142,7 +196,7 @@ def _load_spec(path: str | None) -> dict:
 
 
 def run(base_url: str, cookie: str, listing_key: str, spec: dict,
-        runs: int = 30, warmups: int = 3) -> dict:
+        runs: int = RELEASE_RUNS, warmups: int = 3) -> dict:
     if runs < 30 or warmups < 0:
         raise BenchmarkError("runs_must_be_at_least_30_and_warmups_nonnegative")
     if not cookie or "\n" in cookie or "\r" in cookie:
@@ -151,16 +205,18 @@ def run(base_url: str, cookie: str, listing_key: str, spec: dict,
         raise BenchmarkError("listing_key_missing_or_invalid")
     base_url = _base_url(base_url)
     discovery = _sample("discovery", f"{base_url}/api/v2/discovery", cookie, spec,
-                        warmups, runs, require_personal=True)
+                        warmups, runs)
     listings = _sample("listings", f"{base_url}/api/listings/all?{urlencode({'view': 'card', 'types': '일반매물,급매,찐매물'})}",
-                       cookie, None, warmups, runs, require_personal=True)
+                       cookie, None, warmups, runs)
     report_url = f"{base_url}/api/v2/listings/report?{urlencode({'key': listing_key})}"
-    report = _sample("listing_report", report_url, cookie, None, warmups, runs)
-    return {"schema_version": 1, "measured_at": datetime.now(timezone.utc).isoformat(),
+    report = _sample("listing_report", report_url, cookie, None, warmups, runs, listing_key=listing_key)
+    results = [discovery, listings, report]
+    return {"schema_version": 2, "warm_api_targets_met": all(r["status"] == "ok" for r in results),
+            "measured_at": datetime.now(timezone.utc).isoformat(),
             "host": urlsplit(base_url).netloc, "python": platform.python_version(),
             "method": "sequential_client_elapsed_ms; one initial request, then warmups and steady samples",
-            "cache_policy": "read-only; no cache clearing or source refresh",
-            "results": [discovery, listings, report],
+            "cache_policy": "first request is not proven cold; no explicit refresh or eviction",
+            "results": results,
             "targets": {"discovery_p95_ms": DISCOVERY_P95_TARGET_MS,
                         "listings_p95_ms": LISTINGS_P95_TARGET_MS,
                         "listing_report_p95_ms": REPORT_P95_TARGET_MS}}
@@ -168,7 +224,7 @@ def run(base_url: str, cookie: str, listing_key: str, spec: dict,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runs", type=int, default=30)
+    parser.add_argument("--runs", type=int, default=RELEASE_RUNS)
     parser.add_argument("--warmups", type=int, default=3)
     args = parser.parse_args(argv)
     try:
@@ -179,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "failed", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-    return 0
+    return 0 if result["warm_api_targets_met"] else 2
 
 
 if __name__ == "__main__":
