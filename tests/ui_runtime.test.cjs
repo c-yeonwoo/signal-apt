@@ -931,6 +931,23 @@ test('regional browsing can show issued grades without changing actionable signa
   assert.equal(ctx.regionGrade({...r,assessment_status:'ready',display_signal:'WATCH'}),'WATCH');
 });
 
+test('listing KB references cannot become a buy filter or cross region, date or status boundaries', () => {
+  const ctx=vm.createContext({esc:String});
+  vm.runInContext(extract('const SIG_KO=', 'const won ='),ctx);
+  const s={grade:'BUY',previous:true,asof:'2026-12-07',region_id:'kb:1114000000'};
+  const row={region_signal:s,지역코드:'11140',시그널:'HELD',지역신호보류사유:'source_stale',asof:s.asof};
+  assert.match(ctx.listingSignalHtml(row),/직전 매수.*KB 2026-12-07 기준/);
+  assert.equal(row.시그널,'HELD');
+  for(const change of [{지역코드:'11350'},{지역신호보류사유:'market_inputs_missing'},{asof:'2026-12-14'},
+    {source_conflict:true},{지역식별상태:'held'},{region_signal:{...s,grade:'toString'}},{시그널:'BUY'}]){
+    assert.equal(ctx.listingSignalHtml({...row,...change}),'');
+  }
+  const fresh={...row,시그널:'WATCH',지역신호보류사유:null,region_signal:{...s,previous:false,grade:'WATCH'}};
+  assert.match(ctx.listingSignalHtml(fresh),/지역 · 관망/);
+  assert.equal(ctx.groupSignalHtml([row,fresh]),'');
+  assert.equal(ctx.groupSignalHtml([row,{...row,region_signal:{...s,grade:'WATCH'}}]),'');
+});
+
 test('KB release day distinguishes a checked, partial and failed publication', () => {
   const ctx=vm.createContext({esc:String});
   vm.runInContext(extract('function weeklyObservationCurrent(d){','function _moverRow(m){'),ctx);

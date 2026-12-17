@@ -255,6 +255,29 @@ def last_published(assessments: list[dict]) -> dict[str, dict]:
     return result
 
 
+def listing_reference(label: dict, asof: str) -> dict | None:
+    """Compact display metadata only. Never replace a listing's actionable grade."""
+    ref = label.get("region_id")
+    if (not isinstance(ref, str) or not ref.startswith("kb:") or len(ref) != 13
+            or not ref[3:].isdigit() or not asof or label.get("asof") != asof):
+        return None
+    previous = label.get("assessment_status") == "held"
+    if previous:
+        issued = label.get("last_published")
+        if (label.get("risk_flags") != ["source_stale"] or label.get("display_signal") != "HELD"
+                or not isinstance(issued, dict) or not issued.get("assessment_id")
+                or issued.get("region_id") != ref or issued.get("asof") != asof):
+            return None
+        grade = issued.get("grade")
+    elif label.get("assessment_status") == "ready":
+        grade = label.get("display_signal")
+    else:
+        return None
+    if not isinstance(grade, str) or grade not in LABELS:
+        return None
+    return {"region_id": ref, "asof": asof, "grade": grade, "previous": previous}
+
+
 def _previous(c, region_id: str, asof: str, current_id: str) -> dict | None:
     hit = c.execute("SELECT data FROM signal_assessments WHERE region_id=? AND asof<=? AND id<>? "
                     "ORDER BY asof DESC, issued_at DESC, id DESC LIMIT 1", (region_id, asof, current_id)).fetchone()

@@ -184,16 +184,21 @@
     <p class="v2-muted">층·집 상태·거래 시점에 따라 달라집니다. 가격 차이를 할인율로 해석하지 마세요.</p>`;
   }
 
-  function listingComplexContext(complex) {
+  function listingComplexContext(complex, item) {
     const signal = complex?.['단지시그널'];
     if (complex?.identity_status !== 'single_observed' || !signal)
       return '<p class="v2-muted">확인된 단지 거래 근거가 부족해 단지 참고 신호를 표시하지 않습니다.</p>';
+    const regional = listingRegionSignal(item);
+    if (regional?.previous && signal['등급'] === 'HELD'
+        && signal['근거부족']?.length === 1 && signal['근거부족'][0] === '지역 안전 판정')
+      return `<div class="v2-row"><b>단지 등급 · 새 지역 신호 대기 중</b>
+        <p class="v2-muted">위의 직전 등급은 지역 전체의 흐름입니다. 단지 등급은 새 지역 신호와 단지 거래를 함께 확인한 뒤 계산합니다.</p></div>`;
     const grade = signal['판정상태'] === 'held' || signal['등급'] === 'HELD'
       ? '판단 보류' : historicalGradeLabel(signal['등급']);
     const regionGrade = complex['시그널'] === 'HELD' ? '판단 보류'
       : historicalGradeLabel(complex['시그널']);
     return `<div class="v2-row"><b>단지 참고 신호 · ${esc(grade)}</b>
-      ${complex['시그널'] ? `<p class="v2-muted">지역 신호 ${esc(regionGrade)}와 별개로, 단지 거래·전세·가격 자료를 합친 참고 지표입니다.</p>` : ''}
+      ${!regional && complex['시그널'] ? `<p class="v2-muted">지역 신호 ${esc(regionGrade)}와 별개로, 단지 거래·전세·가격 자료를 합친 참고 지표입니다.</p>` : ''}
       ${signal['주의'] ? `<p class="v2-muted">${esc(signal['주의'])}</p>` : ''}
       <p class="v2-muted">이 매물의 가격 적정성이나 매수 권고가 아닙니다. 매물별 실거래 비교는 위 근거를 따릅니다.</p></div>`;
   }
@@ -581,10 +586,10 @@
         ? `<details class="v2-report-more v2-report-evidence"><summary><span class="v2-report-number">01</span><span><b>아파트 거래 참고</b><small>경매 최저가·낙찰가와는 다른 자료</small></span></summary>
           <h3>국토부 매매 실거래</h3>${listingTradeFacts(price)}
           <p class="v2-muted">일반 매매 신고 거래의 참고 자료입니다. 경매 물건의 감정가·최저매각가·낙찰가와 동일한 가격 비교가 아닙니다.</p>
-          ${listingComplexContext(report.complex)}</details>`
+          ${listingComplexContext(report.complex, item)}</details>`
         : `<details class="v2-report-more v2-report-evidence"><summary>가격 변화·단지 신호·출처 더 보기</summary>
           <h3>수집 호가와 가격 변화</h3>${listingSourcePriceFacts(item)}
-          <h3>단지·지역 참고 신호</h3>${listingComplexContext(report.complex)}
+          <h3>단지·지역 참고 신호</h3>${listingComplexContext(report.complex, item)}
           <h3>근거와 기준일</h3><p class="v2-muted">${evidence || '근거 기준일을 확인할 수 없습니다.'}</p>
           ${enabled('contextual_explanations_enabled') ? `<div class="lr-explanation"><h3>근거를 더 쉽게 읽기</h3>
             <p class="v2-muted">위 자료만 풀어 설명합니다. 새로운 판정이나 예측은 아닙니다.</p>
@@ -593,6 +598,7 @@
             <div id="v2ListingExplanation" role="status" aria-live="polite"></div></div>` : ''}</details>`;
       body.innerHTML = `<header class="v2-report-heading">${isAuction ? '<p class="v2-eyebrow">경매 후보 · 법원 원문 확인 전</p>' : ''}
         <h2>${esc(item.name || '매물')}</h2><p class="lr-address">${esc([item.region_sido, item.region].filter(Boolean).join(' ') || '지역 확인 필요')}</p>
+        ${listingSignalHtml(item)}
         <div class="lr-heading-price"><div><span>${isAuction ? '최저매각가' : item.stale ? '지난 수집 호가' : item.source_conflict ? '확인 필요한 수집 호가' : '매매 호가'}</span><p class="v2-report-price">${money(item.asking_manwon)}</p></div>
           <div class="lr-property-facts">${item.exclusive_m2 ? `<b>전용 ${esc(item.exclusive_m2)}㎡</b><span>약 ${esc((Number(item.exclusive_m2) / 3.3058).toFixed(1))}평 · 전용 기준</span>` : ''}${item.floor != null ? `<span>${esc(item.floor)}층</span>` : ''}</div></div>
         <p class="lr-updated">${isAuction ? '자료 수집' : '호가 수집'} ${esc(item.collected_at || '날짜 확인 필요')}${item.ad_label?' · '+esc(item.ad_label):''}${item.source_record_count>1&&!item.source_conflict?' · 같은 광고 '+esc(item.source_record_count)+'건 통합':''}</p>
@@ -851,6 +857,7 @@
         return;
       }
       body.innerHTML = `<h2>저장 당시 · ${esc(item.name || '매물')} · ${money(item.asking_manwon)}</h2>
+        ${listingSignalHtml(item)}
         <p class="v2-muted">${esc(item.region)} · 수집 ${esc(report.asof || '시각 미확인')} · 저장 ${esc(new Date(saved.saved_at * 1000).toLocaleString('ko-KR'))}</p>
         <p class="v2-caution">이 자료는 저장 후 바뀌지 않습니다. 현재 호가·판매 여부·내 예산·시그널을 뜻하지 않습니다.</p>
         <p>${esc((report.lines || {}).cash || '자금 계산은 확인이 필요합니다.')}</p>
@@ -1286,6 +1293,7 @@
     return `<div class="v2-row${x.eligibility === 'exceeded' || x.listing.source_conflict ? ' v2-caution' : ''}" data-v2-card>
       <div class="v2-discovery-card-top"><b>${esc(x.listing.name || '이름 미확인')}</b><strong>${quoteLabel}${money(x.listing.asking_manwon)}${uncertainQuote ? ' · 현재 호가 미확인' : ''}</strong></div>
       <p class="v2-discovery-meta">${esc(x.listing.region || '지역 미확인')} · ${esc(x.listing.kind)}${area}${x.listing.rooms != null ? ` · 방 ${esc(x.listing.rooms)}개` : ''}</p>
+      ${listingSignalHtml(x.listing)}
       ${moveText ? `<p>${moveText}${moveCheck?.status === 'fail' ? ' · 요청한 입주일보다 늦음' : ''}</p>` : ''}
       ${spec.max_commute_minutes ? `<p>${commute?.status === 'observed' ? `저장된 직장까지 대중교통 안내 ${esc(commute.minutes)}분${commuteCheck?.status === 'fail' ? ' · 설정한 상한 초과' : ''}` : commute?.status === 'unavailable' ? '경로 조회 실패 · 잠시 후 다시 검색해 확인하세요' : x.listing.coordinate ? '직장까지 통근 안내시간 미확인' : '매물 표시 좌표가 없어 통근 미확인'} · 실제 출입구·시간대와 다를 수 있습니다.</p>` : ''}
       ${x.eligibility === 'exceeded' ? '<p>설정한 필수 조건을 넘는 비교용 후보입니다. 구매 가능 추천이 아닙니다.</p>' : ''}

@@ -3756,6 +3756,8 @@ def _listing_key(kind: str, raw: dict, ref: dict, name: str | None, region: str 
 
 def _build_listings(want: set[str], *, include_private: bool = False) -> list[dict]:
     """통합 매물 정규화. 외부 제휴 매물은 명시적 허용 없으면 읽지 않는다."""
+    from realty_signal.services.signal_assessment import listing_reference
+
     if not include_private:
         want = want - {"급매", "찐매물", "일반매물"}
     grade = {r: (v or {}).get("급지") for r, v in _regime().get("regions", {}).items()}
@@ -3772,6 +3774,10 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
     out = []
     verified_code = lru_cache(maxsize=256)(_verified_listing_region_code)
     timing_day = lru_cache(maxsize=1)(_timing_asof)
+
+    @lru_cache(maxsize=256)
+    def reference(region):
+        return listing_reference(assessed.get(region) or {}, timing_day())
 
     def add(kind, name, region, signal, mlabel, mval, munit, raw, lat, lng, ref, total=None):
         from realty_signal.signals.timing import listing_timing
@@ -3827,6 +3833,14 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
             row.update(입찰상태=raw.get("입찰상태"), 확인할것=raw.get("확인할것") or [],
                        검토용상한=raw.get("권장입찰가"), 사건번호=raw.get("사건번호") or "")
         row.update(tr.to_dict())
+        # Same dated evidence as the regional view, independent of timing, filters and rank.
+        market = reference(region)
+        if (market and identity_ok and not raw.get("source_conflict")
+                and (source_code or raw.get("시도") or kind == "재건축")
+                and (not source_code or str(source_code) == market["region_id"][3:8])
+                and (not raw.get("시도") or raw["시도"] == _SIDO.get(market["region_id"][3:5]))
+                and (not raw.get("region_id") or raw["region_id"] == market["region_id"])):
+            row["region_signal"] = market
         if kind == "청약":
             row["stale"] = bool(raw.get("stale"))
             row["legacy_key"] = raw.get("legacy_key")
@@ -3955,9 +3969,10 @@ def _listing_file_stamp(path) -> tuple:
 
 
 def sale_source_version() -> str | None:
-    """Check inventory and trade revisions without triggering a crawl."""
+    """Check inventory, KB and trade revisions without triggering a crawl."""
     paths = (HANBANG_FILE, QUICKSALE_FILE, CERTIFIED_FILE)
     stamps = [_listing_file_stamp(item) for path in paths for item in (path, _radar_refresh_file(path))]
+    stamps.extend(_listing_file_stamp(path) for path in (store.CACHE_FILE, store.CODES_FILE, store.IDENTITY_FILE))
     # Source files can stay unchanged when only the matching transactions are renewed.
     try:
         stamps.append((today_kst().isoformat(), db.kv_get("revision:complex") or 0))
@@ -4104,7 +4119,9 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                                   if k not in {"안내", "비교기준", "note"}}
     hold_reasons = {}
     for row in public_rows:
-        if row.get("시그널") == "HELD":
+        if row.get("source_conflict"):
+            row.pop("region_signal", None)
+        if row.get("시그널") == "HELD" and not row.get("region_signal"):
             reason = row.get("지역신호보류사유") or "assessment_unavailable"
             hold_reasons[reason] = hold_reasons.get(reason, 0) + 1
     asof = _timing_asof()
