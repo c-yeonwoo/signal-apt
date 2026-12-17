@@ -1218,9 +1218,11 @@ def _presale_status(d: dict, today: str) -> tuple[str, str | None]:
     ct_s, ct_e = ok(d.get("계약시작")), ok(d.get("계약종료"))
     # 시작 당일도 하나의 일정이다. 다음 마감으로 건너뛰면 D-0 알림이 누락된다.
     ranked = set(ranked_days(d).values())
+    windows_by_rank = d.get("순위별기간") or {}
+    ranked.update(day for w in windows_by_rank.values() if (day := ok(w.get("종료"))))
     periods = [(sp_s, sp_e), *((day, day) for day in ranked)]
     # When the boundaries are covered by specific dates, the gaps are not open days.
-    if not ranked or r_s not in (ranked | {sp_s}) or r_e not in ranked:
+    if not windows_by_rank and (not ranked or r_s not in (ranked | {sp_s}) or r_e not in ranked):
         periods.append((r_s, r_e))
     windows = [(start, end) for start, end in periods if start and end and start <= end]
     active = [(start, end) for start, end in windows if start <= today <= end]
@@ -1254,7 +1256,7 @@ def _presale():
         status = db.kv_get("presale_fetch_status") or {}
         if status.get("ok") is False and now - float(status.get("ts") or 0) >= 300:
             _presale_cached.cache_clear()
-        return _presale_cached(int(now // 21600))
+        return _presale_cached(int(now // 3600))
 
 
 @lru_cache(maxsize=1)

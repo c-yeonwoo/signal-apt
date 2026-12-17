@@ -2796,6 +2796,63 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#psAgenda article').count(),1);
     assert.equal(await page.locator('#psAgenda a').getAttribute('href'),'https://www.applyhome.co.kr/notice');
     assert.equal(await page.evaluate(()=>psKoreaDay(new Date('2026-12-31T15:00:00Z'))),'2027-01-01');
+    await page.evaluate(()=>{
+      const original=window.fetch;
+      let saved=null;
+      window.fetch=async (url,opts={})=>{
+        if(url==='/api/presale/strategy'){
+          if(opts.method==='PUT')saved=JSON.parse(opts.body);
+          if(opts.method==='DELETE')saved=null;
+          return new Response(JSON.stringify({plan:saved}));
+        }
+        if(url==='/api/presale/strategy/matches'||url==='/api/presale/strategy/preview')return new Response(JSON.stringify({
+          today:'2026-12-30', over_budget: url.endsWith('/preview')?[{
+            단지명:'최저가 확인 단지',구분:'예산 초과',주택형:'084B',경로:'일반 1순위 해당지역',
+            시작:'2027-01-05',종료:'2027-01-05',일정:'예정',최고가:68000,가격판정:'최저가도 예산 초과',
+            가격근거:{최저가:58000,정정일:'2026-12-28',확인일:'2026-12-30',url:'https://example.com/revision',쪽:1},확인:[]}]:[],
+          matches:[{단지명:'비교할 단지',구분:'검토 후보',주택형:'084A',경로:'일반 1순위 해당지역',
+            시작:'2027-01-02',종료:'2027-01-02',일정:'예정',최고가:38000,가격판정:'상한 이내',확인:['정정공고']}] }));
+        return original(url,opts);
+      };
+    });
+    await page.locator('#psStrategyMode').click();
+    await page.locator('#psPlan [name=regions]').waitFor();
+    await page.locator('#psPlan .ps-regions').getByText('경기 남부').click();
+    await page.locator('#psPlan .ps-regions').getByText('서울').click();
+    assert.equal(await page.locator('#psPlan [name=regions]').inputValue(),'경기 남부, 서울');
+    for(const [name,value] of Object.entries({regions:'대전',year:'2028',area:'84',ceiling:'45000'})){
+      await page.locator('#psPlan [name='+name+']').fill(value);
+    }
+    await page.locator('#psPreview').click();
+    await page.locator('#psPlanStatus').getByText(/미리보기 · 미저장/).waitFor();
+    assert.equal(await page.locator('#psPlanClear').isVisible(),false);
+    assert.match(await page.locator('#psPlanResults').textContent(),/3억 8,000만원/);
+    assert.equal(await page.getByText('최저가 확인 단지',{exact:true}).isVisible(),false);
+    await page.locator('#psPlanResults > details > summary').click();
+    assert.equal(await page.getByText('최저가 확인 단지',{exact:true}).isVisible(),true);
+    assert.match(await page.locator('#psPlanResults > details').textContent(),/5억 8,000만원/);
+    assert.equal(await page.getByRole('link',{name:'정정공고 1쪽'}).getAttribute('href'),'https://example.com/revision');
+    for(const width of [1280,360,320]){
+      await page.setViewportSize({width,height:800});
+      const dims=await page.locator('#psStrategy').evaluate(e=>[e.scrollWidth,e.clientWidth]);
+      assert(dims[0]<=dims[1]+1,'strategy overflow '+width+' '+dims);
+    }
+    await page.setViewportSize({width:360,height:800});
+    await page.locator('#psPlan button[type=submit]').click();
+    await page.locator('#psPlanStatus').getByText(/저장한 조건/).waitFor();
+    await page.locator('#psPlanResults').getByText(/비교할 단지/).waitFor();
+    assert.equal(await page.locator('#psPlanResults article').count(),1);
+    await page.locator('#psPlanResults summary').click();
+    assert.ok(await page.locator('#psPlanResults li').getByText('정정공고').isVisible());
+    await page.evaluate(()=>psPlanAction());
+    assert.equal(await page.locator('#psPlan [name=regions]').inputValue(),'대전');
+    assert.equal(await page.locator('#psPlanResults article').count(),1);
+    await page.locator('#psStrategyEdit > summary').click();
+    page.once('dialog',dialog=>dialog.accept());
+    await page.locator('#psPlanClear').click();
+    await page.locator('#psPlanStatus').getByText('조건을 삭제했습니다.').waitFor();
+    assert.equal(await page.locator('#psPlanResults article').count(),0);
+    await page.locator('#psCalendarMode').click();
     await page.locator('#psShowPast').check();
     assert.equal(await page.locator('#psAgenda article').count(),2);
     assert.equal(await page.locator('#psAgenda article').filter({hasText:'진행단지'}).locator('a').getAttribute('href'),'https://www.applyhome.co.kr/');

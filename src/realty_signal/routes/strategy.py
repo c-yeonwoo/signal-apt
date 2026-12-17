@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
+
+from realty_signal.services.presale_strategy import Strategy
 
 router = APIRouter(tags=["strategy"])
 
@@ -36,6 +38,58 @@ def presale_calendar(request: Request):
                          "source": "ready" if ok else "stale" if rows else "unavailable",
                          "checked_at": status.get("ts") if ok else db.kv_ts("presale_snapshot_v2")},
                         headers={"Cache-Control": "private, no-store"})
+
+
+def _plan_key(request):
+    from realty_signal.routes import deps
+    uid = deps.uid(request)
+    if not uid:
+        raise HTTPException(401)
+    return f"private:presale_strategy:{uid}"
+
+
+@router.get("/api/presale/strategy")
+def read_plan(request: Request):
+    from realty_signal import db
+    return {"plan": db.kv_get(_plan_key(request))}
+
+
+@router.put("/api/presale/strategy")
+def save_plan(request: Request, plan: Strategy):
+    from realty_signal import db
+    db.kv_set(_plan_key(request), plan.model_dump())
+    return {"plan": plan.model_dump()}
+
+
+@router.delete("/api/presale/strategy")
+def clear_plan(request: Request):
+    from realty_signal import db
+    key = _plan_key(request)
+    c = db.conn()
+    try:
+        with c:
+            c.execute("DELETE FROM kv WHERE k=?", (key,))
+    finally:
+        c.close()
+    return {"plan": None}
+
+
+@router.post("/api/presale/strategy/preview")
+def preview_plan(request: Request, plan: Strategy):
+    """Read public data without replacing the account's saved search."""
+    from realty_signal.services.presale_discovery import discover
+    _plan_key(request)
+    return discover(plan)
+
+
+@router.get("/api/presale/strategy/matches")
+def plan_matches(request: Request):
+    from realty_signal import db
+    from realty_signal.services.presale_discovery import discover
+    plan = db.kv_get(_plan_key(request))
+    if not plan:
+        raise HTTPException(404, "저장된 조건이 없습니다.")
+    return discover(Strategy.model_validate(plan))
 
 
 @router.get("/api/presale/{manage_no}/types")

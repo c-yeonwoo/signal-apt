@@ -26,7 +26,11 @@ def _boundaries(dates):
         if "순위 · " in label:
             rank, areas = label.split(" · ", 1)
             for area in areas.split("·"):
-                expanded[rank + " " + area] = day
+                name = rank + " " + area
+                if area.endswith((" 시작", " 마감")):
+                    expanded[name] = day
+                else:
+                    expanded[name + " 시작"] = expanded[name + " 마감"] = day
         elif label.endswith(" 당일"):
             for edge in (" 시작", " 마감"):
                 expanded[label.removesuffix(" 당일") + edge] = day
@@ -43,6 +47,11 @@ def _changes(before, dates):
             continue
         field = label.rsplit(" ", 1)[0] + " 당일"
         display = field if field in before and field in dates else label
+        if "순위 " in label:
+            base = label.rsplit(" ", 1)[0]
+            if (old.get(base + " 시작") == old.get(base + " 마감")
+                    and new.get(base + " 시작") == new.get(base + " 마감")):
+                display = base
         change = {"label": display, "before": old[label], "after": day}
         if change not in changes:
             changes.append(change)
