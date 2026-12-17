@@ -20,9 +20,10 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
     sale = kb.series(region, "sale_change").dropna()
     if sale.empty:
         return None
-    bands = cycle_history(kb, region)
-    if not bands:
+    observations = _price_phases(sale)
+    if not observations:
         return None
+    bands = _merge_bands(observations)
     asof = sale.index[-1].date()
     window = kb_window(asof, today or today_kst())
     age_days = window["age_days"]
@@ -52,9 +53,14 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
     jsv = round(float(js.tail(4).mean()), 1) if not js.empty else None
 
     phase = bands[-1]["phase"]
+    # The UI must distinguish the latest price direction from a smoothed band.
+    latest = observations[-1][1]
+    first = len(observations) - 1
+    while first and observations[first-1][1] == latest:
+        first -= 1
 
     reasons = [
-        "국면 기준: 매매증감률 최근 26개 주간 관측 평균과 이전 26개 관측 대비 변화",
+        "국면은 아파트 매매가격 변동률의 최근 26회 평균을 직전 기간과 비교합니다. 거래 건수는 포함하지 않습니다.",
         f"단기 매매 모멘텀 {price_dir} (최근 8주 평균 {mom:+.2f}%, 직전 대비 {accel:+.2f}%p)",
         f"보조 매수심리(매수우위) {demand_dir}" + (f" — 현재 {bs_now:.0f}" if bs_now is not None else " (자료 없음)"),
     ]
@@ -63,6 +69,8 @@ def current_phase(kb, region: str = "서울", *, today: date | None = None) -> d
 
     return {
         "region": region, "phase": phase, "status": "ready", "reasons": reasons,
+        "latest_price_phase": {"phase": latest, "since": observations[first][0].date().isoformat(),
+                               "count": len(observations) - first},
         "phase_basis": {"recent": round(float(sale.tail(26).mean()), 3),
                         "previous": round(float(sale.iloc[-52:-26].mean()), 3),
                         "previous_count": len(sale.iloc[-52:-26])},
@@ -80,8 +88,12 @@ def cycle_history(kb, region: str = "서울") -> list[dict]:
 
     가격만으로 산출(지역별 고유) → 지역마다 곡선이 다름. 잡음 방지 위해 26개 관측 평활 + 짧은 밴드 반복 병합.
     """
-    import pandas as pd
     sale = kb.series(region, "sale_change").dropna()
+    return _merge_bands(_price_phases(sale))
+
+
+def _price_phases(sale) -> list[tuple]:
+    import pandas as pd
     if len(sale) < 38:
         return []
     # 매크로 사이클용 평활 — 26개 주간 관측 모멘텀 방향×가속으로 판정해 상승↔후퇴 잔파동 억제
@@ -101,8 +113,10 @@ def cycle_history(kb, region: str = "서울") -> list[dict]:
         else:
             phase = "회복기" if m - p > 0.02 else "침체기"
         seq.append((d, phase))
-    if not seq:
-        return []
+    return seq
+
+
+def _merge_bands(seq) -> list[dict]:
     # 연속 동일 국면 병합
     bands = []
     for d, ph in seq:

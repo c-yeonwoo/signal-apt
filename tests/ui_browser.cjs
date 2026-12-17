@@ -84,7 +84,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         const weekly=[-.045,-.02,.012,.035,.02,.04,.06,.08,.055,.043,.084,.096].map((change,i)=>({
           date:new Date(Date.UTC(2026,6,6+7*i)).toISOString().slice(0,10),change}));
         return route.fulfill({json:region==='서울'?
-          {region,status:'ready',phase:'회복기',asof:'2026-09-21',phase_basis:{recent:-.04,previous:-.096,previous_count:26},price:{mom:.06,accel:.034,weekly},
+          {region,status:'ready',phase:'침체기',latest_price_phase:{phase:'회복기',count:6,since:'2026-08-17'},asof:'2026-09-21',phase_basis:{recent:-.04,previous:-.096,previous_count:26},price:{mom:.06,accel:.034,weekly},
             demand:{now:82,dir:'회복'}}:{region,status:'held',phase:null,asof:'2026-05-10'}});
       }
       if(decoded==='/api/district-atlas'){
@@ -633,6 +633,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     await page.locator('#briefCycle svg').waitFor();
     assert.equal(await page.locator('#briefCycle rect').count(),12);
+    assert.match(await page.locator('#briefCycle h3').innerText(),/서울.*가격 하락폭 축소/);
+    assert.match(await page.locator('#briefCycle figcaption').innerText(),/아파트 매매가격지수.*전주 대비/s);
+    assert.match(await page.locator('#briefCycle .brief-lead').textContent(),/6회 연속.*장기 국면은 침체기/);
     // Exercise matched, held and out-of-scope areas using the shipped district boundaries.
     await page.evaluate(geo=>{
       window.__atlasSaved={allSignals,_uvGeo};
@@ -700,6 +703,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#cycleGraph svg').waitFor();
     assert.equal(await page.locator('#cycleGraph rect').count(),12);
     assert.match(await page.locator('#cycleNow').textContent(),/-0.096%.*-0.040%/);
+    assert.match(await page.locator('#cycleNow').textContent(),/2026-08-17부터 6회 연속 회복기.*아직 침체기/);
+    assert.match(await page.locator('#cyclePhases').textContent(),/거래 건수는 국면 계산에 쓰지 않습니다/);
     assert.match(await page.locator('#cyclePhases').textContent(),/8주 평균.*최근 26회/);
     await page.keyboard.press('Escape');
     const homeOrder=await page.evaluate(()=>Object.fromEntries(
@@ -708,9 +713,104 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert(homeOrder.dashPlanWrap<homeOrder.dashCxWrap);
     assert(homeOrder.dashWeeklyWrap<homeOrder.dashFavRegionWrap);
     await page.locator('#alertBtn').click();
+    await page.locator('#alertFeed .alerts-empty').waitFor();
+    assert.equal(await page.locator('#alertSettings').isVisible(),false);
+    await page.getByRole('button',{name:'알림 설정',exact:true}).click();
     await page.locator('#alertsDlg #tgBox').getByRole('button',{name:'텔레그램 연결'}).waitFor();
     assert.equal(await page.locator('#alertsDlg').evaluate(el=>el.open),true);
+    assert.equal(await page.locator('#alertSettings input').count(),11);
+    await page.locator('#apPresaleWeek').check();
+    await page.locator('#alertView').click();
+    await page.locator('#alertFeed .alerts-empty').waitFor();
+    await page.locator('#alertView').click();
+    assert(await page.locator('#apPresaleWeek').isChecked());
+    await page.route('**/api/alerts/prefs',route=>route.fulfill({status:503,json:{ok:false}}));
+    await page.locator('#alertSettings .alert-save button').click();
+    await page.locator('#alertSaved').getByText(/저장하지 못했습니다/).waitFor();
+    await page.unroute('**/api/alerts/prefs');
+    await page.route('**/api/alerts/prefs',route=>route.fulfill({json:{ok:true}}));
+    const prefRequest=page.waitForRequest('**/api/alerts/prefs');
+    await page.locator('#alertSettings .alert-save button').click();
+    const savedPrefs=(await prefRequest).postDataJSON().prefs;
+    assert.equal(savedPrefs.presale_week_before,true);
+    assert.equal(savedPrefs.presale_day_before,false);
+    assert.equal(savedPrefs.timing_min,70);
+    await page.locator('#alertSaved').getByText('저장했습니다.').waitFor();
+    await page.unroute('**/api/alerts/prefs');
     await page.locator('#alertsDlg').getByRole('button',{name:'알림 닫기'}).click();
+    const seenBefore=calls.filter(x=>x==='/api/alerts/seen').length;
+    await page.evaluate(()=>openTelegramConnect());
+    assert(await page.locator('#tgBox button').evaluate(el=>el===document.activeElement));
+    await page.keyboard.press('Escape');
+    await page.route('**/api/alerts',route=>route.fulfill({status:503,json:{}}));
+    await page.locator('#alertBtn').click();
+    await page.locator('#alertsBody [role=alert]').waitFor();
+    assert.equal(calls.filter(x=>x==='/api/alerts/seen').length,seenBefore);
+    await page.unroute('**/api/alerts');
+    await page.locator('#alertsBody').getByText('다시 시도').click();
+    await page.locator('#alertFeed .alerts-empty').waitFor();
+    await page.keyboard.press('Escape');
+    // Same KB release across several favorites. A date is shared but each action keeps its own code.
+    await page.route('**/api/alerts',route=>route.fulfill({json:{
+      region_events:['중랑구','광명시','마포구','성남시 수정구','제주시','창원시 마산합포구','부산진구'].map((region,i)=>({
+        subject_type:'region',seen:i>1,payload:{region,region_id:'kb:synthetic'+i,
+          asof:i<5?'2026-12-07':'2026-11-30',old_grade:'판정 보류',new_grade:i===1?'관망':'매수',
+          changed_reasons:i===0?[
+            {id:'jeonse_pressure',old:170.7,new:160.3},{id:'buyer_interest',old:52.8,new:46.1},
+            {id:'buyer_balance',old:52.8,new:46.1}
+          ]:[{id:'jeonse_pressure',label:'전세수급 압력'},{id:'buyer_interest',label:'매수심리의 자체 관찰선'}],
+          method_changed:i===5}
+      })),watch_events:[{kind:'listing_price',subject_type:'listing',subject_key:'synthetic',
+        payload:{name:'테스트 아파트',region:'서울 중랑구',old_price:50000,new_price:48000},created_at:1780000000}],
+      prefs:{},digest:[],unread:3}}));
+    await page.route('**/api/alerts/track-record',route=>route.fulfill({json:{
+      ok:true,track_record:{scored:90,pending:88,hit_rate:48.9}}}));
+    await page.locator('#alertBtn').click();
+    const inbox=page.locator('#alertsDlg');
+    await inbox.locator('.alert-fold summary').waitFor();
+    assert.equal(await inbox.locator('.alert-fold[open]').count(),0);
+    assert.equal(await inbox.locator('.alert-date:visible').count(),1);
+    assert.equal(await inbox.locator('[data-alert-region]:visible').count(),5);
+    assert.equal(await inbox.locator('[data-alert-region] .alert-new').count(),2);
+    const notes=inbox.locator('[data-alert-region] .alert-note');
+    assert.equal(await notes.first().textContent(),'전세수급지수 하락 · 매수우위지수 하락');
+    assert.equal(await notes.nth(1).textContent(),'전세수급지수 변화 · 매수우위지수 변화');
+    assert.equal(await inbox.locator('.alert-group').first().locator('button.btn').count(),0);
+    assert.equal(await inbox.locator('#alertFeed').getByText(/발행 당시 신호입니다/).count(),1);
+    for(const width of [1280,549,390,320,180]){
+      await page.setViewportSize({width,height:width===549?676:800});
+      const metrics=await inbox.evaluate(dialog=>{
+        const body=dialog.querySelector('#alertsBody'),head=dialog.querySelector('.alerts-head');
+        const row=body.querySelector('[data-alert-region]');
+        const top=head.getBoundingClientRect().top;
+        body.scrollTop=body.scrollHeight;
+        const fixed=top===head.getBoundingClientRect().top;
+        body.scrollTop=0;
+        const style=getComputedStyle(row);
+        return {fits:body.scrollWidth<=body.clientWidth+1&&dialog.scrollWidth<=dialog.clientWidth+1,
+          fixed,room:parseFloat(style.paddingTop)>=16&&parseFloat(style.paddingBottom)>=16,
+          divided:parseFloat(getComputedStyle(row.nextElementSibling).borderTopWidth)>=1,
+          scroll:body.scrollHeight>body.clientHeight};
+      });
+      assert.deepEqual(metrics,{fits:true,fixed:true,room:true,divided:true,scroll:true},'alerts width '+width+' '+JSON.stringify(metrics));
+      if(process.env.SIGNAL_ALERT_SCREENSHOTS)
+        await inbox.screenshot({path:path.join(process.env.SIGNAL_ALERT_SCREENSHOTS,'alerts-'+width+'.png')});
+    }
+    await page.setViewportSize({width:360,height:800});
+    await inbox.locator('.alert-group summary').click();
+    await inbox.locator('.alert-warning').waitFor();
+    assert.equal(await inbox.locator('.alert-date:visible').count(),2);
+    const scrollTop=await inbox.locator('#alertsBody').evaluate(el=>el.scrollTop);
+    await inbox.locator('#alertView').click();
+    await inbox.locator('#tgBox button').waitFor();
+    assert.equal(await inbox.locator('#alertsBody').evaluate(el=>el.scrollTop),0);
+    if(process.env.SIGNAL_ALERT_SCREENSHOTS)
+      await inbox.screenshot({path:path.join(process.env.SIGNAL_ALERT_SCREENSHOTS,'alerts-settings.png')});
+    await inbox.locator('#alertView').click();
+    assert.equal(await inbox.locator('#alertsBody').evaluate(el=>el.scrollTop),scrollTop);
+    await page.keyboard.press('Escape');
+    await page.unroute('**/api/alerts');
+    await page.unroute('**/api/alerts/track-record');
     assert.match(await page.locator('#dashCxWrap').textContent(),/테스트구/);
     assert.match(await page.locator('#dashCxWrap').textContent(),/새 실거래/);
     assert.equal(await page.locator('#dashCxWrap [data-complex-index]').first().textContent(),'호가단지',
@@ -2237,9 +2337,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       document.getElementById('alertsDlg').showModal();
     });
     assert.match(await page.locator('#alertsBody').textContent(),/확인된 호가 5억원 → 4억 7,000만원/);
-    assert.match(await page.locator('#alertsBody').textContent(),/다음 일정이 오늘\(2026-10-04\)/);
-    assert.equal(await page.locator('#alertsBody').getByRole('button',{name:'청약 일정 목록 보기'}).count(),1);
-    assert.match(await page.locator('#alertsBody').textContent(),/과거 발행 기록은 현재 매수 신호가 아닙니다/);
+    assert.match(await page.locator('#alertsBody').textContent(),/다음 일정 · 2026-10-04 \(당일 알림\)/);
+    assert.equal(await page.locator('#alertsBody button[data-ps-key][aria-description="청약 일정 목록 보기"]').count(),1);
+    assert.equal(await page.locator('#alertFeed .alert-date').count(),1);
+    assert.equal(await page.locator('#alertFeed').getByText(/발행 당시 신호입니다/).count(),1);
+    assert.equal(await page.locator('[data-alert-region] .alert-new').count(),1);
     assert.equal(await page.locator('#alertsBody img').count(),0);
     await page.evaluate(()=>{
       window._signalAppReady=false;

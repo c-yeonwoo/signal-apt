@@ -44,6 +44,26 @@ def test_new_neutral_band_not_swallowed_by_previous_trend():
     assert current["phase"] == cycle_history(kb)[-1]["phase"] == "관망"
 
 
+def test_positive_but_slowing_weekly_prices_are_visible_before_long_band_changes():
+    # 26-week mean drops by .05/26 per observation, crossing .02 after 11 observations.
+    kb = WeeklyKB([0.2] * 80 + [0.15] * 26)
+    today = kb.sale.index[-1].date()
+    result = current_phase(kb, today=today)
+    assert result["phase"] == cycle_history(kb)[-1]["phase"] == "상승기"
+    assert result["latest_price_phase"] == {
+        "phase": "후퇴기", "since": kb.sale.index[-16].date().isoformat(), "count": 16}
+    assert "latest_price_phase" not in current_phase(kb, today=today + timedelta(days=15))
+
+
+def test_band_changes_after_twenty_observations_without_recalculating_prior_labels():
+    for count in (19, 20):
+        kb = WeeklyKB([0.2] * 80 + [0.1] * (count + 5))
+        result = current_phase(kb, today=kb.sale.index[-1].date())
+        assert result["latest_price_phase"]["count"] == count
+        assert result["latest_price_phase"]["phase"] == "후퇴기"
+        assert result["phase"] == ("상승기" if count == 19 else "후퇴기")
+
+
 def test_insufficient_history_does_not_guess_phase():
     assert current_phase(WeeklyKB([0.2] * 25)) is None
     assert cycle_history(WeeklyKB([0.2] * 25)) == []
