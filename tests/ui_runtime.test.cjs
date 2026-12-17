@@ -497,7 +497,7 @@ test('old ambiguous Jung-gu can be explicitly reselected with the verified Seoul
     document:{createElement:()=>row}, selected:null, _SIGC:{HELD:'#aaa'}, SIG_KO:{HELD:'보류'},
     _REGION_GRADE:{}, _favs:new Set(),
     _favRegionIdentity:new Map([['중구',{status:'needs_reselection'}]]),
-    _favRegionKeyByName:new Map(), displaySignal:()=> 'HELD',
+    _favRegionKeyByName:new Map(), regionGrade:()=> 'HELD', previousSignal:()=>null, regionBadge:()=>'',
     badge:()=>'',gwonLabel:()=>'',esc:x=>x,
     toggleFav:(...args)=>calls.push(args),openFavList:()=>calls.push(['records']),toast:()=>{},
   });
@@ -742,7 +742,7 @@ test('market snapshot revalidates date and guard revision without refetching sta
   const ctx = vm.createContext({
     meta:null, allSignals:[], selected:null, active:new Set(['BUY']),
     activeGrade:new Set(['A','B','C','D','E']), _favRegionKeyByName:new Map(), window:{},
-    displaySignal:r=>r?.display_signal||r?.signal||'HELD',
+    regionGrade:r=>r?.display_signal||r?.signal||'HELD',
     localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
     document:{getElementById:id=>{
       if(!elements.has(id)) elements.set(id,{style:{},textContent:'',innerHTML:'',value:''});
@@ -856,7 +856,7 @@ test('first signal report opens a verified visible favorite before the global to
     active:new Set(['STRONG_BUY','BUY','HELD']), activeGrade:new Set(['A','B','C','D','E']),
     _favRegionKeyByName:new Map([['노원구','kb:1135000000']]),
     document:{getElementById:id=>inputs[id]},
-    displaySignal:r=>r.assessment_status==='ready'?r.display_signal:'HELD',
+    regionGrade:r=>r.assessment_status==='ready'?r.display_signal:'HELD',
   });
   vm.runInContext(extract('function _defaultSignalRegion(){', 'function _applyMarketData('),ctx);
   assert.equal(ctx._defaultSignalRegion(),'노원구');
@@ -910,6 +910,25 @@ test('stale weekly observations do not appear as this week signal changes', asyn
   await ctx._loadWeekly();
   assert.match(wrap.innerHTML,/등급 변화 없음/);
   assert.deepEqual(events,['comeback','seen']);
+});
+
+test('regional browsing can show issued grades without changing actionable signals', () => {
+  const ctx=vm.createContext({meta:{last_date:'2026-12-07'},esc:String});
+  vm.runInContext(extract('const SIG_KO=', 'const won ='),ctx);
+  const p={grade:'BUY',asof:'2026-12-07',region_id:'kb:1114000000',assessment_id:'issued'};
+  const r={region_id:p.region_id,display_signal:'HELD',assessment_status:'held',
+    risk_flags:['source_stale'],last_published:p};
+  ctx.row=r;
+  assert.equal(vm.runInContext('displaySignal(row)',ctx),'HELD');
+  assert.equal(ctx.regionGrade(r),'BUY');
+  assert.match(ctx.regionBadge(r),/2026-12-07 기준.*직전 매수/);
+  for(const change of [{region_id:'kb:2811000000'},{last_published:null},
+    {risk_flags:['source_stale','price_direction_conflict']},{last_published:{...p,grade:'__proto__'}}]){
+    assert.equal(ctx.regionGrade({...r,...change}),'HELD');
+  }
+  ctx.meta.last_date='2026-12-14';
+  assert.equal(ctx.regionGrade(r),'HELD');
+  assert.equal(ctx.regionGrade({...r,assessment_status:'ready',display_signal:'WATCH'}),'WATCH');
 });
 
 test('KB release day distinguishes a checked, partial and failed publication', () => {

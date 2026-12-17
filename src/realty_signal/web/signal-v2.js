@@ -404,7 +404,8 @@
           ? `이전 ${esc(a.change.previous_grade || '판정')}에서 ${changedLabels.map(esc).join(' · ')} 근거가 달라졌습니다.${changed === 'source_revision' ? ' 같은 기준일의 원천 수정입니다.' : ''}` :
           '이전 발행 판정에서 확인된 근거 변화가 없습니다.';
       const cautionLead = report.cautions?.find(item=>item.role!=='driver') || report.cautions?.[0];
-      const held = a.assessment_status === 'held';
+      const previous = previousSignal({...a,last_published:report.last_published},report.asof);
+      const held = a.assessment_status === 'held' && !previous;
       const heldReasons = report.unknowns.length
         ? report.unknowns.slice(0,2).map(riskLabel).join(' · ') +
           (report.unknowns.length > 2 ? ` · 그 밖의 사유 ${report.unknowns.length - 2}건` : '')
@@ -426,9 +427,11 @@
           : `전세수급·매수심리·최근 4주 매매 흐름 중 ${met}개가 앱의 강세 관찰선을 넘었습니다.`
         : '';
       const limits=(report.cautions||[]).filter(item=>item.role!=='driver');
+      const lead=previous?'직전 신호 · '+historicalGradeLabel(previous.grade):
+        gradedBuy?a.display_grade:a.summary;
       target.innerHTML = `<section class="signal-assessment" aria-label="지역 시그널 요약과 근거">
         <div class="signal-assessment-heading">
-          <div><p class="v2-report-lead">${gradedBuy?`${esc(a.display_grade)} · 세 조건 중 ${met}개 충족`:esc(a.summary)}</p>
+          <div><p class="v2-report-lead">${esc(lead)}${gradedBuy?' · 세 조건 중 '+met+'개 충족':''}</p>
             ${why?`<p class="signal-assessment-why">${esc(why)}</p>`:''}</div>
           ${document.getElementById('sigsub')?.textContent.includes('KB '+report.asof+' 기준')?'':'<p class="v2-muted">판정 기준일 '+esc(report.asof)+'</p>'}
         </div>
@@ -445,18 +448,18 @@
             '<p>조건 자료를 확인할 수 없습니다.</p>'}
           <h3>같이 볼 위험과 한계</h3>${limits.length ? limits.map(reason).join('') :
             '<p>현재 연결된 지표에서 별도 반대 근거를 확인하지 못했습니다. 위험이 없다는 뜻은 아닙니다.</p>'}
-          ${report.unknowns.length ? `<p class="v2-row v2-caution">판단 보류 이유: ${report.unknowns.map(x => esc(riskLabel(x))).join(' · ')}</p>` : ''}
-          <p class="v2-muted">${esc(change)}</p>
-          ${a.assessment_status === 'held' ? `<details><summary>기존 규칙 산출값</summary><p>${esc(historicalGradeLabel(a.raw_grade))} · 검증되지 않아 현재 판정으로 쓰지 않습니다.</p></details>` : ''}
+          ${!previous && report.unknowns.length ? `<p class="v2-row v2-caution">판단 보류 이유: ${report.unknowns.map(x => esc(riskLabel(x))).join(' · ')}</p>` : ''}
+          <p class="v2-muted">${previous?'KB '+esc(previous.asof)+' 기준으로 발행된 신호입니다. 새 발표 전까지 등급 변화를 집계하지 않습니다.':esc(change)}</p>
+          ${held ? `<details><summary>기존 규칙 산출값</summary><p>${esc(historicalGradeLabel(a.raw_grade))} · 검증되지 않아 현재 판정으로 쓰지 않습니다.</p></details>` : ''}
           <p class="v2-muted">${esc(a.scope_note)} 매수우위지수 100은 KB의 응답 균형선이고, 앱의 강세 관찰선은 별도 기준입니다. 지역 신호는 개별 매물 가격·수익을 보장하지 않습니다.</p>
-          ${enabled('contextual_explanations_enabled') ? `<div class="v2-row"><b>더 쉽게 이해하기</b><p class="v2-muted">요청할 때만 AI 설명을 만듭니다. 판정과 숫자는 위 리포트 그대로이며 비용 제한·오류 시 기본 설명을 보여 줍니다.</p>
+          ${!previous && enabled('contextual_explanations_enabled') ? `<div class="v2-row"><b>더 쉽게 이해하기</b><p class="v2-muted">요청할 때만 AI 설명을 만듭니다. 판정과 숫자는 위 리포트 그대로이며 비용 제한·오류 시 기본 설명을 보여 줍니다.</p>
             <button type="button" class="btn" id="v2RegionExplain">쉽게 설명</button>
             <button type="button" class="btn" id="v2RegionCounter">반대 근거 보기</button>
             <div id="v2RegionExplanation" role="status" aria-live="polite"></div></div>` : ''}
           <button type="button" class="btn" id="v2RegionDiscover">이 지역 매물 비교</button>
           <button type="button" class="btn" id="v2RegionNote">관심 이유 기록</button>
           <details><summary>이 판정 보관하기</summary><p class="v2-muted">저장 당시 근거로 남습니다. 현재 판정은 위에서 다시 확인하세요.</p>
-            <button type="button" class="btn" id="v2RegionSave">현재 판정 저장</button>
+            <button type="button" class="btn" id="v2RegionSave">${previous?'직전 판정 저장':'현재 판정 저장'}</button>
             <button type="button" class="btn" id="v2RegionSaved">저장본 보기</button>
             <p id="v2RegionSaveStatus" class="v2-muted" role="status"></p></details>
         </details>
@@ -497,7 +500,7 @@
       target.querySelector('#v2RegionSave').onclick = async event => {
         const button = event.currentTarget, status = target.querySelector('#v2RegionSaveStatus');
         button.disabled = true;
-        status.textContent = '현재 판정을 저장하고 있습니다…';
+        status.textContent = '판정을 저장하고 있습니다…';
         try {
           await json('/api/v2/report-snapshots', {method:'POST',
             headers:{'Content-Type':'application/json'},
@@ -820,10 +823,11 @@
       const evidence = (report.evidence || []).map(x => `${esc(x.label)} · ${esc(x.asof || '기준일 미확인')} · ${esc(x.status)}`).join('<br>');
       if (report.type === 'region') {
         const assessment = report.assessment || {};
-        body.innerHTML = `<h2>저장 당시 · ${esc(item.region || '지역')} · ${esc(assessment.display_grade || '판단 보류')}</h2>
+        const previous=previousSignal({...assessment,last_published:report.last_published},report.asof);
+        body.innerHTML = `<h2>저장 당시 · ${esc(item.region || '지역')} · ${previous?'직전 '+esc(historicalGradeLabel(previous.grade)):esc(assessment.display_grade || '판단 보류')}</h2>
           <p class="v2-muted">KB ${esc(report.asof || '기준일 미확인')} 기준 · 저장 ${esc(new Date(saved.saved_at * 1000).toLocaleString('ko-KR'))}</p>
           <p class="v2-caution">저장 후 바뀌지 않은 당시 판단입니다. 현재 시그널·자료 신선도·매물 가격을 뜻하지 않습니다.</p>
-          <p>${esc(assessment.summary || '당시 근거를 확인하세요.')}</p>
+          <p>${previous?'새 발표를 기다리던 시점에 저장한 직전 신호입니다.':esc(assessment.summary || '당시 근거를 확인하세요.')}</p>
           <h3>당시 긍정 근거</h3>${(report.positive || []).map(reason).join('') || '<p>확인된 긍정 근거가 없습니다.</p>'}
           <h3>당시 반대 근거·한계</h3>${(report.cautions || []).map(reason).join('') || '<p>당시 별도 반대 근거가 기록되지 않았습니다.</p>'}
           <button type="button" class="btn" id="v2BackSavedReports">저장본 목록으로</button>`;

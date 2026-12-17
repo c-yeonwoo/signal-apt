@@ -105,7 +105,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           {region,status:'ready',phase:market.phase,market,early,volume,asof:'2026-09-21',rotation:rotation('2026-09-21'),
             phase_basis:{recent:-.04,previous:-.096,previous_count:26},price:{mom:.06,accel:.034,weekly},
             demand:{now:82,dir:'회복'}}:{region,status:'held',phase:null,asof:'2026-05-11',rotation:rotation('2026-05-11',true),
-            publication:{state:'waiting',checked_kst:'05.22 09:10'}}});
+            observed_phase:'후퇴기',publication:{state:'waiting',checked_kst:'05.22 09:10'}}});
       }
       if(decoded==='/api/district-atlas'){
         const area=Number(url.searchParams.get('area')),price=area===59?50000:80000;
@@ -718,8 +718,23 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     const heldDistrict=page.locator('.district-row').filter({hasText:'광진구'});
     assert.match(await heldDistrict.textContent(),/판단 보류/);
     assert.doesNotMatch(await heldDistrict.textContent(),/강력매수|0.200/);
+    await page.evaluate(()=>{
+      const row=allSignals.find(r=>r.region==='광진구');
+      window.__previousDistrict={...row};
+      Object.assign(row,{display_signal:'HELD',risk_flags:['source_stale'],last_published:{
+        grade:'WATCH',assessment_id:'issued',region_id:row.region_id,asof:meta.last_date}});
+      renderBriefDistricts();
+    });
+    assert.match(await page.locator('#districtAsOf').textContent(),/직전 발표분.*2026-09-21/);
+    assert.match(await heldDistrict.textContent(),/관망.*0.200/);
+    assert.equal(await page.evaluate(()=>safeMarketSignal('광진구')),'HELD');
+    await page.evaluate(()=>{
+      allSignals=allSignals.map(row=>row.region==='광진구'?window.__previousDistrict:row);
+      renderBriefDistricts();
+    });
     await page.locator('#briefScopes').getByText('경기',{exact:true}).click();
     await page.locator('#briefCycle').getByText(/KB 주간 발표 대기.*05.22 09:10.*30분/).waitFor();
+    assert.match(await page.locator('#briefCycle .published-flow').textContent(),/직전 흐름 상승폭 둔화.*2026-05-11 기준/);
     await page.locator('#briefCycle button').click();
     await page.locator('#cycleNow').getByText('KB 주간 발표 대기',{exact:true}).waitFor();
     assert.match(await page.locator('#cycleNow').textContent(),/월요일.*금요일/);
@@ -2550,6 +2565,20 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#v2RegionRetry').focus();
     await page.keyboard.press('Enter');
     await page.locator('.signal-assessment').waitFor();
+    await page.evaluate(async()=>{
+      const original=window.fetch;
+      const report=await (await original('/api/v2/regions/kb:1114000000/report')).json();
+      const region_id=report.subject.region_id;
+      report.last_published={grade:'BUY',assessment_id:'issued',asof:report.asof,region_id};
+      report.unknowns=['source_stale'];
+      Object.assign(report.assessment,{region_id,risk_flags:report.unknowns,assessment_status:'held',
+        display_grade:'판단 보류',summary:'기준일 경과'});
+      window.fetch=()=>Promise.resolve(new Response(JSON.stringify(report)));
+      try{await SignalV2.paintRegion('테스트구',region_id);}
+      finally{window.fetch=original;}
+    });
+    assert.match(await page.locator('#signalSummary').textContent(),/직전 신호 · 매수 · 세 조건 중 2개 충족/);
+    assert.doesNotMatch(await page.locator('#haesolPanel').textContent(),/판단 보류 이유|기존 규칙 산출값/);
     await page.evaluate(async()=>{
       const original=window.fetch;
       const held={type:'region',asof:'2026-09-28',subject:{region:'테스트구',region_id:'kb:1114000000'},

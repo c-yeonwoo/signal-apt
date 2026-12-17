@@ -206,6 +206,55 @@ def build(kb: KBWeekly, row: dict, config: SignalConfig, *,
             "change": {"type": "first_observation", "previous_grade": None, "changed_reasons": []}}
 
 
+def last_published(assessments: list[dict]) -> dict[str, dict]:
+    """Display only. Match an actual issuance before adding change annotations.
+
+    Age alone may hide a sound grade. Never search backwards past a correction
+    or a quality hold, and never treat a raw rule output as an issued grade.
+    """
+    pending = {a["region_id"]: a for a in assessments
+               if a["assessment_status"] == "held" and a["risk_flags"] == ["source_stale"]
+               and a["region_id"].startswith("kb:")}
+    if not pending:
+        return {}
+    asof = next(iter(pending.values()))["asof"]
+    sql = "SELECT region_id, id, data FROM signal_assessments WHERE asof=?"
+    params = [asof]
+    if len(pending) == 1:
+        sql += " AND region_id=?"
+        params.append(next(iter(pending)))
+    result = {}
+    c = db.conn()
+    try:
+        for ref, key, raw in c.execute(sql + " ORDER BY issued_at DESC, id DESC", params):
+            if ref not in pending:
+                continue
+            try:
+                issued = json.loads(raw)
+            except (ValueError, TypeError):
+                issued = None
+            if not isinstance(issued, dict):
+                pending.pop(ref)
+                continue
+            if issued.get("assessment_status") == "held" and issued.get("risk_flags") == ["source_stale"]:
+                continue
+            now = pending.pop(ref)
+            grade = issued.get("raw_grade")
+            if (issued.get("assessment_id") != key or issued.get("assessment_status") != "ready"
+                    or issued.get("risk_flags") != [] or not isinstance(grade, str) or grade not in LABELS
+                    or issued.get("display_grade") != LABELS[grade]
+                    or any(issued.get(field) != now.get(field) for field in (
+                        "region_id", "region", "asof", "version", "guard_version", "config_hash",
+                        "raw_grade", "buy_rule", "reasons", "price_weeks", "sell_overlay"))):
+                continue
+            result[ref] = {"assessment_id": key, "region_id": ref, "asof": asof, "grade": grade,
+                           "passed_drivers": [r["reason_id"] for r in issued["reasons"]
+                                              if r["role"] == "driver" and r["passing"]]}
+    finally:
+        c.close()
+    return result
+
+
 def _previous(c, region_id: str, asof: str, current_id: str) -> dict | None:
     hit = c.execute("SELECT data FROM signal_assessments WHERE region_id=? AND asof<=? AND id<>? "
                     "ORDER BY asof DESC, issued_at DESC, id DESC LIMIT 1", (region_id, asof, current_id)).fetchone()

@@ -155,8 +155,10 @@ def assessed_signal_labels(today: str) -> dict[str, dict]:
     kb_data = kb()
     config = signal_config()
     labels = {}
+    assessments = []
     for row in json.loads(signals_df().to_json(orient="records", force_ascii=False)):
         assessment = signal_assessment.build(kb_data, row, config, today=date.fromisoformat(today))
+        assessments.append(assessment)
         labels[row["region"]] = {
             "display_signal": row["signal"] if assessment["assessment_status"] == "ready" else "HELD",
             "assessment_status": assessment["assessment_status"],
@@ -168,6 +170,10 @@ def assessed_signal_labels(today: str) -> dict[str, dict]:
                                 if r.get("role") == "driver" and r.get("passing")]
                                if assessment["assessment_status"] == "ready" else []),
         }
+    published = signal_assessment.last_published(assessments)
+    for assessment in assessments:
+        if assessment["risk_flags"] == ["source_stale"] and assessment["region_id"] in published:
+            labels[assessment["region"]]["last_published"] = published[assessment["region_id"]]
     return labels
 
 
