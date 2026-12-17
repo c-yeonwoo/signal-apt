@@ -456,8 +456,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       if(url.pathname==='/api/buying-power/scenario') data={ready:true,'상태':'확인 필요','필요대출':20000,'대출가능상한':30000,'필요현금':30000,'부족':0,'월상환':105,'총월상환':105,'잔여현금':5000,'비상자금':3000};
       return route.fulfill({json:data});
     });
+    let authAttempts=0;
+    await page.route('**/api/auth/me',route=>{
+      if(++authAttempts===1)return route.fulfill({status:502,body:'deploying'});
+      return route.fallback();
+    });
     await page.goto('http://buyer.test/');
     await page.waitForSelector('body[data-auth="1"]');
+    assert.equal(authAttempts,2);
+    await page.unroute('**/api/auth/me');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'authEmail');
     await page.locator('#authGate').getByRole('heading',{name:'언제, 어디에, 어떤 집을 살까?'}).waitFor();
     await page.keyboard.press('Tab');
@@ -836,11 +843,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     let transientReads=0;
     await page.route('**/api/listings/all?*',route=>{
       transientReads++;
-      return transientReads===1?route.fulfill({status:502,body:'temporary gateway failure'})
+      return transientReads<=2?route.fulfill({status:502,body:'temporary gateway failure'})
         :route.fulfill({json:{listings:[],asof:'2026-09-21',meta:{private_access:false}}});
     });
     await page.evaluate(async()=>{_laCache.clear();await loadAllListings();});
-    assert.equal(transientReads,2);
+    assert.equal(transientReads,3);
     assert.match(await page.locator('#laStatus').textContent(),/필터 결과 0건/);
     assert.doesNotMatch(await page.locator('#laEmpty').textContent(),/불러오지 못했어요/);
     await page.unroute('**/api/listings/all?*');

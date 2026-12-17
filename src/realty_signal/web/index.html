@@ -2173,6 +2173,11 @@
   <p style="color:var(--dim);font-size:var(--type-meta);margin-top:10px">무주택기간 최대 32 · 부양가족 35 · 통장 17. 만30세 미만 미혼 등 예외는 미반영(개략).</p>
 </dialog>
 
+<dialog id="startupUnavailable" aria-labelledby="startupTitle">
+  <h2 id="startupTitle">연결이 잠시 끊겼습니다</h2>
+  <p>로그인과 시장 정보를 확인하지 못했어요. 잠시 후 다시 연결해 주세요.</p>
+  <button type="button" class="btn" onclick="location.reload()">다시 연결</button>
+</dialog>
 <div id="authGate" role="dialog" aria-label="Signal APT 로그인">
   <div class="auth-card">
     <div class="auth-brand">
@@ -7396,14 +7401,27 @@ async function doRefresh(){
 const _CLIENT_VERSION=document.querySelector?.('meta[name="signal-apt-client-version"]')?.content||'';
 let _clientVersionCheckAt=0, _clientVersionChecking=false, _clientVersionOutdated=false;
 // Railway can briefly return gateway errors while the volume changes hands.
-// Only idempotent reads are retried, at most once, while the view still needs them.
+// GET only. Retry transport/gateway failures, never mutations or application errors.
 async function readDuringDeploy(url, stillCurrent=()=>true){
   const options={cache:'no-store'};
-  const response=await fetch(url,options);
-  if(![502,503,504].includes(response.status))return response;
-  await new Promise(resolve=>setTimeout(resolve,1200+Math.floor(Math.random()*600)));
-  if(document.visibilityState!=='visible'||!stillCurrent())return response;
-  return fetch(url,options);
+  const started=Date.now();
+  for(const delay of [900,2400,4800,0]){
+    let response,failure;
+    try{
+      response=await fetch(url,options);
+      if(![502,503,504].includes(response.status))return response;
+    }catch(e){
+      if(e.name!=='TypeError')throw e;
+      failure=e;
+    }
+    const active=()=>document.visibilityState==='visible' && stillCurrent();
+    if(delay && Date.now()-started<25000 && active()){
+      await new Promise(resolve=>setTimeout(resolve,delay+Math.floor(Math.random()*300)));
+      if(active())continue;
+    }
+    if(failure)throw failure;
+    return response;
+  }
 }
 async function checkClientVersion(force=false){
   if(!window._signalAppReady || document.visibilityState!=='visible' || !_CLIENT_VERSION ||
@@ -7435,7 +7453,7 @@ function _marketRemember(data){
   try{ localStorage.setItem(_MARKET_CACHE_KEY,JSON.stringify({at:Date.now(),data})); }catch(e){}
 }
 async function _fetchMarketData(){
-  const get=async url=>{const r=await fetch(url); if(!r.ok) throw new Error(url+' unavailable'); return r.json();};
+  const get=async url=>{const r=await readDuringDeploy(url); if(!r.ok) throw new Error(url+' unavailable'); return r.json();};
   const [freshMeta,signals,regime,macro]=await Promise.all([
     get('/api/meta'),get('/api/signals'),get('/api/regime').catch(()=>null),get('/api/macro').catch(()=>null)]);
   return {meta:freshMeta,signals,regime,macro};
@@ -7492,7 +7510,7 @@ async function loadData(force=false){
     if(!_marketRevalidation){
       const generation=_marketGeneration;
       _marketRevalidation=(async()=>{
-        const response=await fetch('/api/meta',{cache:'no-store'});
+        const response=await readDuringDeploy('/api/meta',()=>generation===_marketGeneration);
         if(!response.ok) throw new Error('market meta unavailable');
         const current=await response.json();
         if(generation!==_marketGeneration) return;
@@ -7826,7 +7844,7 @@ function cxSigBtn(name, region){
 }
 async function loadCxSig(btn, name, region){
   btn.textContent='단지 시그널 조회 중…'; btn.style.pointerEvents='none';
-  let d; try{ d=await (await fetch(`/api/complex/${encodeURIComponent(region)}/${encodeURIComponent(name)}`)).json(); }
+  let d; try{ d=await (await readDuringDeploy(`/api/complex/${encodeURIComponent(region)}/${encodeURIComponent(name)}`)).json(); }
   catch(e){ btn.textContent='조회 실패'; btn.style.pointerEvents=''; return; }
   const cs=d&&d['단지시그널'];
   if(cs){ const p=cs['분해']||{};
@@ -8478,7 +8496,7 @@ async function openComplex(name, region, quote=null, regionId=null, preferredAre
     '<p role="status" class="hc-note">면적별 실거래와 호가를 확인하고 있어요…</p>';
   document.getElementById('complexDlg').showModal();
   let d; try{
-    const response=await fetch('/api/complex/'+encodeURIComponent(region)+'/'+encodeURIComponent(name));
+    const response=await readDuringDeploy('/api/complex/'+encodeURIComponent(region)+'/'+encodeURIComponent(name));
     if(!response.ok)throw Error();
     d=await response.json();
   }
@@ -8735,7 +8753,7 @@ function _relTime(ts, now){
 }
 async function loadFreshness(){
   const box=document.getElementById('freshBox'); if(!box) return;
-  let d; try{ d=await (await fetch('/api/freshness')).json(); }
+  let d; try{ d=await (await readDuringDeploy('/api/freshness')).json(); }
   catch(e){ box.innerHTML='<div style="color:var(--dim);font-size:12px">신선도 정보를 불러오지 못했습니다.</div>'; return; }
   const sourceAsOf=document.getElementById('sourceAsOf');
   if(sourceAsOf) sourceAsOf.textContent=`KB 기준 ${d['기준일']||'미확인'}`;
@@ -9468,7 +9486,12 @@ async function authSubmit(){
   const d = await r.json();
   if(!d.ok){ document.getElementById('authErr').textContent=d.error||'실패'; return; }
   const signup = _authMode==='signup';
-  const me = await (await fetch('/api/auth/me')).json();
+  let me;
+  try{
+    const response=await readDuringDeploy('/api/auth/me');
+    if(!response.ok)throw Error();
+    me=await response.json();
+  }catch{document.getElementById('startupUnavailable').showModal();return;}
   _userEmail = me.email||''; _profile = me.profile||{}; _isAdmin = !!me.admin;
   window._featureFlags = me.features||{};
   hideAuthGate();
@@ -10417,7 +10440,7 @@ function renderListingWatch(){
     </tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 async function loadFavs(){
-  try{ const d=await (await fetch('/api/favorites')).json();
+  try{ const d=await (await readDuringDeploy('/api/favorites')).json();
     const favorites=d.favorites||[];
     _favRegionIdentity = new Map(favorites.filter(f=>f.kind==='region').map(f=>
       [f.key,{...(f.region_identity||{}),saved_label:f.label}]));
@@ -10491,13 +10514,14 @@ async function startApp(needOnboard){
 (async function init(){
   if(location.hash.startsWith('#reset=')){ showAuthGate(); maybeOpenResetFromUrl(); return; }
   try{
-    const r = await fetch('/api/auth/me');
-    if(!r.ok){ showAuthGate(); maybePrefillInviteFromUrl(); return; }
+    const r = await readDuringDeploy('/api/auth/me');
+    if(r.status===401 || r.status===403){ showAuthGate(); maybePrefillInviteFromUrl(); return; }
+    if(!r.ok)throw Error('session read unavailable');
     const me = await r.json();
     _userEmail = me.email; _profile = me.profile||{}; _isAdmin = !!me.admin;
     window._featureFlags = me.features||{};
     await startApp(false);
-  }catch(e){ showAuthGate(); maybePrefillInviteFromUrl(); }
+  }catch(e){ document.getElementById('startupUnavailable').showModal(); }
 })();
 </script>
 

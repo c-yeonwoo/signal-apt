@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pandas as pd
 from fastapi.testclient import TestClient
 
-from realty_signal import api, auth, backup, jobs, store
+from realty_signal import api, auth, backup, db, jobs, store
 from realty_signal.ingest import pipeline
 from realty_signal.routes import market
 from realty_signal.services import market_data as md
@@ -88,3 +88,16 @@ def test_public_pipeline_health_hides_personal_quicksale_cache(monkeypatch):
     assert private.status_code == 200
     assert private.json()["sources"]["quicksale"]["path"] == "/private/quicksale.json"
     assert calls == [False, True]
+
+
+def test_startup_gate_checks_session_schema_and_web_but_not_kb(monkeypatch, tmp_path):
+    client = TestClient(api.app)
+    monkeypatch.setattr(md, "kb", lambda: (_ for _ in ()).throw(RuntimeError("source unavailable")))
+    assert client.get("/startup").status_code == 200
+    monkeypatch.setattr(api, "WEB_DIR", tmp_path)
+    assert client.get("/startup").status_code == 503
+    assert client.get("/live").status_code == 200
+    for name in ("index.html","signal-v2.js"):
+        (tmp_path / name).write_text("ok")
+    monkeypatch.setattr(db, "conn", lambda: (_ for _ in ()).throw(RuntimeError("unavailable")))
+    assert client.get("/startup").status_code == 503
