@@ -31,6 +31,43 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #marketBrief .brief-chart { padding:16px 20px; border:0; background:var(--bg); border-radius:14px; }
 #marketBrief .brief-chart rect:not(:last-of-type) { opacity:.52; }
 #marketBrief .brief-chart figcaption b { font-size:17px; }
+.tier-comparison {
+  grid-column:1/-1; flex:1 0 100%; min-width:0; width:100%; container-type:inline-size;
+  border-top:1px solid var(--line); padding:14px 0 4px; font-size:14px; line-height:1.5;
+  color:var(--txt); font-variant-numeric:tabular-nums; word-break:keep-all; overflow-wrap:anywhere;
+}
+.tier-caption,.tier-heading,.tier-facts { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; }
+.tier-caption { justify-content:space-between; margin-bottom:12px; }
+.tier-caption b { font-size:15px; }
+.tier-comparison span { color:var(--dim); font-size:13px; }
+.tier-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 32px; }
+.tier-line:only-child { grid-column:1/-1; }
+.tier-heading { gap:4px 8px; }
+.tier-heading strong { font-weight:600; color:var(--dim); margin-inline-start:auto; }
+.tier-line:is([data-level="1"],[data-level="2"],[data-level="3"]) .tier-heading strong { color:var(--warn); }
+.tier-line[data-level="3"] .tier-heading strong { color:var(--danger); }
+.tier-facts { margin-top:6px; }
+.tier-facts b,.tier-bands b { color:var(--txt); font-weight:600; font-size:14px; white-space:nowrap; }
+.tier-bands { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); margin-block:10px; }
+.tier-bands > div { display:grid; gap:2px; text-align:center; padding:6px 0; background:var(--bg); }
+.tier-bands .tier-selected { background:var(--accent-weak); box-shadow:inset 0 -2px var(--accent); }
+.tier-comparison .tier-line p,.tier-help p { margin:8px 0 0; color:var(--dim); font-size:14px; line-height:1.55; }
+.tier-help { margin-top:16px; border-top:1px solid var(--line); padding-top:4px; }
+.tier-help summary { cursor:pointer; font-weight:600; color:var(--accent); padding:12px 0; }
+.tier-help b { color:var(--txt); }
+.region-flow .tier-comparison { padding-top:10px; margin-top:6px; }
+.region-flow .tier-caption { margin-bottom:6px; }
+.region-flow .tier-caption b { font-size:14px; }
+#cycleGuideDlg .tier-grid,.dash-more .tier-grid { grid-template-columns:1fr; }
+@container (max-width:680px) {
+  .tier-grid { grid-template-columns:1fr; gap:12px; }
+  .tier-line + .tier-line { border-top:1px solid var(--line); padding-top:10px; }
+}
+@container (max-width:340px) {
+  .tier-bands { grid-template-columns:1fr; gap:2px; }
+  .tier-bands > div { display:flex; justify-content:space-between; padding:4px 8px; }
+  .tier-heading span { order:1; flex-basis:100%; }
+}
 .flow-rows {
   display:grid; margin:0; gap:8px; font-size:14px; line-height:1.5;
   font-variant-numeric:tabular-nums; word-break:keep-all; overflow-wrap:anywhere;

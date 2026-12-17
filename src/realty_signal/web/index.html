@@ -175,7 +175,6 @@
   .right { margin-left:auto; display:flex; gap:12px; align-items:center; }
   .wrap { display:flex; height:calc(100vh - var(--hh, 70px)); }
   .side { width:320px; min-width:0; border-right:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; background:var(--panel); }
-  #regimeBox { min-width:0; overflow:hidden; overflow-wrap:anywhere; word-break:break-word; line-height:1.45; }
   /* 사이드바 필터 */
   .sfilters { padding:14px; border-bottom:1px solid var(--line); background:#f8fafc;
               display:flex; flex-direction:column; gap:10px; flex:0 0 auto; }
@@ -1648,7 +1647,6 @@
     <div id="signalSideBackdrop" onclick="closeSignalRegions()" aria-hidden="true"></div>
     <div class="side" id="signalSide" aria-label="지역 목록">
       <div class="signal-side-heading"><b>지역 찾기</b><button id="sideToggle" type="button" class="btn" onclick="toggleSide()" title="지역 목록 접기" aria-controls="signalSide" aria-expanded="true">지역 목록 접기</button></div>
-      <div id="regimeBox" title="" style="display:none;padding:8px 12px;border-bottom:1px solid var(--line);font-size:var(--type-meta);cursor:help;flex:0 0 auto"></div>
       <div class="sfilters">
         <input id="search" type="text" placeholder="지역 이름 검색" aria-label="지역 이름 검색" />
         <select id="groupFilter" onchange="renderList()" aria-label="지역 범위">
@@ -3272,63 +3270,48 @@ const _dashMore=(label,html)=>{
   if(!html) return '';
   return `<details class="dash-more"><summary>${label||'근거 보기'}</summary><div class="dash-more-body">${html}</div></details>`;
 };
-function _regimeRise(v){
-  if(v==null||v==='') return '–';
-  const n=+v; if(Number.isNaN(n)) return String(v);
-  return (n>0?'+':'')+n+'%';
-}
-/** 끝물/국면 근거 — A→E 계단 + (있을 때) D·E 주도. compact=시그널 탭 한 줄. */
-function _regimeEvidenceHtml(rg, compact){
-  if(!rg) return '';
-  const ev=rg.evidence||{};
-  const w=ev.window||rg.window||8;
-  const lo=ev['하급지평균'], hi=ev['상급지평균'];
-  const drivers=ev.drivers||[];
-  const ladder=ev.ladder||rg.tier_avgs||[];
-  if(compact){
-    if(ladder.length){
-      return `<div style="color:var(--dim);margin-top:3px;line-height:1.4;overflow-wrap:anywhere">${
-        ladder.map(t=>`${regionGradeText(t['급지'])} ${_regimeRise(t.avg_rise)}`).join(' → ')
-      }</div>`;
-    }
-    return '';
-  }
-  let h='';
-  if(ladder.length){
-    h+=`<div style="font-size:13px;color:var(--dim);line-height:1.55">지역 가격대별 변화(최근 ${w}주)<div style="margin-top:6px;color:var(--txt);font-weight:600">`
-      + ladder.map(t=>`${regionGradeText(t['급지'])} ${_regimeRise(t.avg_rise)}`).join(' → ')
-      +`</div></div>`;
-  }
-  if(lo!=null||hi!=null){
-    h+=`<div style="font-size:12.5px;color:var(--dim);margin-top:8px;line-height:1.55">지역 가격대 중하·하 ${_regimeRise(lo)} · 상·중상 ${_regimeRise(hi)}`
-      +(rg.ascents!=null?` · 상승계단 ${rg.ascents}`:'')
-      +(rg.descents!=null?` · 하락계단 ${rg.descents}`:'')
-      +`</div>`;
-  }
-  h+=`<div style="font-size:12.5px;color:var(--dim);margin-top:10px;line-height:1.5;padding:8px 10px;background:#f8fafc;border-radius:8px">지역 <b style="color:var(--txt)">BUY/매도</b>는 동네 수급 정본, 이 국면은 수도권 유동성 경고입니다.</div>`;
-  if(drivers.length){
-    h+=`<div style="font-size:12px;font-weight:600;color:var(--dim);margin:12px 0 4px">상승 주도 · 지역 가격대 중하·하</div>`;
-    h+=drivers.map(d=>{
-      const col=d.rise>=0?'#b91c1c':'#15803d';
-      return `<div style="display:flex;align-items:baseline;gap:8px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)">`
-        +`<b style="min-width:4.5em">${d.region}</b>`
-        +`<span style="color:var(--dim)">${regionGradeText(d['급지'])}</span>`
-        +(d['막차']?`<span style="font-size:11px;color:#b91c1c;font-weight:600">막차</span>`:'')
-        +`<span style="margin-left:auto;font-weight:600;color:${col}">${_regimeRise(d.rise)}</span></div>`;
-    }).join('');
-  }
-  const anchors=ev['상급지참고']||[];
-  if(anchors.length){
-    h+=`<div style="font-size:12px;font-weight:600;color:var(--dim);margin:12px 0 4px">지역 가격대 상 참고</div>`;
-    h+=anchors.map(d=>{
-      const col=d.rise>=0?'#b91c1c':'#15803d';
-      return `<div style="display:flex;align-items:baseline;gap:8px;font-size:12.5px;padding:4px 0;color:var(--dim)">`
-        +`<span style="min-width:4.5em;color:var(--txt)">${d.region}</span>`
-        +`<span>${regionGradeText(d['급지'])}</span>`
-        +`<span style="margin-left:auto;font-weight:600;color:${col}">${_regimeRise(d.rise)}</span></div>`;
-    }).join('');
-  }
-  return h;
+function rotationView(data, detail=false){
+  const rows=(data?.rotation||[]).filter(r=>['서울','수도권'].includes(r.scope));
+  if(!rows.length)return '';
+  const parts=rows.map(r=>{
+    const scope=r.scope==='서울'?'서울 25구':'수도권 전체';
+    const heading='<b>'+scope+'</b>';
+    const valid=r.asof===data.asof && ['ready','historical'].includes(r.status) &&
+      Array.isArray(r.tier_avgs) && r.tier_avgs.length===5 &&
+      r.tier_avgs.every((t,i)=>t['급지']==='ABCDE'[i] && Number.isFinite(t.avg_rise)) &&
+      [0,1,2,3].includes(r.warning?.level);
+    if(!valid)return '<section class="tier-line">'+heading+'<span>가격대 자료 확인 중</span></section>';
+    const past=data.status!=='ready'||r.status!=='ready';
+    const w=r.warning, v=r.volume, bands=r.tier_avgs;
+    const own=_GRADE_NAMES['ABCDE'.indexOf(r.local_tier||'?')];
+    const amount=Number.isFinite(v?.ratio)?v.ratio.toFixed(Math.abs(v.ratio-.8)<.005?3:2)+'배':'';
+    const activity=amount?(w.volume_low?'거래 위축 ':'거래량 ')+amount:'거래량 확인 중';
+    const highest=bands[0].avg_rise,lowest=bands[4].avg_rise;
+    const facts='<span>상위 20% <b>'+briefPct(highest)+'</b></span><span>하위 20% <b>'+briefPct(lowest)+'</b></span>'+
+      '<span>'+activity+'</span>';
+    const badge=(past?'당시 ':'')+(w.level?w.level+'단계 · ':'')+esc(w.label);
+    const priceBands=detail?'<div class="tier-bands">'+bands.map((t,i)=>
+      '<div'+(t['급지']===r.local_tier?' class="tier-selected"':'')+'><span>'+_GRADE_NAMES[i]+'</span>'+
+      '<b>'+briefPct(t.avg_rise)+'</b></div>').join('')+'</div>':'';
+    const description=detail?'<p>'+esc(flowPeriod(r.start,r.end))+' 국토부 실거래로 '+Number(r.n_regions)+'곳을 나눴어요.'+
+      (amount?'<br>거래량은 '+Number(v.n_regions)+'곳의 3개월 월평균을 직전 12개월과 비교했어요. '+esc(v.source)+' 기준.':'<br>거래량을 확인할 때까지 가격으로만 비교해요.')+'</p>':'';
+    return '<section class="tier-line" data-level="'+(past?'past':w.level)+'">'+
+      '<div class="tier-heading">'+heading+(own?'<span>'+esc(data.region)+' · '+own+'</span>':'')+
+      '<strong>'+badge+'</strong></div>'+
+      (detail?priceBands+'<div class="tier-facts"><span>'+activity+'</span><span>하위 40%와 상위 40% 차이 '+
+        (r.gap>0?'+':'')+Number(r.gap).toFixed(2)+'%p</span></div>':'<div class="tier-facts">'+facts+'</div>')+
+      description+'</section>';
+  });
+  const past=data.status!=='ready'||rows.some(r=>r.status==='historical');
+  const note=past?'지난 8회 합계 · '+esc(data.asof):'KB 주간 변동률 8회 합계';
+  return '<div class="tier-comparison"><div class="tier-caption"><b>가격대별 매매 흐름</b><span>'+note+'</span></div>'+
+    '<div class="tier-grid">'+parts.join('')+'</div>'+
+    (detail?'<details class="tier-help"><summary>경고 단계는 어떻게 정하나요?</summary><p>권역마다 전용면적 평당 실거래가의 중앙값 순으로 지역을 5등분해요. 상은 가장 비싼 20%, 하는 가장 저렴한 20%예요. 각 그룹의 KB 주간 변동률 8회 합계를 지역별로 평균했어요.</p>'+
+      '<p><b>1단계 · 순환 관찰</b> 하위 40%가 오르면서 상위 40%를 앞서고, 낮은 가격대일수록 상승률이 커지는 구간이 2개 이상이에요.</p>'+
+      '<p><b>2단계 · 역전 주의</b> 4개 구간 중 3개 이상에서 상승률이 커지고 반대 방향은 없어요.</p>'+
+      '<p><b>3단계 · 복합 경고</b> 여기에 최상위 20% 가격이 내리고 같은 권역의 거래량도 평소의 80% 미만이에요.</p>'+
+      '<p>인접한 두 그룹의 차이가 0.05%p를 넘을 때만 방향을 세요. 1단계부터 하가 상을 0.05%p 넘게 앞서야 하고, 반대 방향은 1개까지 허용해요. 행정구역 변경으로 이력이 짧은 곳은 거래량 비교에서 제외해요.</p>'+
+      '<p>이 경고만으로 하락 전환이나 매도 시점을 판단할 수 없어요.</p></details>':'')+'</div>';
 }
 let _weeklyOpenSent=false;
 function _onFirstExpand(id, load){
@@ -3414,11 +3397,16 @@ async function showRegionFlow(host,row){
     const d=await requestFlow(region);
     if(host.flowToken!==token||!host.isConnected)return;
     if(!flowReady(d,region,ref)){
-      host.textContent=d.region===region && d.status==='held'?'새 주간 가격 자료를 기다리고 있어요.':'현재 지역의 가격 흐름을 확인할 수 없어요.';
+      const past=d.region===region && d.region_id===ref && d.status==='held';
+      host.textContent=past?'새 주간 가격 자료를 기다리고 있어요.':'현재 지역의 가격 흐름을 확인할 수 없어요.';
+      if(past && d.rotation?.length){
+        host.insertAdjacentHTML('beforeend','<button type="button" class="brief-link">지난 근거 보기</button>'+rotationView(d));
+        host.querySelector('button').onclick=()=>openCycleGuide(region,ref);
+      }
       return;
     }
     host.innerHTML=flowRows(d)+'<button type="button" class="brief-link" aria-label="'+esc(region)+' 시장 흐름 근거 보기">'+
-      (d.asof!==meta?.last_date?'KB '+esc(d.asof)+' · ':'')+'근거 보기</button>';
+      (d.asof!==meta?.last_date?'KB '+esc(d.asof)+' · ':'')+'근거 보기</button>'+rotationView(d);
     host.querySelector('button').onclick=()=>openCycleGuide(region,ref);
   }catch{
     if(host.flowToken!==token||!host.isConnected)return;
@@ -3440,6 +3428,10 @@ async function briefCycle(){
     if(!flowReady(d,scope)){
       host.innerHTML='<p>'+esc(scope)+' 시장 국면은 새 주간 자료를 기다리고 있어요.'+
         (d?.region===scope&&d.asof?' 마지막 관측 '+esc(d.asof):'')+'</p>';
+      if(d?.region===scope && d.status==='held' && d.rotation?.length){
+        host.insertAdjacentHTML('beforeend','<button class="brief-link" type="button">지난 근거 보기</button>'+rotationView(d));
+        host.querySelector('button').onclick=()=>openCycleGuide(scope);
+      }
       return;
     }
     const v=d.volume, f=d.early;
@@ -3450,7 +3442,7 @@ async function briefCycle(){
       '<div><dt>거래량</dt><dd><strong>'+(v?esc(v.activity)+' · '+v.ratio.toFixed(2)+'배':'미확인')+'</strong>'+
       '<span>'+(v?esc(flowPeriod(v.start,v.end))+' · 직전 12개월 대비':'가격만으로 4회 확인')+'</span></dd></div></dl>'+
       '<div class="flow-foot"><span>KB '+esc(d.asof)+' 기준</span><button class="brief-link" type="button">계산 근거 보기</button></div></div>'+
-      briefChart(d.price?.weekly);
+      briefChart(d.price?.weekly)+rotationView(d);
     host.querySelector('button').onclick=()=>openCycleGuide(scope);
   }catch{
     if(version!==brief.cycleVersion)return;
@@ -3857,31 +3849,12 @@ async function loadDashboard(){
       <button type="button" class="btn" onclick="switchTab('signal')">관심 지역 찾기</button>`;
   }
   const loadRegime=async()=>{
-  const target=document.getElementById('dashRegimeWrap');
-  let regimeH=_dashH('수도권 경기 흐름')+'<div style="color:var(--dim);font-size:13px">…</div>';
-  try{ const rg=await (await fetch('/api/regime')).json();
-    if(rg&&rg.phase){ const C={green:'#15803d',yellow:'#b45309',orange:'#c2410c',red:'#b91c1c'}[rg.color]||'#6b7280';
-      const skewed=rg.quality==='skewed' || String(rg.phase).includes('표본');
-      const blurb=skewed
-        ? (rg.quality_note || '지역 가격대별 표본이 불균형해 국면 판단을 보류합니다.')
-        : (String(rg.phase).includes('끝물')
-          ? (String(rg.phase).includes('주의')
-            ? '지역 가격대 하의 상승이 커지기 시작 — 유동성 주의.'
-            : '지역 가격대 하가 더 오르는 유동성 확산 구간.')
-          : (rg.phase==='상급지 주도'
-            ? '지역 가격대 상의 상승이 주도합니다.'
-            : '가격대별 상승률이 섞인 확산 구간.'));
-      const warn=skewed
-        ? `<div style="margin-top:10px;padding:10px 12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;font-size:13px;color:#92400e;line-height:1.5">영통·노원이 최하급으로 보이면 데이터가 비정상입니다. 외곽 시군구 캐시를 갱신해야 해요.</div>`
-        : '';
-      regimeH=_dashH('수도권 경기 흐름')
-        +`<div style="font-size:22px;font-weight:600;color:${C};letter-spacing:-0.02em">${rg.phase}</div>`
-        +`<div style="color:var(--dim);font-size:13.5px;margin-top:8px;line-height:1.5">${blurb}</div>`
-        +warn
-        +_dashMore('근거 보기', _regimeEvidenceHtml(rg,false)+(rg.desc?`<div style="font-size:12.5px;color:var(--dim);margin-top:10px;line-height:1.55">${rg.desc}</div>`:'')); }
-    else regimeH=_dashH('수도권 경기 흐름')+'<div style="color:var(--dim);font-size:13px">데이터 없음</div>';
-  }catch(e){ regimeH=_dashH('수도권 경기 흐름')+'<div style="color:var(--dim);font-size:13px">불러오기 실패</div>'; }
-  if(target) target.innerHTML=_dashCard(regimeH);
+    const target=document.getElementById('dashRegimeWrap');
+    try{
+      const rg=await (await fetch('/api/regime')).json();
+      const first=rg.scopes?.find(scope=>scope.asof);
+      target.innerHTML=first?_dashCard(rotationView({...first,rotation:rg.scopes})):'가격대 자료 확인 중';
+    }catch{target.textContent='가격대 자료를 불러오지 못했어요.';}
   };
   const link=(t,label)=>`<span onclick="switchTab('${t}')" style="cursor:pointer;color:var(--accent);font-size:13px;font-weight:500;margin-right:14px">${label}</span>`;
   const moreLinks=`<div style="display:flex;flex-wrap:wrap;gap:6px 0;padding:2px 0">
@@ -4925,14 +4898,15 @@ async function loadCycle(){
   }
   if(generation!==_cycleGuideGeneration)return;
   if(!flowReady(d,region,ref)){
-    now.innerHTML=_cycleUnavailableHtml(d?.region&&d.region!==region?null:d);
+    const match=d?.region===region && (!ref||d.region_id===ref);
+    now.innerHTML=_cycleUnavailableHtml(match?d:null)+(match&&d.status==='held'?rotationView(d,true):'');
     return;
   }
   const v=d.volume, basis=d.phase_basis;
   now.innerHTML='<h4>'+esc(region)+' · 가격 '+esc(flowLabel(d.market.phase))+'</h4>'+
     '<p>'+esc(flowExplain(d))+'</p>'+flowRows(d,true)+
     '<p class="flow-source"><span>KB 매매가격 · '+esc(d.asof)+' 기준</span>'+(d.next_release?'<span>다음 발표 예정 '+esc(d.next_release)+'</span>':'')+'</p>'+
-    (v?'<p class="flow-source"><span>'+esc(v.source)+' · '+esc(v.checked_on)+' 집계</span><span>해제 거래 제외</span></p>':'');
+    (v?'<p class="flow-source"><span>'+esc(v.source)+' · '+esc(v.checked_on)+' 집계</span><span>해제 거래 제외</span></p>':'')+rotationView(d,true);
   document.getElementById('cycleGraph').innerHTML=briefChart(d.price?.weekly);
   document.getElementById('cycleInsight').innerHTML=cycleInsight(d.market.phase);
   grid.innerHTML='<h4>두 흐름은 어떻게 다른가요?</h4>'+
@@ -4959,7 +4933,7 @@ function cycleInsight(phase){
     침체기:'가격 약세가 이어지는 구간입니다. 급매라도 거래 근거와 자금 여력을 따로 검증하세요.',
     관망:'뚜렷한 방향이 없어 시기만으로 매수·매도를 판단하기 어렵습니다. 지역과 단지의 최근 실거래, 자금 부담을 함께 보세요.'}[phase]||'';
   return '<h4>이 국면에서 살펴볼 것</h4><p>'+esc(now)+'</p>'+
-    '<p>거래량은 조기 변화의 확인 기간에만 반영해요. 매수·매도 등급은 별도로 계산하며, 이 흐름만으로 개별 단지의 다음 가격을 예측할 수 없어요.</p>';
+    '<p>거래량은 조기 변화의 확인 기간과 가격대별 복합 경고에 반영해요. 매수·매도 등급은 별도로 계산하며, 이 흐름만으로 개별 단지의 다음 가격을 예측할 수 없어요.</p>';
 }
 function redevTab(name){
   ['screener','stages','calc','zones'].forEach(n=>
@@ -8475,7 +8449,7 @@ async function checkClientVersion(force=false){
   }catch(e){ /* 네트워크 장애는 다음 진입·포커스에서 재시도 */ }
   finally{ _clientVersionChecking=false; }
 }
-const _MARKET_CACHE_KEY='signal-apt-market-v5', _DAY_MS=86400000;
+const _MARKET_CACHE_KEY='signal-apt-market-v6', _DAY_MS=86400000;
 let _marketRevalidation=null, _marketGeneration=0;
 function _marketCached(){
   try{ const entry=JSON.parse(localStorage.getItem(_MARKET_CACHE_KEY));
@@ -8494,7 +8468,7 @@ async function _fetchMarketData(){
   return {meta:freshMeta,signals,regime,macro};
 }
 function _marketRevision(meta){
-  return [meta?.last_date,meta?.signal_config_version,meta?.signal_guard_version].join('|');
+  return [meta?.last_date,meta?.signal_config_version,meta?.signal_guard_version,meta?.rotation_revision].join('|');
 }
 function _defaultSignalRegion(){
   const query=document.getElementById('search').value.trim();
@@ -8515,17 +8489,6 @@ function _applyMarketData(data){
   if(document.body?.classList.contains('tab-dashboard'))renderMarketBrief();
   _signalTrendRegion=null;
   document.getElementById('dateTxt').textContent = `KB 기준 ${meta.last_date}`;
-  {
-    const rg = data.regime;
-    const box = document.getElementById('regimeBox');
-    if(rg && rg.phase){
-      const C = {green:'#22c55e', yellow:'#ca8a04', orange:'#ea580c', red:'#ef4444'}[rg.color]||'#94a3b8';
-      box.style.display='block'; box.title = rg.desc || '';
-      box.innerHTML = `<span style="color:${C}">●</span> <b>수도권 유동성</b>: `
-        + `<span style="color:${C};font-weight:700">${rg.phase}</span>`
-        + _regimeEvidenceHtml(rg, true);
-    } else box.style.display='none';
-  }
   {
     const mc = data.macro;
     if(mc?.dates) window._macro = {

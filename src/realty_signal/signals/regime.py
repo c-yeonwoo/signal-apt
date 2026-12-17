@@ -1,18 +1,7 @@
-"""급지역전 지표 — 수도권 유동성 국면 (매도 타이밍 방법론).
+"""국토부 전용 평단가 순위별 KB 가격 변화. 실제 자금 이동이나 매도 시점을 추론하지 않는다.
 
-자금은 상급지→하급지로 흐른다. 평단가(국토부)로 급지 A~E를 나누고, KB 주간 매매증감
-(최근 window주 합)을 급지 순(A→E)으로 봤을 때 **상승률이 갈수록 커지면** 유동성이
-외곽·최하급지까지 밀린 '끝물'로 본다.
-
-  - ladder: 급지별 평균 상승률. A→B→C→D→E 로 오르는 계단 수(ascents).
-  - endgame: 계단이 뚜렷하고 최하급(D·E) 평균이 상급(A·B)보다 큼.
-  - β·gap: 참고 지표(연속 회귀 / 상·하 군집 차). 국면 판정의 정본은 ladder.
-
-지역 BUY/STRONG_BUY 시그널과는 축이 다르다 — 지역 시그널은 그 동네 KB 수급·모멘텀,
-이 모듈은 수도권 전체 유동성 국면. 둘이 겹치면 '막차 매수' 가능성으로 읽는다.
-
-표본 가드: E급 중간 평단가가 비정상적으로 높으면(외곽 시군구 누락) 급지가 찌그러진
-것이므로 끝물/주의를 내지 않는다. 예: 수원 영통이 E로 잡히는 경우.
+기존 수도권 판정의 호환 필드는 compute_regime에만 남긴다. 서비스는 독립적인
+권역별 가격 경고와 수도권 기준 지역 가격대를 사용한다.
 """
 
 from __future__ import annotations
@@ -71,8 +60,8 @@ def _ladder_stats(tier_avgs: list[dict]) -> tuple[int, int, float | None]:
     if len(tier_avgs) < 3:
         return 0, 0, None
     vals = [t["avg_rise"] for t in tier_avgs]
-    ascents = sum(1 for i in range(len(vals) - 1) if vals[i + 1] > vals[i] + _STEP_EPS)
-    descents = sum(1 for i in range(len(vals) - 1) if vals[i] > vals[i + 1] + _STEP_EPS)
+    ascents = sum(1 for i in range(len(vals) - 1) if round(vals[i + 1] - vals[i], 2) > _STEP_EPS)
+    descents = sum(1 for i in range(len(vals) - 1) if round(vals[i] - vals[i + 1], 2) > _STEP_EPS)
     n = len(vals)
     mx = (n - 1) / 2
     my = sum(vals) / n
@@ -96,7 +85,7 @@ def _sample_skewed(rows: list) -> tuple[bool, float | None, str | None]:
 
 
 def compute_regime(kb, loc_df, codes: dict, window: int = 8) -> dict:
-    """수도권 급지역전 국면 산출. loc_df: 저평가 캐시(시군구 평단가)."""
+    """기존 연구용 수도권 계산 인터페이스."""
     if loc_df is None or loc_df.empty:
         return {}
     rows = []
@@ -110,6 +99,14 @@ def compute_regime(kb, loc_df, codes: dict, window: int = 8) -> dict:
             continue
         rows.append({"region": region, "price": float(lr["price"]),
                      "rise": round(float(s.tail(window).sum()), 2)})
+    return classify(rows, window=window)
+
+
+def classify(rows: list[dict], *, window=8, seoul=False) -> dict:
+    """Classify a single scope. Never mutate another scope's ranks."""
+    rows = [r.copy() for r in rows]
+    if seoul and len(rows) != 25:
+        return {}
     if len(rows) < 15:
         return {}
 
@@ -117,7 +114,11 @@ def compute_regime(kb, loc_df, codes: dict, window: int = 8) -> dict:
     tier_avgs = _tier_avgs(rows)
     ascents, descents, ladder_corr = _ladder_stats(tier_avgs)
     steps = max(len(tier_avgs) - 1, 1)
-    skewed, e_med, skew_note = _sample_skewed(rows)
+    if seoul:
+        # Seoul has exactly 25 districts. The metropolitan outskirts cap is inapplicable.
+        skewed, e_med, skew_note = False, _median([r["price"] for r in rows if r["급지"] == "E"]), None
+    else:
+        skewed, e_med, skew_note = _sample_skewed(rows)
 
     beta = _linfit([math.log(r["price"]) for r in rows], [r["rise"] for r in rows])
     lo = [r["rise"] for r in rows if r["급지"] in _LO]
@@ -128,7 +129,7 @@ def compute_regime(kb, loc_df, codes: dict, window: int = 8) -> dict:
 
     av = {t["급지"]: t["avg_rise"] for t in tier_avgs}
     e_gt_a = (av.get("E") is not None and av.get("A") is not None
-              and av["E"] > av["A"] + _STEP_EPS)
+              and round(av["E"] - av["A"], 2) > _STEP_EPS)
 
     if skewed:
         # 급지가 거짓말하는 상태 — 끝물/주의·막차 금지
@@ -162,6 +163,7 @@ def compute_regime(kb, loc_df, codes: dict, window: int = 8) -> dict:
 
     return {
         "phase": phase, "color": color, "endgame": endgame,
+        "lower_mean": lo_avg, "upper_mean": hi_avg, "rotation_pattern": late,
         "beta": round(beta, 2), "gap": round(gap, 2), "window": window,
         "ascents": ascents, "descents": descents,
         "ladder_corr": ladder_corr, "ladder_steps": steps,
@@ -209,24 +211,23 @@ def _evidence(rows: list, window: int, lo_avg: float | None, hi_avg: float | Non
 def _desc(phase: str, ascents: int, gap: float, tier_avgs: list[dict],
           skew_note: str | None = None) -> str:
     if skew_note:
-        return (
-            f"{skew_note} 끝물·주의 판정을 보류합니다. "
-            "지역 BUY/매도 시그널은 그대로 동네 수급 정본으로 보시면 됩니다."
-        )
-    ladder_txt = " → ".join(
-        f"{t['급지']} {t['avg_rise']:+g}%" for t in tier_avgs
-    ) if tier_avgs else ""
-    trust = " 지역 BUY/매도 시그널은 동네 수급·모멘텀(정본)이고, 이 국면은 수도권 유동성 경고입니다."
-    if phase.startswith("끝물") and "주의" not in phase:
-        base = f"A→E 상승 계단 {ascents}칸 · 최하급지가 상급지보다 더 오르는 끝물."
-    elif "주의" in phase and "표본" not in phase:
-        base = f"A→E 상승 계단 {ascents}칸 · 유동성이 하급지로 밀리기 시작."
-    elif phase.startswith("상급지"):
-        base = "비싼 급지(A·B)가 더 오르는 정상 상승 국면 — 유동성 풍부, 매수 우호."
-    else:
-        base = "급지별 상승률이 섞인 확산 국면 — 중반."
-    if ladder_txt and ("끝물" in phase and "표본" not in phase):
-        return f"{base} 계단: {ladder_txt}.{trust}"
-    if "끝물" in phase and "표본" not in phase:
-        return base + trust
-    return base
+        return skew_note
+    return f"하위 40%와 상위 40%의 매매가격 변동률 차이는 {gap:+.2f}%p입니다."
+
+
+def warning(result: dict, volume: dict | None) -> dict:
+    """A warning is a comparison of observations, never a purchase grade."""
+    if not result or result["quality"] != "ok":
+        return {"level": None, "label": "비교 보류"}
+    bands = result["tier_avgs"]
+    falling = bands[0]["avg_rise"] < 0
+    thin = volume["ratio"] < .8 if volume is not None else None
+    # Relative resilience in a widespread decline is not a lower-tier rally.
+    rotating = result["rotation_pattern"] and result["lower_mean"] > 0
+    level = 0
+    if rotating:
+        level = 1
+        if result["endgame"]:
+            level = 3 if falling and thin else 2
+    return {"level": level, "label": ("역전 없음", "순환 관찰", "역전 주의", "복합 경고")[level],
+            "upper_falling": falling, "volume_low": thin, "lower_rising": result["lower_mean"] > 0}
