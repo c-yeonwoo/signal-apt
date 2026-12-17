@@ -32,6 +32,17 @@ def test_high_timing_listings():
     assert items[0]["name"] == "A"
 
 
+def test_timing_links_only_point_at_unambiguous_source_items():
+    auction = {"지역": "강남구", "유형": "경매", "타이밍점수": 75,
+               "ref": {"id": "hank:128"}, "key": "경매:hank:128"}
+    offer = {**auction, "유형": "급매", "ref": {"naver_id": 72}, "key": "급매:72"}
+    def links(*rows):
+        return [row["listing_key"] for row in alerts.high_timing_listings(list(rows), {"강남구"}, timing_min=70)]
+    assert links(auction, offer) == ["경매:hank:128", "급매:72"]
+    assert links(auction, auction) == [None, None]
+    assert links({**auction, "ref": {}}, {**offer, "source_conflict": True}) == [None, None]
+
+
 def test_evaluate_payload():
     payload = alerts.evaluate(
         {"강남구"},

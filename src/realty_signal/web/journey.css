@@ -27,6 +27,7 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #marketBrief .brief-lead p { margin:12px 0 8px; line-height:1.55; }
 #marketBrief .brief-lead h3 { letter-spacing:-.045em; font-weight:650; }
 #marketBrief .brief-lead strong { margin-left:4px; }
+#marketBrief .brief-delta { display:inline-block; }
 #marketBrief .brief-chart { padding:16px 20px; border:0; background:var(--bg); border-radius:14px; }
 #marketBrief .brief-chart rect:not(:last-of-type) { opacity:.52; }
 #marketBrief .brief-chart figcaption b { font-size:17px; }
@@ -295,3 +296,98 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 }
 #briefDistricts .district-price { grid-column:1/-1; text-align:left; color:var(--accent); font-size:14px; }
 #atlasSample .brief-link { margin-top:8px; min-height:44px; width:100%; border-top:1px solid var(--line); }
+
+/* One reading surface for alerts. Keep the heading and view switch outside the scroll area. */
+#alertsDlg {
+  --inbox-gutter:24px;
+  width:560px; max-width:calc(100vw - 32px); max-height:min(760px,88dvh);
+  padding:0; border:0; border-radius:var(--r-lg); box-shadow:var(--shadow); overflow:hidden;
+  font-size:var(--type-body); line-height:1.5; font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere; word-break:keep-all;
+}
+#alertsDlg[open] { display:flex; flex-direction:column; }
+#alertsDlg::backdrop { background:rgb(13 35 32 / 28%); }
+#alertsDlg :is(h2,h3,h4,p,fieldset) { margin:0; }
+#alertsDlg h2 { font-size:22px; line-height:1.3; letter-spacing:-.03em; margin-right:auto; }
+#alertsDlg h2:focus { outline:none; }
+#alertsDlg :is(button,summary) { cursor:pointer; min-height:var(--touch); white-space:normal; color:inherit; }
+#alertsDlg :where(button:not(.btn)) { border:0; background:none; padding:0; font:inherit; }
+#alertsDlg :is(button,summary):focus-visible { outline-offset:-3px; border-radius:var(--r-sm); }
+#alertsDlg button:disabled { opacity:.65; cursor:wait; }
+#alertsDlg .primary { color:var(--accent-ink); }
+.alerts-head {
+  display:flex; flex:none; align-items:center; gap:8px;
+  padding:12px calc(var(--inbox-gutter) - 12px) 12px var(--inbox-gutter);
+  border-bottom:1px solid var(--line);
+}
+#alertsDlg #alertView { color:var(--accent); font-weight:600; font-size:var(--type-small); padding-inline:8px; }
+#alertsDlg .alerts-close { flex:0 0 var(--touch); display:grid; place-items:center; border-radius:var(--r-md); }
+#alertsBody {
+  min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-block:16px;
+  padding:0 var(--inbox-gutter) max(20px,env(safe-area-inset-bottom)); scrollbar-color:var(--control-line) transparent;
+}
+#alertsDlg h3,#alertsDlg legend { font-size:var(--type-section); font-weight:700; color:var(--txt); }
+#alertsDlg h3 span { margin-inline-start:4px; font-weight:500; font-size:var(--type-small); color:var(--dim); }
+#alertsDlg p,#alertsDlg .alert-note,.alert-meta,.alert-feedback,#alertSaved,#tgHint {
+  color:var(--dim); line-height:1.55; font-size:var(--type-small);
+}
+#alertsDlg .alert-group { padding-top:24px; padding-bottom:12px; }
+#alertsDlg .alert-group > p { margin:6px 0 16px; text-wrap:pretty; }
+#alertsDlg .alert-date { color:var(--dim); margin-top:20px; font-weight:600; font-size:var(--type-meta); }
+#alertsDlg .alert-line {
+  display:flex; align-items:center; gap:12px; width:100%; padding:18px 0; text-align:left;
+}
+#alertsDlg .alert-line + .alert-line,.alert-history,.alert-fold,.alert-group + .alert-group,#alertsDlg .alert-feedback + .alert-line {
+  border-top:1px solid var(--line);
+}
+.alert-line .chevron { transform:rotate(-90deg); color:var(--dim); }
+.alert-copy { flex:1; min-width:0; display:grid; gap:6px; }
+.alert-title { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; }
+.alert-title b { font-size:16px; font-weight:700; letter-spacing:-.02em; }
+.alert-change { display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:6px; color:var(--dim); font-size:var(--type-small); }
+#alertsDlg .alert-change strong { color:var(--accent); background:none; font-size:var(--type-body); }
+#alertsDlg .alert-change :is(.HELD,.NEUTRAL) { color:var(--dim); }
+#alertsDlg .alert-change .WATCH,.alert-warning { color:var(--warn); }
+#alertsDlg .alert-change :is(.SELL_RISK,.SELL) { color:var(--sig-sell); }
+.alert-new {
+  display:inline-block; width:7px; height:7px; overflow:hidden; margin-inline-start:8px; vertical-align:middle;
+  border-radius:50%; background:var(--accent); color:transparent; border:1px solid var(--accent);
+}
+.alert-warning,.alert-meta { display:block; margin-top:4px; }
+#alertsDlg .alert-meta { font-size:var(--type-meta); }
+#alertsDlg summary { padding-block:14px; color:var(--accent); font-size:var(--type-small); font-weight:600; }
+#alertsDlg .alert-fold > summary { color:var(--txt); font-size:var(--type-body); }
+#alertsDlg .alert-fold p { margin-bottom:16px; }
+.alert-history { padding-top:16px; }
+#alertsDlg .alert-feedback { display:flex; align-items:center; flex-wrap:wrap; margin-block:0 12px; gap:4px; }
+#alertsDlg .alert-feedback button { color:var(--accent); min-width:var(--touch); padding-inline:8px; }
+#alertsDlg .alerts-empty { padding:48px 0; text-align:center; }
+#alertsDlg .alerts-empty p { margin-block:8px 16px; }
+#alertSettings { padding-top:24px; }
+#alertsDlg #tgBox { margin-bottom:24px; }
+#alertsDlg #tgBox p { margin:8px 0 12px; }
+#alertsDlg fieldset { min-width:0; border:0; padding:8px 0 20px; }
+#alertsDlg legend { width:100%; padding:16px 0 0; border-top:1px solid var(--line); }
+#alertsDlg label { display:flex; align-items:center; gap:12px; min-height:var(--touch); cursor:pointer; }
+#alertsDlg label input { flex:none; width:18px; height:18px; margin:0; }
+.alert-actions,.alert-save { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+#alertsDlg .alert-save { position:sticky; bottom:0; background:var(--panel); border-top:1px solid var(--line); padding:12px 0; }
+#alertsBody:has(#alertSettings:not([hidden])) { scroll-padding-bottom:92px; padding-bottom:env(safe-area-inset-bottom,0); }
+@media (hover:hover) {
+  #alertsDlg :is(.alerts-close,#alertView,.alert-feedback button):hover { background:var(--bg); border-radius:var(--r-md); }
+  #alertsDlg .alert-line:hover :is(b,.chevron),#alertsDlg summary:hover { color:var(--accent); }
+  #alertsDlg .alert-line:hover b { text-decoration:underline; text-underline-offset:4px; }
+}
+#alertsDlg .alert-line:active { background:var(--accent-weak); }
+@media (max-width:560px) {
+  #alertsDlg { --inbox-gutter:18px; max-width:calc(100vw - 20px); max-height:92dvh; }
+  .alerts-head { padding-block:8px; gap:4px; }
+  #alertsDlg .alert-line { padding-block:16px; gap:8px; }
+  #alertsDlg .alert-group { padding-top:20px; }
+}
+@media (max-width:340px) {
+  #alertsDlg { --inbox-gutter:14px; }
+  #alertsDlg h2 { font-size:var(--type-section); }
+  #alertsDlg .alert-save { position:static; }
+  .alerts-head { flex-wrap:wrap; }
+}

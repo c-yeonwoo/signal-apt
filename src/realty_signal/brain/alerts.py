@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from copy import deepcopy
 
 _SIG_RANK = {"SELL_RISK": 0, "NEUTRAL": 1, "WATCH": 2, "BUY": 3, "STRONG_BUY": 4}
@@ -72,6 +73,7 @@ def high_timing_listings(
     timing_min: int,
 ) -> list[dict]:
     out = []
+    keys = Counter(x.get("key") for x in listings if x.get("key"))
     for x in listings:
         region = x.get("지역") or ""
         if region not in fav_regions:
@@ -81,8 +83,14 @@ def high_timing_listings(
             score = x.get("기회도")
         if score is None or score < timing_min:
             continue
+        # Only link to a uniquely identified item in this user's permitted feed.
+        kind, key, ref = x.get("유형"), x.get("key"), x.get("ref") or {}
+        source_id = ref.get("id") if kind == "경매" else ref.get("naver_id")
+        can_link = (kind in {"경매", "급매"} and source_id and key == f"{kind}:{source_id}"
+                    and keys[key] == 1 and not x.get("source_conflict"))
         out.append({
             "kind": "high_timing",
+            "listing_key": key if can_link else None,
             "region": region,
             "name": x.get("단지명"),
             "type": x.get("유형"),
