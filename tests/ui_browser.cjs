@@ -487,6 +487,33 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#opsSummary').textContent(),/작업 1개.*원격 백업 미설정/);
     assert.match(await page.locator('#opsRows').textContent(),/KB 주간.*완료 2회.*실패 1회.*DB 잠금 실패 1회/);
     await page.unroute('**/api/operations');
+    const privateRequests=await page.evaluate(async()=>{
+      const seen=[], original=window.fetch;
+      window.fetch=async(path,options)=>{
+        if(path==='/api/events'||path.startsWith('/api/conclusion')||path.startsWith('/api/tradeup')){
+          seen.push({path,method:options?.method,body:JSON.parse(options?.body||'{}')});
+          return new Response(JSON.stringify({ready:false}),{status:422});
+        }
+        return original(path,options);
+      };
+      const inputs={ccCapital:'34567',ccIncome:'7812',ccRate:'0',tuRegion:'테스트구',tuValue:'46789',tuLtv:'0'};
+      const old={};
+      try{
+        for(const [id,value] of Object.entries(inputs)){
+          const el=document.getElementById(id);old[id]=el.value;el.value=value;
+        }
+        await loadConclusion();await loadTradeup();return seen;
+      }finally{
+        window.fetch=original;
+        for(const [id,value] of Object.entries(old))document.getElementById(id).value=value;
+      }
+    });
+    assert.deepEqual(privateRequests.map(x=>[x.method,x.path]),[
+      ['POST','/api/events'],['POST','/api/conclusion'],['POST','/api/tradeup']]);
+    assert.deepEqual(privateRequests[0].body.props,{});
+    assert.equal(privateRequests[1].body.capital,34567);
+    assert.equal(privateRequests[1].body.rate,0);
+    assert.equal(privateRequests[2].body.ltv,0);
     await page.evaluate(()=>{
       hideAuthGate(); _profile={'가용자본':30000,'연소득':8000};
       _userEmail='synthetic@example.test'; switchTab('dashboard',true);

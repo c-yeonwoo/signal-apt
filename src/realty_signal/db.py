@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS building(k TEXT PRIMARY KEY, vlrat REAL, bcrat REAL,
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT UNIQUE, pwhash TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid INTEGER, ts INTEGER);
+CREATE TABLE IF NOT EXISTS jobs(name TEXT PRIMARY KEY, owner TEXT,
+    lease_until REAL DEFAULT 0, due_at REAL DEFAULT 0, last_success REAL,
+    last_attempt REAL, failures INTEGER DEFAULT 0, error TEXT);
 CREATE TABLE IF NOT EXISTS job_runs(
     owner TEXT PRIMARY KEY, name TEXT NOT NULL, started REAL NOT NULL, finished REAL, outcome TEXT NOT NULL, reason TEXT);
 CREATE INDEX IF NOT EXISTS ix_job_runs_started ON job_runs(started);
@@ -802,6 +805,15 @@ def event_log(uid: int | None, name: str, props: dict | None = None) -> bool:
     """퍼널 이벤트 1건 기록. 허용 이름만 저장. uid 없으면 스킵."""
     if not uid or name not in _ALLOWED_EVENTS:
         return False
+    # Keep only attributes used by ranking and aggregate feedback. In particular,
+    # legacy clients can still send financial amounts on count-only events.
+    allowed = {"listing_detail_open": ("region", "kind", "유형"), "listing_click": ("region", "kind", "유형"),
+               "timing_card_expand": ("region", "kind", "유형"), "alert_feedback": ("kind",),
+               "report_task_feedback": ("type", "answer"), "listing_evidence_open": ("section",)}
+    attrs = props if isinstance(props, dict) else {}
+    props = {k: attrs[k][:80] for k in allowed.get(name, ()) if isinstance(attrs.get(k), str)}
+    if name == "alert_feedback" and type(attrs.get("useful")) is bool:
+        props["useful"] = attrs["useful"]
     c = conn()
     c.execute(
         "INSERT INTO events(uid,name,props,ts) VALUES(?,?,?,?)",

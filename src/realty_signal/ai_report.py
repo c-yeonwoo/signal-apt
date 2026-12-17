@@ -39,6 +39,16 @@ def available() -> bool:
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
+def profile_inputs(profile: dict) -> dict:
+    """Only buyer assumptions needed for this optional report, never connection metadata."""
+    numeric = ("가용자본", "연소득", "비상자금", "월상환한도", "기대출연원리금", "주택수", "자녀수")
+    result = {k: profile[k] for k in numeric if type(profile.get(k)) in (float, int)}
+    for key in ("생애최초", "청약관심"):
+        if isinstance(profile.get(key), bool):
+            result[key] = profile[key]
+    return result
+
+
 def generate(profile: dict, summary: dict, news: list | None = None,
              favorites: dict | None = None, model: str = MODEL, uid: int | None = None) -> str | None:
     """프로필 + 결론 요약 (+최근 뉴스, +관심목록) → Claude 심층 리포트(markdown). 불가 시 None.
@@ -63,7 +73,7 @@ def generate(profile: dict, summary: dict, news: list | None = None,
         compact["listings"].append(candidate)
     compact["cards"] = (summary.get("cards") or [])[:6]
     compact["제공범위"] = "서버 정렬 상위 후보 최대 6개. 전체 매물 비교가 아님. 규제·세율 최신성은 별도 확인."
-    payload = {"프로필": profile, "분석결과": compact}
+    payload = {"프로필": profile_inputs(profile), "분석결과": compact}
     if favorites and (favorites.get("관심지역") or favorites.get("관심단지")):
         payload["관심목록"] = favorites
     if news:

@@ -293,8 +293,8 @@ async def _auto_refresh_loop():
                                                  (name == "quicksale" and _quicksale_stale()) or
                                                  (name == "certified" and _certified_stale()) or
                                                  (name == "hank" and hank_due()))
-            except Exception:
-                log.error("job state failure: %s", name)
+            except Exception as exc:
+                log.error("job state failure: %s %s", name, jobs.error_code(exc))
             first = False
             await asyncio.sleep(60)
     tasks = [asyncio.create_task(serve(*spec)) for spec in specs]
