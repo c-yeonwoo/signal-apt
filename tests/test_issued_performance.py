@@ -20,6 +20,7 @@ def sample():
         day = dates[i]
         ts = (day.tz_localize("Asia/Seoul") + pd.Timedelta(days=delay)).value
         item = {"asof": str(day.date()), "region_id":"kb:"+codes["구0"], "region":"구0",
+                "config_hash":"fixture", "version":"one", "guard_version":"two",
                 "assessment_status":status, "raw_grade":"BUY","display_grade":"매수","risk_flags":[]}
         return (item["region_id"],"구0",item["asof"],ts,json.dumps(item))
     return kb,issue
@@ -86,3 +87,25 @@ def test_never_pool_hit_rates_across_different_signal_methods():
     buy = evaluate(kb, rows)["groups"][1]
     assert buy["evaluated"] == 10 and buy["method_count"] == 2
     assert buy["hit_pct"] is buy["peer_pct"] is buy["mean_change_pct"] is None
+
+
+def test_eligible_method_keeps_its_own_baseline_without_disclosing_settings():
+    kb, issue = sample()
+    rows = [issue(i) for i in range(11)]
+    rows[-1] = (*rows[-1][:-1], json.dumps({**json.loads(rows[-1][-1]), "config_hash": "private-variant"}))
+    result = evaluate(kb, rows, horizon=4)
+    buy = result["groups"][1]
+    assert buy["hit_pct"] is None and buy["evaluated"] == 11
+    recent, earlier = buy["cohorts"]
+    assert recent["evaluated"] == 1 and recent["peer_pct"] is recent["hit_pct"] is None
+    assert earlier["weeks"] == 10 and earlier["hit_pct"] == 100 and earlier["peer_pct"] == 0
+    assert earlier["from"] == "2026-01-12" and earlier["through"] == "2026-03-16"
+    assert "private-variant" not in json.dumps(result)
+
+
+def test_missing_method_cannot_be_treated_as_one_identified_method():
+    kb, issue = sample()
+    records = [issue(i) for i in range(10)]
+    rows = [(*r[:-1], json.dumps({**json.loads(r[-1]), "guard_version": None})) for r in records]
+    buy = evaluate(kb, rows)["groups"][1]
+    assert buy["cohorts"][0]["identified"] is False and buy["hit_pct"] is None
