@@ -1256,7 +1256,7 @@ def _presale():
         status = db.kv_get("presale_fetch_status") or {}
         if status.get("ok") is False and now - float(status.get("ts") or 0) >= 300:
             _presale_cached.cache_clear()
-        return _presale_cached(int(now // 21600))
+        return _presale_cached(int(now // 3600))
 
 
 @lru_cache(maxsize=1)

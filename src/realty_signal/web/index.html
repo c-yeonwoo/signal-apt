@@ -1211,6 +1211,55 @@
   #v2ReportBody .lr-finance p { grid-column:1/-1; font-size:14px; line-height:1.5; margin:0; color:var(--dim); }
   #loanDlg input { min-height:44px; min-width:0; font-size:16px; }
   #view-presale { padding:var(--section-gap) var(--page-inset); height:calc(100dvh - var(--hh,70px) - var(--subnav-h,0px)); }
+  #psStrategy { margin:var(--space-lg) 0; line-height:1.55; font-size:var(--type-body); overflow-wrap:anywhere; }
+  #psStrategy summary { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:var(--touch); font-weight:650; list-style:none; }
+  #psStrategy summary::-webkit-details-marker { display:none; }
+  #psStrategy summary::after { content:""; width:7px; height:7px; flex:none; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); margin:0 6px 4px auto; }
+  #psStrategy details[open] > summary::after { transform:rotate(225deg); margin-bottom:0; }
+  #psStrategyEdit { background:var(--panel); padding:8px var(--space-lg); border:1px solid var(--line); border-radius:var(--r-lg); }
+  #psStrategyEdit > summary > strong { flex:none; }
+  #psPlan .ps-rank { grid-column:span 2; }
+  #psStrategy { word-break:keep-all; }
+  #psPlanSummary { min-width:0; color:var(--accent); font-weight:550; font-size:var(--type-small); }
+  #psPlan { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-lg); padding:var(--space-lg) 0 8px; border-top:1px solid var(--line); }
+  #psPlan label { display:grid; gap:6px; min-width:0; font-weight:550; font-size:var(--type-small); }
+  #psPlan :is(input:not([type=checkbox]),select) { min-width:0; width:100%; padding:10px; font-size:16px; }
+  #psPlan .full { grid-column:1 / -1; }
+  #psPlan .ps-checks, #psPlan .ps-checks label, #psPlan .ps-regions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  #psPlan .ps-regions { margin-top:8px; }
+  #psPlan .ps-regions .btn { font-weight:500; padding:7px 12px; }
+  #psPlan .ps-checks label { min-height:var(--touch); margin-right:10px; }
+  #psPlan input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); margin:0; }
+  #psPlan .ps-personal { border-block:1px solid var(--line); padding-block:6px; }
+  #psPlan .ps-residence { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; max-width:560px; padding:6px 0; }
+  #psPlan .ps-note, #psPlanStatus, #psPlanResults .ps-meta { color:var(--dim); font-size:var(--type-small); margin:0; }
+  #psPlanStatus:not(:empty) { margin:var(--space-lg) 0 var(--space-sm); }
+  #psPlanClear { color:var(--danger); border-color:transparent; }
+  #psPlanResults { display:grid; gap:var(--space-md); }
+  #psPlanResults article { background:var(--panel); border:1px solid var(--line); border-radius:var(--r-lg); padding:var(--space-lg); }
+  #psPlanResults .ps-result { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr); gap:16px; }
+  #psPlanResults .ps-result strong { display:block; line-height:1.4; margin:4px 0; font-size:var(--type-section); font-variant-numeric:tabular-nums; }
+  #psPlanResults .ps-footer { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; border-top:1px solid var(--line); margin-top:12px; padding-top:8px; }
+  #psPlanResults details { flex:1 1 190px; min-width:0; }
+  #psPlanResults summary { max-width:max-content; color:var(--accent); font-size:var(--type-small); }
+  #psPlanResults ul { margin:4px 0; padding-left:20px; }
+  #psPlanResults li + li { margin-top:4px; }
+  #psPlanResults .ps-verdict { font-weight:700; color:var(--accent); }
+  #psPlanResults .ps-review, #psPlanStatus .ps-review { color:var(--warn); }
+  #psStrategy .btn { white-space:normal; }
+  @media(max-width:760px) {
+    #psPlan { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    #psPlan .ps-rank { grid-column:1 / -1; }
+    #psPlanResults .ps-result { grid-template-columns:1fr 1fr; gap:12px; }
+    #psPlanResults .ps-result > :first-child { grid-column:1 / -1; }
+    #psPlanResults .ps-result strong { font-size:var(--type-body); }
+    #psPlanResults .ps-footer details { flex-basis:100%; }
+    #psPlanResults .ps-footer .btn { flex:auto; }
+    #psPlan .ps-actions > button { padding-inline:8px; }
+  }
+  @media(max-width:340px) {
+    #psPlan, #psPlan .ps-residence, #psPlanResults .ps-result { grid-template-columns:minmax(0,1fr); }
+  }
   #psCalendar .ps-cal-layout { border-top:1px solid var(--line); padding-top:var(--space-lg); }
   #psCalendar .ps-month-nav { justify-content:space-between; }
   #psAgenda { background:var(--panel); padding:var(--space-xl); border-radius:var(--r-lg); align-self:start; }
@@ -1226,6 +1275,9 @@
   .ps-actions .btn,.ps-month-nav .btn,.ps-alert-options label,.ps-saved,#laCalendar,#laShowPastLabel:not([hidden]) { display:inline-flex; align-items:center; justify-content:center; min-height:44px; white-space:normal; font-size:14px; }
   #view-presale .ps-no-results .mapsplit,#view-presale [hidden],#view-presale #psToolbar[hidden],#laShowPastLabel[hidden] { display:none; }
   #view-presale .btn[aria-pressed=true] { color:var(--accent); background:var(--accent-weak); }
+  #psRefresh { margin-left:auto; }
+  #view-presale .ps-top { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  @media(max-width:520px) { #view-presale .ps-top #psRefresh { flex:0 0 auto; border-color:transparent; background:transparent; color:var(--accent); } }
   #psSource,#psEmpty { margin:10px 0; font-size:14px; color:var(--dim); }
   #psDays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; margin:12px 0; }
   #psDays > span { text-align:center; font-size:14px; color:var(--dim); }
@@ -1716,13 +1768,67 @@
 <!-- 청약 탭 -->
 <div id="view-presale" style="display:none">
   <div class="sec">
+    <div class="ps-top">
     <h3 id="psHeading">청약 일정
       <button class="chip" id="gajeomBtn" onclick="openGajeom()" style="margin-left:8px;display:none;background:var(--accent);color:#fff;border-color:var(--accent)">내 청약 가점 <b id="gajeomBadge">–</b></button></h3>
-    <div class="ps-actions">
-      <button class="btn" type="button" id="psCalendarMode" aria-pressed="false" onclick="psSetMode(true)">월간 달력</button>
-      <button class="btn" type="button" id="psListMode" aria-pressed="true" onclick="psSetMode(false)">공고 목록</button>
-      <button class="btn" type="button" onclick="loadPresale()">새로고침</button>
+      <button class="btn" type="button" id="psRefresh" onclick="psRefreshView()">새로고침</button>
     </div>
+    <div class="ps-actions" role="group" aria-label="청약 보기">
+      <button class="btn" type="button" id="psListMode" aria-pressed="true" onclick="psSetMode(false)">공고 목록</button>
+      <button class="btn" type="button" id="psCalendarMode" aria-pressed="false" onclick="psSetMode(true)">월간 달력</button>
+      <button class="btn" type="button" id="psStrategyMode" aria-pressed="false" onclick="psSetMode('strategy')">내 청약 전략</button>
+    </div>
+    <section id="psStrategy" hidden aria-label="내 청약 전략">
+      <details id="psStrategyEdit">
+        <summary><strong>내 조건</strong><span id="psPlanSummary">설정하기</span></summary>
+        <form id="psPlan" autocomplete="off" onsubmit="event.preventDefault();psPlanAction('PUT')">
+          <div class="full">
+            <label>관심 지역 · 여러 곳은 쉼표로 구분<input type="text" required name="regions" placeholder="대전, 경기 안양시"></label>
+            <div class="ps-regions" aria-label="관심 지역 빠른 선택">
+              <button type="button" class="btn" aria-pressed="false">서울</button>
+              <button type="button" class="btn" aria-pressed="false">경기 남부</button>
+              <button type="button" class="btn" aria-pressed="false">경기 북부</button>
+              <button type="button" class="btn" aria-pressed="false">인천</button>
+            </div>
+          </div>
+          <label>주택 구분<select name="housing"><option>전체</option><option>민영</option><option>국민</option></select></label>
+          <label>전용면적 (㎡형)<input name="area" type="number" required min="1" max="500" inputmode="numeric"></label>
+          <label>목표 연도<input name="year" required type="number" min="2000" max="2100" inputmode="numeric"></label>
+          <label>최대 예산 (만원)<input name="ceiling" type="number" required min="1" max="10000000" inputmode="numeric"></label>
+          <label>선호 최저가 (만원)<input name="preferred_min" type="number" min="1" inputmode="numeric" placeholder="선택"></label>
+          <label>선호 최고가 (만원)<input name="preferred_max" type="number" min="1" inputmode="numeric" placeholder="선택"></label>
+          <label class="ps-rank">일반공급 일정<select name="rank"><option>1순위 해당지역</option><option>1순위 경기지역</option><option>1순위 기타지역</option><option>2순위 해당지역</option><option>2순위 경기지역</option><option>2순위 기타지역</option></select></label>
+          <p id="psPlanBudget" class="ps-note full">목표 연도까지 새 공고와 현재 접수 기회를 함께 찾습니다. 선호 가격보다 저렴한 집도 포함합니다.</p>
+          <div class="full ps-checks">
+            <label><input name="first_lottery" type="checkbox"> 생애최초 1인 추첨도 검토</label>
+            <label><input name="other_sources" type="checkbox"> 무순위·잔여세대·재공급·임의공급도 검토</label>
+          </div>
+          <details class="full ps-personal">
+            <summary>거주·세대 조건으로 확인할 점 찾기 (선택)</summary>
+            <div class="ps-residence">
+              <label>거주 시·군·구<input type="text" name="residence" maxlength="40"></label>
+              <label>거주 기간 (년 이상)<input name="years" type="number" min="0" max="120" inputmode="numeric"></label>
+            </div>
+            <div class="ps-checks">
+              <label><input name="no_home" type="checkbox"> 무주택</label>
+              <label><input name="unmarried" type="checkbox"> 미혼</label>
+              <label><input name="single_head" type="checkbox"> 단독세대주</label>
+              <label><input name="private_rank_one" type="checkbox"> 민영 1순위</label>
+            </div>
+          </details>
+          <p class="ps-note full">미리보기는 조건을 저장하지 않습니다. 저장한 조건은 내 계정에서 수정하거나 삭제할 수 있습니다.</p>
+          <div class="full ps-actions">
+            <button type="button" class="btn" id="psPreview" onclick="if(this.form.reportValidity())psPlanAction('POST')">저장 없이 미리보기</button>
+            <button type="submit" class="btn primary">저장하고 공고 찾기</button>
+            <button type="button" id="psPlanReset" class="btn" hidden onclick="psPlanAction('RESET')">저장한 조건으로 복귀</button>
+            <button type="button" id="psPlanClear" class="btn" hidden onclick="psPlanAction('DELETE')">조건 삭제</button>
+          </div>
+        </form>
+      </details>
+      <div id="psPlanStatus" role="status" tabindex="-1"></div>
+      <div id="psPlanResults"></div>
+    </section>
+    <div id="psBrowse">
     <div id="psSource" role="status"></div>
     <button class="btn" id="psClearFocus" type="button" hidden onclick="psFocusedKey='';renderPresale()">선택한 공고만 표시 중 · 기존 조건으로 돌아가기</button>
     <div class="ps-toolbar" id="psToolbar">
@@ -1754,6 +1860,7 @@
     <div class="mapsplit">
       <div class="ms-list" id="psList"></div>
       <div class="ms-map" id="psMap"></div>
+    </div>
     </div>
     </div>
   </div>
@@ -6355,6 +6462,15 @@ function openPresaleCalendar(key=''){
   document.getElementById('view-presale').scrollTop=0;window.scrollTo(0,0);
 }
 function psSetMode(calendar,redraw=true){
+  const strategy=calendar==='strategy';
+  document.getElementById('psStrategy').hidden=!strategy;
+  document.getElementById('psBrowse').hidden=strategy;
+  document.getElementById('psStrategyMode').setAttribute('aria-pressed',String(strategy));
+  if(strategy){
+    for(const id of ['psListMode','psCalendarMode'])document.getElementById(id).setAttribute('aria-pressed','false');
+    void psPlanAction();
+    return;
+  }
   document.getElementById('psCalendar').hidden=!calendar;
   document.getElementById('psListView').hidden=calendar;
   document.getElementById('psListMode').setAttribute('aria-pressed',String(!calendar));
@@ -6372,7 +6488,185 @@ function psScheduleRefresh(){
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && document.body.classList.contains('tab-presale') && psToday!==psKoreaDay())loadPresale();
 });
+let psPlanRun=0, psPlanDirty=false, psPlanSaving=false;
+function psRefreshView(){
+  if(document.getElementById('psStrategy').hidden)return loadPresale();
+  if(!psPlanDirty)return psPlanAction();
+  if(psForm.reportValidity())return psPlanAction('POST');
+}
+const psForm=document.getElementById('psPlan');
+const psRegionValues=()=>psForm.elements.regions.value.split(',').map(r=>r.trim()).filter(Boolean);
+function psSyncInputs(){
+  const regions=psRegionValues();
+  for(const button of psForm.querySelectorAll('.ps-regions button')){
+    button.setAttribute('aria-pressed',String(regions.includes(button.textContent)));
+  }
+  const budget=psForm.elements.ceiling.value;
+  document.getElementById('psPlanBudget').textContent=(budget>0?'최대 '+formatManwon(budget)+' · ':'')+
+    '목표 연도까지 현재 접수 기회와 선호 가격보다 저렴한 집도 포함합니다.';
+}
+psForm.querySelector('.ps-regions').addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  const regions=new Set(psRegionValues()), value=button.textContent;
+  if(regions.has(value))regions.delete(value);else regions.add(value);
+  psForm.elements.regions.value=[...regions].join(', ');
+  psForm.elements.regions.dispatchEvent(new Event('input',{bubbles:true}));
+});
+psForm.addEventListener('input',()=>{
+  psPlanDirty=true;
+  psSyncInputs();
+  document.getElementById('psPlanResults').replaceChildren();
+  document.getElementById('psPlanReset').hidden=document.getElementById('psPlanClear').hidden;
+  document.getElementById('psPlanStatus').textContent='변경한 조건은 아직 저장되지 않았습니다.';
+});
+function psPlanValues(){
+  const values={};
+  for(const el of psForm.elements)if(el.name){
+    values[el.name]=el.type==='checkbox'?el.checked:el.type==='number'?(el.value?Number(el.value):null):
+      el.name==='regions'?psRegionValues():el.value.trim();
+  }
+  return values;
+}
+function psShowPlan(plan){
+  psPlanDirty=false;
+  psForm.reset();
+  psForm.querySelector('.ps-personal').open=false;
+  document.getElementById('psPlanClear').hidden=!plan;
+  document.getElementById('psPlanReset').hidden=true;
+  document.getElementById('psPlanSummary').textContent=plan?
+    plan.regions.slice(0,2).join(', ')+(plan.regions.length>2?' 외 '+(plan.regions.length-2)+'곳':'')+
+    ' · '+plan.housing+' · '+plan.area+'㎡형 · 최대 '+formatManwon(plan.ceiling)+' · '+plan.year+'년까지':'설정하기';
+  if(plan){
+    for(const el of psForm.elements)if(el.name){
+      const v=plan[el.name];
+      if(el.type==='checkbox')el.checked=v===true;
+      else el.value=Array.isArray(v)?v.join(', '):v??'';
+    }
+  }else psForm.elements.year.value=psKoreaDay().slice(0,4);
+  psSyncInputs();
+}
+function psShowMatches(data,preview){
+  const results=document.getElementById('psPlanResults'), status=document.getElementById('psPlanStatus');
+  const labels={APT:'일반 APT',Remndr:'무순위·잔여세대·재공급',OPT:'임의공급'};
+  const gaps=[...(data.unavailable||[]).map(s=>(labels[s]||'일부 공고')+' 조회 실패')];
+  if(data.missing_models?.length)gaps.push('주택형 조회 대기 '+data.missing_models.length+'건');
+  const candidates=data.matches.filter(r=>r['구분']==='검토 후보').length;
+  const notices=new Set(data.matches.map(r=>[r['원천유형'],r['관리번호'],r['공고번호']].join(':'))).size;
+  const info=data.matches.length?'공고 '+notices+'건 · 신청 경로 '+data.matches.length+'개 · 검토 후보 '+candidates+'개 · 확인 필요 '+(data.matches.length-candidates)+'개':
+    gaps.length?'조회를 마치지 못했습니다. 잠시 후 다시 시도하세요.':'조건에 맞는 새 공고가 없습니다. 지역이나 면적을 바꿔 보세요.';
+  status.textContent=(preview?'미리보기 · 미저장':'저장한 조건')+' · '+data.today+' 기준 · '+info;
+  if(gaps.length){
+    const warning=document.createElement('div');
+    warning.className='ps-review';warning.textContent=gaps.join(' · ');status.append(warning);
+  }
+  if(data.matches.length)status.append(document.createElement('br'),'신청 자격과 마감 시각은 최종 공고문에서 확인하세요.');
+  let excluded;
+  if(data.over_budget?.length){
+    excluded=document.createElement('details');
+    const summary=document.createElement('summary');
+    summary.textContent='최저가도 예산을 넘는 신청 경로 '+data.over_budget.length+'개 보기';
+    excluded.append(summary);
+  }
+  for(const r of [...data.matches,...(data.over_budget||[])]){
+    const article=document.createElement('article');
+    const start=r['시작'],end=r['종료'];
+    const date=start&&end?(start===end?start:start+' 시작 · '+end+' 마감'):
+      start?start+' 시작':end?end+' 마감':'일정 확인';
+    const region=[r['시도'],r['시군구']].filter(Boolean).join(' ');
+    const price=r['최고가']?formatManwon(r['최고가']):'공고 확인';
+    const count=r['공급수']==null?'공급 수 확인':(r['경로']==='생애최초 1인 추첨'?'생애최초 전체 ':'공급 ')+r['공급수']+'세대';
+    const noticeKey=r['원천유형']==='APT'?'청약:'+r['관리번호']+':'+r['공고번호']:null;
+    const name=String(r['주택형']).replace(/^0+(?=\d)/,'').replace(/^(\d+)\.\d+/,'$1')+'형';
+    article.innerHTML='<div class="ps-result"><div><span class="ps-verdict '+(r['구분']==='검토 후보'?'':'ps-review')+'">'+esc(r['구분'])+'</span>'+
+      '<strong>'+esc(r['단지명'])+'</strong><div class="ps-meta">'+esc([region,r['주택상세'],name,count].filter(Boolean).join(' · '))+'</div></div>'+
+      '<div><span class="ps-meta">'+esc(r['경로'])+'</span><strong>'+esc(date)+'</strong>'+esc(r['일정'])+'</div>'+
+      '<div><span class="ps-meta">최고 분양가</span><strong>'+esc(price)+'</strong>'+esc(r['가격판정'])+'</div></div>'+
+      '<div class="ps-footer"><details><summary>공고문에서 확인할 점</summary><ul>'+r['확인'].map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul></details>'+
+      psNoticeLink(r)+(noticeKey?watchBtn(noticeKey,r.legacy_key?[r.legacy_key]:[]):'')+'</div>';
+    const proof=r['가격근거'];
+    if(proof){
+      const note=document.createElement('div');
+      note.className='ps-meta';
+      note.textContent='층별 최저가 '+formatManwon(proof['최저가'])+' · '+proof['정정일']+' 정정 · '+proof['확인일']+' 확인 ';
+      try{
+        const url=new URL(proof.url);
+        if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port){
+          const link=document.createElement('a');
+          link.href=url.href;link.target='_blank';link.rel='noreferrer noopener';
+          link.textContent='정정공고 '+proof['쪽']+'쪽';
+          note.append(link);
+        }
+      }catch{}
+      article.querySelector('.ps-footer').before(note);
+    }
+    (r['구분']==='예산 초과'?excluded:results).appendChild(article);
+  }
+  if(excluded)results.appendChild(excluded);
+}
+async function psPlanAction(method='GET'){
+  const status=document.getElementById('psPlanStatus'), edit=document.getElementById('psStrategyEdit');
+  if(psPlanSaving || (method==='GET'&&psPlanDirty))return;
+  if(method==='DELETE'&&!confirm('저장한 청약 조건을 삭제할까요? 찜한 공고는 그대로 유지됩니다.'))return;
+  if(method==='RESET'){psPlanDirty=false;method='GET';}
+  const preview=method==='POST', run=++psPlanRun, url='/api/presale/strategy', options={method};
+  if(method==='PUT'||preview){
+    const values=psPlanValues();
+    const lo=values.preferred_min, hi=values.preferred_max;
+    if((lo==null)!==(hi==null)||lo>hi||hi>values.ceiling){
+      status.textContent='선호 최저가와 최고가를 모두 입력하고 최대 예산 이내로 맞춰 주세요.';status.focus();return;
+    }
+    options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(values);
+  }
+  const controls=[...psForm.elements];
+  function busy(value){psPlanSaving=value;controls.forEach(el=>el.disabled=value);}
+  document.getElementById('psPlanResults').replaceChildren();
+  status.textContent=method==='GET'?'내 조건을 불러오는 중…':'조건을 확인하는 중…';
+  if(!preview)busy(true);
+  let saved=false;
+  try{
+    const res=await fetch(url+(preview?'/preview':''),options);
+    if(run!==psPlanRun)return;
+    if(res.status===422){status.textContent='지역은 시·도부터 입력해 주세요. 예를 들어 경기 수원시처럼 입력할 수 있습니다.';status.focus();return;}
+    if(!res.ok)throw Error();
+    const body=await res.json();
+    if(run!==psPlanRun)return;
+    if(preview){
+      if(options.body!==JSON.stringify(psPlanValues()))return;
+      psShowMatches(body,true);status.focus();return;
+    }
+    psShowPlan(body.plan);
+    busy(false);
+    if(!body.plan){
+      edit.open=true;
+      status.textContent=method==='DELETE'?'조건을 삭제했습니다.':'';
+      return;
+    }
+    saved=true;
+    if(method==='PUT'||(method==='GET'&&!edit.hasAttribute('data-loaded')))edit.open=false;
+    edit.dataset.loaded='1';
+    status.textContent='찜하지 않은 공고까지 확인 중…';
+    const response=await fetch(url+'/matches');
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(run!==psPlanRun || psPlanDirty)return;
+    psShowMatches(data,false);
+    if(method==='PUT')status.focus();
+  }catch{
+    if(run!==psPlanRun || (saved&&psPlanDirty))return;
+    status.textContent=saved?'조건은 저장돼 있습니다. 공고를 다시 조회해 주세요.':
+      '요청을 마치지 못했습니다. 연결을 확인하고 다시 시도해 주세요.';
+  }finally{
+    if(run===psPlanRun)busy(false);
+  }
+}
 async function loadPresale(){
+  if(!document.getElementById('psStrategy').hidden){
+    if(!psPlanSaving && psPlanDirty && psToday && psToday!==psKoreaDay()){
+      psPlanRun++;document.getElementById('psPlanResults').replaceChildren();
+      document.getElementById('psPlanStatus').textContent='날짜가 바뀌었습니다. 미리보기로 오늘 일정을 확인하세요.';
+    }else void psPlanAction();
+  }
   const generation=++psGeneration;
   const status=document.getElementById('psSource');
   status.textContent='청약홈 공고를 확인하고 있습니다…';
@@ -6531,7 +6825,9 @@ function renderPresale(){
       right:_mtMetric('청약', psStatusBadge(r['상태'],r.stale?null:r['Dday'])),
       sub:`${esc(r['지역']||'')}${r['지역급지']?' · '+regionGradeBadge(r['지역급지']):''} · ${esc(r['주택구분']||'')} · ${esc(subAddr(r['주소'],r['지역']))}`}),
     detail:r=>{ const id='psd'+String(r['관리번호'])+'-'+String(r['공고번호']||''); loadPsTypes(r['관리번호'],id,r);
-      const sched=[r['청약접수시작'],r['청약접수마감']].filter(Boolean).join(' ~ ')||'–';
+      const ranks=(r['일정']||[]).filter(e=>/^[12]순위/.test(e.label));
+      const sched=ranks.length?ranks.map(e=>e.date+' '+e.label).join(' / '):
+        [r['청약접수시작'],r['청약접수마감']].filter(Boolean).join(' ~ ')||'공고 확인';
       return `<div class="kv"><span>접수 ${esc(sched)}</span>
         <span>입주 ${esc(r['입주예정']||'–')}</span><span>총 ${r['총세대']?Number(r['총세대']).toLocaleString():'–'}세대</span></div>
         <div style="margin-top:7px">${psNoticeLink(r)} ${watchBtn(psKey(r),r.legacy_key?[r.legacy_key]:[])}</div>
@@ -9461,6 +9757,10 @@ async function openPlan(id,name){
 // ===== 인증 게이트 =====
 let _authMode='login', _profile={}, _userEmail='', _isAdmin=false, _resetToken='';
 function showAuthGate(){
+  psPlanRun++;psPlanSaving=false;psShowPlan(null);
+  for(const el of psForm.elements)el.disabled=false;
+  document.getElementById('psPlanResults').replaceChildren();
+  document.getElementById('psPlanStatus').textContent='';
   const g=document.getElementById('authGate');
   g.style.display='flex';
   g.setAttribute('aria-modal','true');
