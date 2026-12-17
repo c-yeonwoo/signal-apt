@@ -2021,6 +2021,14 @@ def _certified_stale() -> bool:
 
 
 def _hanbang_stale() -> bool:
+    prior = _radar_refresh_status(HANBANG_FILE)
+    # Allow one recovery scan for interrupted legacy pages after the same cooldown
+    # as manual refresh. Keep backoff for outages and all current-version scans.
+    attempted = prior.get("attempted_at")
+    if (prior.get("ok") is True and prior.get("scope_version") == 4
+            and prior.get("interrupted_regions") and not prior.get("failed_requests")
+            and type(attempted) in (int, float) and time.time() - attempted >= 600):
+        return True
     return _radar_due(HANBANG_FILE, _HANBANG_SCAN_VER, scope_version=_HANBANG_SCOPE_VER)
 
 
@@ -3916,6 +3924,13 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     # 다른 화면이 원시 BUY를 현재 추천으로 재사용할 수 있다.
     public_rows = [{key: value for key, value in row.items() if key != "원시시그널"}
                    for row in out]
+    if view == "card":
+        # Keep full evidence in detail reports. Never mutate cached shared rows.
+        for row in public_rows:
+            for field in ("price_comparison", "asking_comparison", "price_reduction", "budget_fit"):
+                if isinstance(row.get(field), dict):
+                    row[field] = {k: v for k, v in row[field].items()
+                                  if k not in {"안내", "비교기준", "note"}}
     hold_reasons = {}
     for row in public_rows:
         if row.get("시그널") == "HELD":
@@ -3934,7 +3949,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         if general_refresh.get("empty_reason") == "no_favorite_complexes":
             general_scope = {"failed_regions": 0, "page_limited_regions": 0,
                              "no_favorite_complexes": True}
-        elif general_refresh.get("scope_version") == _HANBANG_SCOPE_VER:
+        elif general_refresh.get("scope_version") in (4, _HANBANG_SCOPE_VER):
             general_scope = {"failed_regions": failed, "page_limited_regions": limited,
                              "successful_regions": general_refresh.get("successful_requests"),
                              "complete_regions": len(general_refresh.get("complete_regions") or []),
@@ -3942,6 +3957,9 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                              "max_pages": general_refresh.get("max_pages"),
                              "interrupted_regions": len(general_refresh.get("interrupted_regions") or []),
                              "fresh_count": general_refresh.get("fresh_count")}
+            skipped = general_refresh.get("skipped_listings")
+            if type(skipped) is int and skipped > 0:
+                general_scope["skipped_listings"] = skipped
             if general_refresh.get("retry_at"):
                 general_scope["retry_scheduled"] = True
         elif failed or limited:
@@ -4051,7 +4069,7 @@ def _scan_region_current(region: str) -> bool:
 
 
 _HANBANG_REGION_CAP = 16
-_HANBANG_SCOPE_VER = 4
+_HANBANG_SCOPE_VER = 5
 
 
 def _complex_name_key(name: str) -> str:
@@ -4119,6 +4137,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         signals, signal_context = {}, "unavailable"
     listings, seen, succeeded, complete, limited, failures, named = [], set(), [], [], [], [], []
     interrupted = []
+    skipped_listings = 0
     withdrawn = set()
     queryable = 0
     for region in regions[:_HANBANG_REGION_CAP]:
@@ -4153,6 +4172,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         succeeded.append(region)
         if status.get("interrupted"):
             interrupted.append(region)
+            skipped_listings += int(status.get("skipped") or 0)
         else:
             (complete if status["complete"] else limited).append(region)
         allowed = (names.get(region) or set()) if names is not None else None
@@ -4178,6 +4198,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         "successful_requests": len(succeeded), "successful_regions": succeeded,
         "complete_regions": complete, "limited_regions": limited,
         "named_lookup_regions": named, "interrupted_regions": interrupted,
+        "skipped_listings": skipped_listings,
         "failed_requests": len(failures), "required_successes": required,
         "usable": len(succeeded) >= required, "signal_context": signal_context,
         "failures": failures[:3],

@@ -156,7 +156,8 @@ def comparison_evidence(trades: list[dict], *, asof: date | None = None) -> dict
             "거래월범위": f"{min(t['ym'] for t in usable)}~{max(t['ym'] for t in usable)}",
             "층범위": [min(floors), max(floors)] if floors else None,
             "층미상건수": len(usable) - len(floors), "층미통제": True,
-            "층별표본": [{"층": t["floor"], "가격": t["amt"], "거래월": t["ym"]}
+            "층별표본": [{"층": t["floor"], "가격": t["amt"], "거래월": t["ym"],
+                      "준공연도": t.get("built")}
                      for t in usable if t.get("floor") is not None],
             "거래유형미상건수": unknown,
             "직거래제외": len(direct), "기준일": today.isoformat()}
@@ -244,7 +245,12 @@ def _aggregate(apt_name, trade_items, rent_items):
                 floor = None
         except ValueError:
             floor = None
-        trades.append({"ym": _ym_of(it), "day": _day_of(it), "area": area, "amt": amt,
+        year = (it.findtext("buildYear") or "").strip()
+        month = _ym_of(it)
+        built = int(year) if re.fullmatch(r"[0-9]{4}", year) else 0
+        if not month or not month[:4].isdigit() or not 1900 <= built <= int(month[:4]):
+            built = None
+        trades.append({"built": built, "ym": month, "day": _day_of(it), "area": area, "amt": amt,
                        "floor": floor, "dealing": (it.findtext("dealingGbn") or "").strip(),
                        "pyeong": round(area / _PYEONG), "ppy": amt / (area / _PYEONG)})
     rents: list[dict] = []
@@ -304,6 +310,8 @@ def _aggregate(apt_name, trade_items, rent_items):
     first = 추이[0]["평단가"] if 추이 else None
     return {
         "단지명": apt_name, "매매추이": 추이, "평형별": 평형별, "schema_version": SCHEMA_VERSION,
+        "exact_name": bool(trade_items) and all(
+            _canon(it.findtext("aptNm") or "") == _canon(apt_name) for it in trade_items),
         "identity_status": "single_observed" if identity_confirmed else "unverified",
         "source_id": "molit_aggregate",
         "최근평단가": last, "총거래": len(trades),

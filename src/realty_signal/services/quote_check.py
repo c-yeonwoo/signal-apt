@@ -8,11 +8,11 @@ from __future__ import annotations
 
 from datetime import date
 from math import isfinite
-from statistics import median as median_of
+from statistics import median as median_of, quantiles
 
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v2"
+VERSION = "same-area-brokered-v3"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -37,6 +37,53 @@ def validate_floor(value: object) -> int | None:
     if not isfinite(floor) or floor != int(floor) or not 1 <= floor <= 200:
         raise ValueError("층은 1~200 사이의 정수로 입력해 주세요")
     return int(floor)
+
+
+def _price_band(rows: list[dict], asof: date) -> dict | None:
+    """Observed central half, not a prediction interval. Require one reported vintage."""
+    if len(rows) < 5:
+        return None
+    years, months = set(), set()
+    for sample in rows:
+        year = sample.get("준공연도")
+        try:
+            month = date.fromisoformat(sample["거래월"] + "-01")
+        except (TypeError, KeyError, ValueError):
+            return None
+        age = (asof.year - month.year) * 12 + asof.month - month.month
+        if type(year) is not int or not 1900 <= year <= month.year or not 0 <= age < 6:
+            return None
+        years.add(year)
+        months.add(age)
+    if len(years) != 1 or len(months) < 2 or min(months) >= 3:
+        return None
+    lo, _, hi = quantiles([s["가격"] for s in rows], n=4, method="inclusive")
+    return {"하단": lo, "상단": hi, "준공연도": years.pop(), "거래월수": len(months)}
+
+
+def price_screen(price: dict, listing: dict) -> dict | None:
+    """Require both trade and independent asking evidence. No inference of urgency."""
+    band = price.get("가격대")
+    if (not band or price.get("상태") != "관측비교" or not price.get("입력층")
+            or listing.get("region_identity_status") != "matched"
+            or not listing.get("collected_at") or not listing.get("complex_source_id")
+            or any(listing.get(k) for k in ("stale", "source_conflict", "refresh_due",
+                                            "refresh_failed", "degraded", "preserved"))):
+        return None
+    ask = listing.get("asking_manwon")
+    if not ask or ask >= band["하단"] or ask * 100 > price["중앙값"] * 95:
+        return None
+    peers = listing.get("asking_comparison") or {}
+    cut = listing.get("price_reduction") or {}
+    reasons = []
+    if (peers.get("상태") == "관측비교" and peers.get("표본수", 0) >= 3
+            and peers.get("공급사") == listing.get("source") and peers.get("중앙값")
+            and ask * 100 <= peers["중앙값"] * 97):
+        reasons.append("다른 호가 중앙값보다 3% 이상 낮음")
+    if (cut.get("상태") == "수집호가인하관측" and cut.get("현재호가") == ask
+            and cut.get("이전호가") and ask * 100 <= cut["이전호가"] * 97):
+        reasons.append("이 매물의 이전 호가보다 3% 이상 하락")
+    return {"candidate": True, "reasons": reasons} if reasons else None
 
 
 def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | None = None) -> dict:
@@ -80,6 +127,7 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
     if not 0 <= (today_kst() - asof).days <= MAX_SOURCE_AGE_DAYS:
         return hold("비교거래 근거가 갱신되지 않았습니다.")
     observed = comp
+    band = None
     if floor is not None:
         rows = [t for t in comp.get("층별표본") or []
                 if isinstance(t.get("층"), int) and abs(t["층"] - floor) <= 2
@@ -87,6 +135,11 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         if len(rows) < 3:
             return {**hold("입력 층 ±2층의 최근 비교거래가 3건 미만입니다. 전체 층 결과로 대신하지 않습니다."),
                     "표본수": len(rows)}
+        years = {t["준공연도"] for t in rows if type(t.get("준공연도")) is int}
+        if len(years) > 1:
+            return hold("준공연도가 다른 거래가 섞여 있어 같은 연식의 가격을 확인해야 합니다.")
+        if detail.get("exact_name") is True:
+            band = _price_band(rows, asof)
         prices = [t["가격"] for t in rows]
         observed = {"중앙값": median_of(prices), "최저": min(prices), "최고": max(prices),
                     "건수": len(rows), "거래월범위": f"{min(t['거래월'] for t in rows)}~{max(t['거래월'] for t in rows)}"}
@@ -98,7 +151,7 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
             "중앙값": round(median), "범위": [observed.get("최저"), observed.get("최고")],
             "표본수": observed["건수"], "거래월범위": observed.get("거래월범위"),
             "호가차액": round(diff), "호가차이율": round(diff / median * 100, 1),
-            "층미통제": True, "거래유형미상건수": comp.get("거래유형미상건수") or 0,
+            "층미통제": floor is None, "가격대": band, "거래유형미상건수": comp.get("거래유형미상건수") or 0,
             "비교기준일": comp["기준일"]}
 
 

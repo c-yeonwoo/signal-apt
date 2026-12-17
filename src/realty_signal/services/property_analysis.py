@@ -172,6 +172,7 @@ def snapshot(row: dict) -> dict:
         "source": row.get("source") or kind,
         "published_at": row.get("published_at") or ref.get("등록일"),
         "collected_at": _date(row.get("fetched_at")), "stale": bool(row.get("stale")),
+        "preserved": bool(row.get("preserved")),
         "refresh_due": bool(row.get("refresh_due")),
         "refresh_failed": bool(row.get("refresh_failed")),
         "degraded": bool(row.get("degraded")),
@@ -279,6 +280,8 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
     detail = detail or {}
     building = building or {}
     price = _price(detail, listing)
+    listing["price_comparison"] = price
+    listing["price_screen"] = quote_check.price_screen(price, listing)
     exact_area = None
     if price.get("상태") == "관측비교":
         exact_area = next((p for p in detail.get("평형별") or []

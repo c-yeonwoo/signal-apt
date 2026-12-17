@@ -84,8 +84,10 @@ def _prepare(identity, favorites, key, months):
     # Only precompute unambiguous official names. A speculative fuzzy lookup must
     # never displace an existing result. Include additional recently traded homes.
     official = {cx._canon(row.findtext("aptNm") or "") for row in sales}
-    names = [name for name in favorites if cx._canon(name) in official] + names
-    names.extend(name for name in _listed_names(identity) if cx._canon(name) in official)
+    # Give homes on the map a share of the bounded cache even in busy districts.
+    listed = list(dict.fromkeys(name for name in _listed_names(identity) if cx._canon(name) in official))
+    names = ([name for name in favorites if cx._canon(name) in official]
+             + listed[:COMPLEXES // 2] + names + listed[COMPLEXES // 2:])
     names.extend((row.findtext("aptNm") or "").strip() for row in recent)
     names = list(dict.fromkeys(name for name in names if cx._canon(name)))[:COMPLEXES]
     if not names:
@@ -110,7 +112,7 @@ def schedule(code):
     if os.environ.get("PYTEST_CURRENT_TEST") or not config.public_data_key():
         return
     def due():
-        marker = db.kv_get(f"prepared:v{cx.SCHEMA_VERSION}:{code}", max_age=86400)
+        marker = db.kv_get(f"prepared:year:v{cx.SCHEMA_VERSION}:{code}", max_age=86400)
         return marker != transaction_months(1)[0]
 
     listing_refresh._enqueue("complex_prefetch", due, run, interval=3600)
@@ -125,7 +127,7 @@ def run():
     targets = _targets()
     up_to_date = 0
     for code, (identity, names) in targets.items():
-        marker = f"prepared:v{cx.SCHEMA_VERSION}:{code}"
+        marker = f"prepared:year:v{cx.SCHEMA_VERSION}:{code}"
         if db.kv_get(marker, max_age=86400) == months[0]:
             up_to_date += 1
             continue

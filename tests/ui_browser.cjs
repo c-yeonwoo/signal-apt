@@ -287,7 +287,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
             {observed_at:'2026-09-29T09:00:00+09:00',asking_manwon:51000},
             {observed_at:'2026-09-23T10:00:00+09:00',asking_manwon:49000}]:[],
           price_reduction:naverMatched?{상태:'수집호가인하관측',차이율:-2}:null},
-        price:naverMatched?{'상태':'관측비교','표본수':3,'호가차이율':-3.8,'비교기준일':'2026-09-29',
+        price:naverMatched?{'상태':'관측비교','표본수':6,'입력층':8,'가격대':{하단:51000,상단:54000,준공연도:2001,거래월수:2},'호가차이율':-3.8,'비교기준일':'2026-09-29',
           '중앙값':52000,'범위':[49000,55000],'거래월범위':'2026-07~2026-09',
           '비교기준':'같은 단지·전용면적·입력 층 ±2층'}:
           {'상태':'관측비교','표본수':3},
@@ -1556,6 +1556,18 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#laTypeChips').getByRole('button',{name:'매매',exact:true}).getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('#laTypeChips').getByRole('button',{name:'찐매물',exact:true}).count(),0);
     assert.equal(await page.locator('#laMoreFilters').isVisible(),false);
+    await page.locator('#laEvidenceQuick').click();
+    assert.equal(await page.locator('#laEvidenceQuick').getAttribute('aria-pressed'),'true');
+    await page.getByRole('button',{name:'가격차 필터 해제'}).click();
+    await page.evaluate(()=>{
+      const home=_laData.find(row=>row.key==='일반매물:normal-1');
+      home.price_screen={candidate:true};
+    });
+    await page.locator('#laEvidenceQuick').click();
+    assert.equal(await page.locator('#laList .ms-row').count(),1);
+    assert.match(await page.locator('#laList').textContent(),/통합일반단지.*가격차 후보/);
+    assert.equal(await page.locator('#laSaleFilter').inputValue(),'evidence');
+    await page.evaluate(()=>{delete _laData.find(row=>row.key==='일반매물:normal-1').price_screen;});
     await page.locator('#laUrgentQuick').click();
     assert.equal(await page.locator('#laUrgentQuick').getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('#laList .ms-row').count(),1);
@@ -1816,6 +1828,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('.lr-finance').textContent(),/2억 6,000만원.*월 상환액.*138만원.*4.37%.*157만원/);
     assert.match(await page.locator('#lrPrice').textContent(),/중앙값5억 2,000만원/);
     assert.equal(await page.locator('#lrPrice .lr-price-row').count(),2);
+    assert.match(await page.locator('#lrPrice .lr-band').textContent(),/2001년 준공.*8층[\s\S]*가운데 50% 가격대.*5억 1,000만원/);
     assert.equal(await page.locator('.v2-report-price').textContent(),'5억원');
     assert.match(await page.locator('.lr-finance').textContent(),/기존 대출/);
     assert.equal(await page.locator('.lr-actions .watch-btn').count(),1);

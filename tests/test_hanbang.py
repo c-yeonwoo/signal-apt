@@ -412,3 +412,18 @@ def test_withdrawn_id_never_revives_when_last_page_is_limited(monkeypatch, tmp_p
                                            withdrawn=status["withdrawn"])
     assert status["capped"] and [r["hanbang_id"] for r in kept] == ["8", "9"]
     assert kept[-1]["stale"]
+
+
+def test_mixed_quality_page_keeps_following_pages_and_marks_incomplete(monkeypatch):
+    calls = []
+    def request(_path, payload):
+        page = payload["page"]["page"]
+        calls.append(page)
+        if len(calls) == 1:
+            raise TimeoutError()
+        return {"data":{"items": [_raw(1), _raw(2,trdeAmt=None)] if page == 1 else [_raw(3)]}}
+    monkeypatch.setattr(hanbang.time, "sleep", lambda _: None)
+    monkeypatch.setattr(hanbang, "_request", request)
+    rows, status = hanbang._fetch_pages({"ctpvCdPk":1,"sggCdPk":2}, max_pages=3, page_size=2)
+    assert calls == [1,1,2] and [r["hanbang_id"] for r in rows] == ["1","3"]
+    assert status["interrupted"] and not status["complete"] and status["skipped"] == 1

@@ -954,7 +954,7 @@
     #view-all .page-sub { margin-bottom:12px; }
     .la-toolbar { gap:6px; margin-bottom:8px; }
     #laTypeChips { flex-basis:100%; }
-    #laTypeChips .chip,#laUrgentQuick,#laPriceQuickLabel { min-height:38px; padding:7px 10px; }
+    #laTypeChips .chip,#laUrgentQuick,#laEvidenceQuick,#laPriceQuickLabel { min-height:38px; padding:7px 10px; }
     #laStatus { font-size:12px !important; }
     #view-all .mapsplit { flex-direction:column; height:auto; min-height:0; }
     #view-all .ms-list { width:100% !important; max-height:none !important; }
@@ -1006,6 +1006,11 @@
   .lr-bar-track span { display:block; height:100%; border-radius:4px; }
   .lr-bar-asking { background:var(--accent); }
   .lr-bar-trade { background:var(--control-line); }
+  #v2ReportBody .lr-band { display:grid; gap:6px; margin-top:12px; padding:12px 14px;
+    background:var(--panel); border-left:3px solid var(--accent); line-height:1.55; overflow-wrap:anywhere; }
+  #v2ReportBody .lr-band span { color:var(--dim); font-size:var(--type-meta); }
+  #v2ReportBody .lr-band b { font-variant-numeric:tabular-nums; }
+  #v2ReportBody .lr-band p { margin:0; }
   #v2ReportBody .lr-data-title { font-size:15px; font-weight:650; margin:22px 0 10px; }
   #v2ReportBody .v2-fact-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
   #v2ReportBody .v2-fact-grid > div { border:0; border-radius:0; padding:12px 14px; background:transparent; }
@@ -1583,6 +1588,7 @@
       <span id="laTypeChips" role="group" aria-label="매물 유형"></span>
       <span id="laStatus" style="color:var(--dim)"></span>
       <button type="button" class="chip" id="laUrgentQuick" aria-pressed="false" title="공급사가 급매로 표시한 매물만 봅니다. 가격 우위 판정은 리포트에서 확인하세요." onclick="setLaSaleFilter(_laSaleFilter==='urgent'?'all':'urgent')">급매</button>
+      <button type="button" class="chip" id="laEvidenceQuick" aria-pressed="false" title="같은 면적·인근 층 실거래와 수집 호가 양쪽에서 낮은 가격이 확인된 매물" onclick="setLaSaleFilter(_laSaleFilter==='evidence'?'all':'evidence')">가격차 후보</button>
       <span id="laPriceQuick" style="display:none;align-items:center;gap:4px;max-width:100%">
         <button type="button" class="chip on" id="laPriceQuickLabel" onclick="toggleLaMore(true)"></button>
         <button type="button" class="chip" aria-label="가격 필터 해제" onclick="resetLaPrice()">×</button>
@@ -1600,7 +1606,7 @@
     <div id="laMoreFilters" class="la-more">
       <label id="laSaleFilterLabel" style="font-size:13px">매매 표시
         <select id="laSaleFilter" class="ctrl" onchange="setLaSaleFilter(this.value)">
-          <option value="all">전체 매매</option><option value="certified">공급사 인증 표시</option><option value="urgent">공급사 급매 표시</option>
+          <option value="all">전체 매매</option><option value="certified">공급사 인증 표시</option><option value="urgent">공급사 급매 표시</option><option value="evidence">가격차 후보</option>
         </select>
       </label>
       <span id="laMtFilter" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"></span>
@@ -4780,6 +4786,8 @@ function _laApplyResponse(types,d){
       scopeReasons.push('한방 '+scope.successful_regions+'곳에서 '+scope.fresh_count.toLocaleString('ko-KR')+'건 확인');
     if(scopeCount(scope.failed_regions)) scopeReasons.push(`${scope.failed_regions}곳 조회 실패`);
     if(scopeCount(scope.interrupted_regions)) scopeReasons.push(scope.interrupted_regions+'곳 일부 수집');
+    if(Number.isInteger(scope.skipped_listings)&&scope.skipped_listings>0)
+      scopeReasons.push('필수 정보 누락 '+scope.skipped_listings+'건 제외');
     if(scopeCount(scope.page_limited_regions)) scopeReasons.push(`${scope.page_limited_regions}곳 페이지 제한`);
   }
   scopeNote.style.display=scopeReasons.length?'block':'none';
@@ -4976,15 +4984,22 @@ function setLaSaleFilter(value){
   _laSaleFilter=value; renderAllListings();
 }
 function syncLaSaleFilter(){
-  const button=document.getElementById('laUrgentQuick'), filter=document.getElementById('laSaleFilter');
+  const filter=document.getElementById('laSaleFilter');
   if(filter) filter.value=_laSaleFilter;
-  if(button){
+  for(const [id,mode] of [['laUrgentQuick','urgent'],['laEvidenceQuick','evidence']]){
+    const button=document.getElementById(id);
+    if(!button)continue;
     button.style.display=_SALE_TYPES.some(t=>_laSel?.has(t))?'':'none';
-    button.classList.toggle('on',_laSaleFilter==='urgent');
-    button.setAttribute('aria-pressed',String(_laSaleFilter==='urgent'));
+    button.classList.toggle('on',_laSaleFilter===mode);
+    button.setAttribute('aria-pressed',String(_laSaleFilter===mode));
   }
 }
+function hasPriceEvidence(x){
+  return x.price_screen?.candidate===true && _SALE_TYPES.includes(x['유형'])
+    && !x.stale && !x.degraded && !x.refresh_failed && !x.refresh_due && !x.source_conflict;
+}
 function _laSalePass(x){
+  if(_laSaleFilter==='evidence' && _SALE_TYPES.some(t=>_laSel?.has(t)))return hasPriceEvidence(x);
   if(!_SALE_TYPES.includes(x['유형'])||_laSaleFilter==='all') return true;
   if(Array.isArray(x.supplier_flags)) return x.supplier_flags.includes(_laSaleFilter);
   return (x.source_labels||[x['유형']]).includes(_laSaleFilter==='certified'?'찐매물':'급매');
@@ -5154,6 +5169,7 @@ function renderAllListings(){
   const rows=eligible.filter(_laPricePass).sort(_laCompareRows);
   if(_laCurrentTypes){
     document.getElementById('laStatus').textContent=['필터 결과 '+rows.length.toLocaleString()+'건',
+      _laSaleFilter==='evidence' && _SALE_TYPES.some(t=>_laSel?.has(t))?'실거래 중앙값보다 5% 이상 낮고 호가 근거도 확인 · 급매 여부는 별도 확인':'',
       _laStatusNote].filter(Boolean).join(' · ');
   }
   _laRenderHoldSummary(rows);
@@ -5174,6 +5190,9 @@ function renderAllListings(){
       message.textContent=(_laPrice.mode==='budget'?'예산 ±10%':'선택한 가격 범위')+'에 맞는 매물이 없어요.';
       button.textContent='가격 제한 없이 '+eligible.length.toLocaleString()+'건 보기';
       button.onclick=resetLaPrice;
+    }else if(_laSaleFilter==='evidence' && _SALE_TYPES.some(t=>_laSel?.has(t)) && !_laAccessDenied){
+      message.textContent='현재 조건에서 가격차를 확인한 매물이 없어요. 같은 면적·인근 층의 실거래 5건 이상과 다른 호가 또는 인하 기록이 필요합니다.';
+      button.textContent='가격차 필터 해제';button.onclick=()=>setLaSaleFilter('all');
     }else{
       message.textContent=_laAccessDenied
         ? '일반·급매 매물은 지정된 개인 계정에서만 보입니다. 단지를 검색해 실거래를 확인하세요.'
@@ -5185,7 +5204,7 @@ function renderAllListings(){
     requestAnimationFrame(()=>_ms.laMap?.map?.invalidateSize?.());
   }
   const typeBadge=t=>`<span class="pill" style="background:transparent;color:${_LA_COLOR[t]};border-color:${_LA_COLOR[t]}33;font-size:var(--type-meta);font-weight:600">${t}</span>`;
-  const rowBadge=x=>`${_SALE_TYPES.includes(x['유형'])?'':typeBadge(x['유형'])} ${x['시그널']&&x['시그널']!=='HELD'?regionSignalBadge(x['시그널']):''}`;
+  const rowBadge=x=>`${hasPriceEvidence(x)?'<span class="pill">가격차 후보</span> ':''}${_SALE_TYPES.includes(x['유형'])?'':typeBadge(x['유형'])} ${x['시그널']&&x['시그널']!=='HELD'?regionSignalBadge(x['시그널']):''}`;
   mapSplit('laList','laMap',rows,{
     sectionOf:_laCategory,
     summary:x=>({nm:`${esc(x['단지명']||'–')} ${rowBadge(x)}`,
@@ -6674,7 +6693,7 @@ async function renderRegionPriceComparison(){
     const note=document.createElement('p');
     note.className='rpc-note';
     note.textContent=matched
-      ? `조건을 맞춘 ${area}㎡형 · ${matched.cells}개 공통 구간에서 ${data[0].region_label}이 ${matched.difference===0?'비슷합니다':_eok(Math.abs(matched.difference))+(matched.difference<0?' 낮습니다':' 높습니다')}.`
+      ? `조건을 맞춘 ${area}㎡형 · ${matched.cells}개 공통 구간 비교 · ${data[0].region_label} 기준 ${matched.difference===0?'비슷합니다':_eok(Math.abs(matched.difference))+(matched.difference<0?' 낮습니다':' 높습니다')}.`
       : '조건이 겹치는 중개거래가 적어 보정 비교는 생략했습니다.';
     compare.append(note);
     if(matched){
