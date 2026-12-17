@@ -594,7 +594,7 @@ def myfeed(request: Request):
 
 
 WEB_DIR = Path(__file__).parent / "web"
-CLIENT_ASSETS = ("index.html", "signal-v2.js", "presale-funding.js")
+CLIENT_ASSETS = ("index.html", "signal-v2.js", "presale-funding.js", "journey.css")
 _CLIENT_VERSION_MARKER = "__SIGNAL_APT_CLIENT_VERSION__"
 
 
@@ -663,6 +663,15 @@ def presale_funding_script():
 
     return Response((WEB_DIR / "presale-funding.js").read_text(encoding="utf-8"),
                     media_type="text/javascript; charset=utf-8",
+                    headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.get("/assets/journey.css")
+def buyer_journey_styles():
+    from fastapi.responses import Response
+
+    return Response((WEB_DIR / "journey.css").read_text(encoding="utf-8"),
+                    media_type="text/css",
                     headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
@@ -1214,7 +1223,7 @@ def region_trade_prices(region_ref: str, area: int = 84):
     from realty_signal.services.complex_prefetch import prices_key, prices_result
     cache_key = prices_key(code, area, transaction_months(1)[0])
     cached = db.kv_get(cache_key, max_age=6 * 3600)
-    if cached is not None and "peer_cells" in cached:
+    if cached is not None and "peer_cells" in cached and "atlas" in cached:
         return cached
     config.load_env()
     try:
@@ -1223,7 +1232,7 @@ def region_trade_prices(region_ref: str, area: int = 84):
         old = db.kv_get(cache_key)
         return {**old, "status": "stale"} if old is not None else {
             "status": "source_unavailable", "region": identity["name"], "area": area}
-    result = prices_result(identity, area, {"peer_cells": {}, **sample})
+    result = prices_result(identity, area, {"peer_cells": {}, "atlas": None, **sample})
     db.kv_set(cache_key, result)
     if sample.get("complexes"):
         from realty_signal.services.complex_prefetch import schedule

@@ -79,7 +79,7 @@
     font-size:14px; line-height:1.55; color:var(--txt); }
   .ps-elig .pill { font-size:13px; padding:4px 10px; border-radius:999px; font-weight:600; }
   .la-toolbar { display:flex; gap:var(--space-sm) var(--space-md); align-items:center; flex-wrap:wrap; margin-bottom:var(--space-sm); }
-  #laStatus { order:3; flex:1 0 100%; font-size:13px !important; margin-left:0 !important; }
+  #laStatus { flex:0 1 auto; font-size:13px !important; margin-left:0 !important; }
   #laPriceQuickLabel { min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:left; }
   #laPriceQuick > button:last-child { flex-shrink:0; }
   .la-signal-note { margin:0 0 var(--space-md); padding:10px 12px; background:#f8fafc; border:1px solid var(--line); border-radius:10px; color:var(--txt); font-size:13px; line-height:1.45; }
@@ -1565,6 +1565,7 @@
 #scoreDlg .issue-count {display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
 #scoreDlg .issue-row small {display:block;color:var(--dim);font-size:13px;margin-top:3px}
 </style>
+<link rel="stylesheet" href="/assets/journey.css">
 </head>
 <body class="tab-signal">
 <header>
@@ -1578,7 +1579,7 @@
   </a></h1>
   <div class="tabs">
     <button class="tab on" data-group="home" aria-current="page" onclick="switchTab('dashboard')" title="시장 흐름과 지역별 신호, 거래 단지 보기">홈</button>
-    <button class="tab" data-group="market" onclick="switchTab('signal')" title="지역 시그널과 가격·수급">지역 신호</button>
+    <button class="tab" data-group="market" onclick="switchTab('signal')" title="지역 시그널과 가격·수급">지역 흐름</button>
     <button class="tab" data-group="browse" onclick="switchTab('all')" title="일반·급매·경매·청약 후보를 지도에서 찾기">매물 찾기</button>
     <button class="tab" data-group="mine" onclick="switchTab('watch')" title="비교할 집과 찜한 매물 보기">비교함</button>
   </div>
@@ -1619,7 +1620,20 @@
       <h3 id="districtHeading">지역별 신호</h3>
       <button type="button" class="brief-link" onclick="switchTab('undervalued')">지역 가격 비교</button>
     </div>
-    <div id="briefDistricts"></div>
+    <div class="district-explorer">
+      <figure id="districtAtlas" hidden>
+        <div id="atlasModes" role="group" aria-label="지도에 표시할 값">
+          <button type="button" data-mode="0" aria-pressed="true">매매 흐름</button>
+          <button type="button" data-mode="59" aria-pressed="false">59㎡ 실거래</button>
+          <button type="button" data-mode="84" aria-pressed="false">84㎡ 실거래</button>
+        </div>
+        <figcaption><strong id="atlasMetric"></strong><span id="atlasReadout" role="status"></span></figcaption>
+        <div id="atlasMap"></div>
+        <div class="atlas-key" id="atlasKey"></div>
+        <div id="atlasSample" hidden></div>
+      </figure>
+      <div id="briefDistricts"></div>
+    </div>
   </section>
   <div class="brief-head personal-head">
     <h2>내 관심 소식</h2>
@@ -1662,16 +1676,22 @@
         </div></details>
       </div>
       <section id="signalPanelTrend" class="signal-pane" tabindex="0">
+        <div id="signalSummary" aria-live="polite"></div>
         <div id="haesolPanel" aria-live="polite"></div>
         <div id="signalTrendStatus" role="status" class="signal-trend-status"></div>
-        <div class="chartbar"><span class="signal-section-label">상세 지표</span>
+        <div class="chartbar"><div id="trendPeriod" aria-label="차트 표시 기간" role="group">
+          <button type="button" data-months="6" aria-pressed="false">6개월</button>
+          <button type="button" data-months="12" aria-pressed="false">1년</button>
+          <button type="button" data-months="36" aria-pressed="true">3년</button>
+        </div>
         <div style="margin-left:auto;position:relative">
-          <button class="chip" id="ovlBtn" aria-expanded="false" aria-controls="ovlMenu" onclick="toggleOverlayMenu(event)" style="white-space:nowrap" title="차트에 겹쳐 볼 항목 선택">오버레이</button>
+          <button class="chip" id="ovlBtn" aria-expanded="false" aria-controls="ovlMenu" onclick="toggleOverlayMenu(event)" style="white-space:nowrap" title="차트에 겹쳐 볼 항목 선택">겹쳐 보기</button>
           <div id="ovlMenu" style="display:none;position:absolute;right:0;top:calc(100% + 6px);background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:10px;z-index:1200;min-width:210px">
             <div style="font-size:var(--type-meta);color:var(--dim);margin-bottom:8px">차트에 겹쳐 보기</div>
             <button class="chip" id="histBtn" onclick="toggleHist()" style="white-space:nowrap;display:block;width:100%;text-align:left;margin-bottom:6px">지난 시그널</button>
             <button class="chip" id="cycleBtn" onclick="toggleCycleOverlay()" style="white-space:nowrap;display:block;width:100%;text-align:left;margin-bottom:6px" title="과거 자료를 현재 규칙으로 다시 계산한 구간입니다">과거 국면 재구성</button>
             <button class="chip" id="zoneBtn" onclick="toggleZoneInfo(event)" style="white-space:nowrap;display:block;width:100%;text-align:left">전세수급 구간</button>
+            <p class="v2-muted">전국 구매력지수는 이 지역의 지표가 아니므로 차트에 겹치지 않으며, 동네 리포트에서 확인할 수 있습니다.</p>
             <div class="zinfo-pop" id="zinfoPop"></div>
           </div>
         </div>
@@ -1681,7 +1701,7 @@
         <div style="font-size:var(--type-meta);color:var(--dim);padding:5px 10px 0">과거 자료로 재구성한 국면 · 당시 발행 판정이나 향후 순서 예측이 아닙니다.</div>
         <div id="cycleMiniChart" style="height:70px"></div>
       </div>
-      <p style="font-size:var(--type-meta);color:var(--dim);margin:8px 12px 0">전국 구매력지수는 이 지역의 지표가 아니므로 차트에 겹치지 않으며, 동네 리포트에서 확인할 수 있습니다.</p>
+      <p id="trendScope" hidden></p>
       <div id="chart"></div>
       <div id="macroMini" style="display:none;border-top:1px solid var(--line)">
         <button type="button" onclick="toggleMacroMini()" style="background:none;border:0;width:100%;text-align:left;min-height:44px;font-size:var(--type-meta);color:var(--dim);padding:4px 12px;cursor:pointer;display:flex;align-items:center;gap:6px">
@@ -1709,14 +1729,13 @@
     <div class="la-toolbar">
       <label id="laShowPastLabel" hidden><input id="laShowPast" type="checkbox" role="switch" aria-checked="false" onchange="psSyncPast(this.checked);renderAllListings()"> 진행·마감 공고도 보기</label>
       <span id="laTypeChips" role="group" aria-label="매물 유형"></span>
-      <span id="laStatus" style="color:var(--dim)"></span>
       <button type="button" class="chip" id="laUrgentQuick" aria-pressed="false" title="공급사가 급매로 표시한 매물만 봅니다. 가격 우위 판정은 리포트에서 확인하세요." onclick="setLaSaleFilter(_laSaleFilter==='urgent'?'all':'urgent')">급매</button>
       <button type="button" class="chip" id="laEvidenceQuick" aria-pressed="false" title="같은 면적·인근 층 실거래와 수집 호가 양쪽에서 낮은 가격이 확인된 매물" onclick="setLaSaleFilter(_laSaleFilter==='evidence'?'all':'evidence')">가격차 후보</button>
       <span id="laPriceQuick" style="display:none;align-items:center;gap:4px;max-width:100%">
         <button type="button" class="chip on" id="laPriceQuickLabel" onclick="toggleLaMore(true)"></button>
         <button type="button" class="chip" aria-label="가격 필터 해제" onclick="resetLaPrice()">×</button>
       </span>
-      <button type="button" class="chip" onclick="SignalV2.openDiscovery('',_mtSelectedRegions('laMtFilter'))">내 조건으로 찾기</button>
+      <button type="button" class="chip" onclick="SignalV2.openDiscovery('',_mtSelectedRegions('laMtFilter'))">맞춤 찾기</button>
       <button type="button" class="chip" id="laMoreBtn" aria-expanded="false" aria-controls="laMoreFilters" onclick="toggleLaMore()">필터</button>
     </div>
     <div id="laSourceWarning" role="status" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;color:#9a3412;font-size:13px;line-height:1.5">
@@ -1724,8 +1743,11 @@
       <button type="button" class="btn" id="laGeneralRetry" onclick="retryGeneralFromAll()">일반매물 다시 수집</button>
     </div>
     <div id="laSourceScope" role="status" style="display:none;margin:7px 0 9px;padding:8px 10px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;color:var(--txt);font-size:13px;font-weight:600;line-height:1.45"></div>
+    <div class="find-summary">
+    <span id="laStatus" style="color:var(--dim)"></span>
     <div id="laHoldSummary" role="status" style="display:none"></div>
     <div id="laBudgetNote" style="display:none;font-size:var(--type-small);color:var(--dim);line-height:1.5;margin:var(--space-sm) 0 var(--space-md)"></div>
+    </div>
     <div id="laMoreFilters" class="la-more">
       <label id="laSaleFilterLabel" style="font-size:13px">매매 표시
         <select id="laSaleFilter" class="ctrl" onchange="setLaSaleFilter(this.value)">
@@ -2548,15 +2570,16 @@
  <div>
   <div class="watch-heading"><h2 class="page-head">자금 비교</h2>
     <section id="homeCompare" aria-label="주택 구입 자금 비교">
-      <div class="hc-actions"><button type="button" class="btn primary" onclick="openComplexFind()">단지 찾기</button>
+      <div class="hc-actions"><button type="button" class="btn primary" onclick="switchTab('all')">매물에서 선택</button>
+        <button type="button" class="btn" onclick="openComplexFind()">단지 찾기</button>
         <button type="button" class="btn" onclick="openBuyingPower()">내 예산 설정</button></div>
       <div id="hcHomes"></div>
+      <div id="hcResult" role="status" aria-live="polite"></div>
       <form id="hcFinance" autocomplete="off" hidden>
         <label>연 금리 (%)<input type="number" name="rate" inputmode="decimal" min="0" max="30" step="0.01" placeholder="자동"></label>
         <label>만기 (년)<input type="number" name="years" min="1" max="50" placeholder="자동"></label>
         <button type="submit" class="btn">다시 계산</button>
       </form>
-      <div id="hcResult" role="status" aria-live="polite"></div>
       <p class="hc-note">직접 입력한 호가는 이 탭에서만 보이며 새로고침하거나 로그아웃하면 지워집니다.</p>
     </section>
     <h2 class="page-head">찜한 후보</h2>
@@ -3005,8 +3028,9 @@ function renderMtFilter(hostId, rerender){
   const chip=(code,lbl)=>`<button type="button" aria-pressed="${_mtGradeSet.has(code)}" class="chip${_mtGradeSet.has(code)?' on':''}"${big?'':` style="font-size:11px"`} data-g="${code}">${lbl}</button>`;
   const lblStyle=big?'':'style="font-size:12px;color:var(--dim);display:inline-flex;align-items:center;gap:5px"';
   el.innerHTML=`<label ${lblStyle}><input type="checkbox" ${_mtBuyOnly?'checked':''} class="mt-buy"> 매수신호만</label>`
-    + `<span class="${big?'mt-label':''}" style="${big?'':'font-size:11px;color:var(--dim);margin-left:6px'}">지역 가격대</span>`
+    + `<span class="mt-tiers"><span class="${big?'mt-label':''}" style="${big?'':'font-size:11px;color:var(--dim);margin-left:6px'}">지역 가격대</span>`
     + [['A','상'],['B','중상'],['C','중'],['D','중하'],['E','하']].map(([c,l])=>chip(c,l)).join('')
+    + '</span>'
     + `<details class="mt-region"${wasOpen?' open':''}><summary aria-label="지역·도시 선택: ${esc(selectedLabels.join(', ')||'전체 지역')}"><span class="mt-region-summary">${esc(regionSummary)}</span></summary>
       <div class="mt-region-menu"><div class="mt-region-header"><b>지역 복수 선택</b><button type="button" class="mt-region-reset">전체 지역</button></div>
       <div class="mt-region-options" role="group" aria-label="지역·도시 복수 선택">
@@ -3045,7 +3069,7 @@ const _GROUPS={
   mine:     ['watch','mymap','mypage'],
 };
 const _BROWSE_TOOLS=['auction','redev','general','quicksale','presale','tradeup','report'];
-const _GROUP_LABEL={market:'지역 신호',browse:'매물 찾기', mine:'비교함'};
+const _GROUP_LABEL={market:'지역 흐름',browse:'매물 찾기', mine:'비교함'};
 const _SUBMETA={
   signal:{l:'가격·수급',d:'지역별 추세'},
   undervalued:{l:'지역 가격 비교',d:'면적별 실거래'},
@@ -3315,12 +3339,190 @@ function briefRows(){
     .sort((a,b)=>Number(favorite(b))-Number(favorite(a))||
       _SIGRANK[displaySignal(a)]-_SIGRANK[displaySignal(b)]||a.region.localeCompare(b.region,'ko'));
 }
+// The atlas is an optional pointer shortcut. The full list remains keyboard accessible.
+let atlasRevision=0, atlasArea=0;
+const atlasCache=new Map();
+function atlasPrice(sample) {
+  return Number.isInteger(sample?.count)&&sample.count>=10&&Number.isSafeInteger(sample.median_manwon)
+    &&sample.median_manwon>0?sample.median_manwon:null;
+}
+function atlasDetail(aggregate,region){
+  const sample=document.getElementById('atlasSample');
+  sample.hidden=!atlasArea;
+  if(!atlasArea)return;
+  const caption='국토부 중개거래 · 전용 '+(atlasArea-1)+'㎡ 이상 '+(atlasArea+1)+'㎡ 미만';
+  const months=aggregate?.months||[];
+  const period=months.length===6?months[0].slice(0,4)+'.'+months[0].slice(4)+' – '+months[5].slice(0,4)+'.'+months[5].slice(4):'최근 6개월';
+  sample.innerHTML='<p>'+caption+'<br>'+esc(period)+' · 최근 거래는 신고 중 · 10건 미만 생략</p>';
+  if(!aggregate){sample.textContent='실거래 지도를 불러오지 못했어요. 지역 목록에서 단지를 확인해 주세요.';return;}
+  for(const btn of document.querySelectorAll('#briefDistricts .district-row')){
+    const row=aggregate.rows[btn.dataset.ref];
+    let amount=btn.querySelector('.district-price');
+    if(!amount){
+      amount=document.createElement('span');
+      amount.className='district-price';
+      btn.append(amount);
+    }
+    amount.textContent=atlasArea+'㎡ · '+(atlasPrice(row)?formatManwon(row.median_manwon):row?'표본 부족':'선택해 조회');
+  }
+  const item=aggregate.rows[region?.region_id];
+  if(region){
+    const jump=document.createElement('button');
+    jump.type='button';
+    jump.className='brief-link';
+    jump.textContent=region.region+' 단지 보기';
+    jump.onclick=()=>{
+      const row=document.querySelector('#briefDistricts .district-row[aria-expanded=true]');
+      row?.focus({preventScroll:true});
+      row?.scrollIntoView({block:'start'});
+    };
+    sample.append(jump);
+  }
+  if(!item){
+    const message=document.createElement('p');
+    message.textContent=region?'확인된 가격이 없어요. 단지 목록에서 조회 결과를 확인하세요.':'지역을 선택하면 월별 거래와 단지를 볼 수 있어요.';
+    sample.insertBefore(message,sample.querySelector('button'));return;
+  }
+  const bars=months.map(ym=>item.monthly?.find(cell=>cell.month===ym));
+  const high=Math.max(1,...bars.map(atlasPrice));
+  const heading=document.createElement('b');
+  heading.textContent=region.region+' · '+(atlasPrice(item)?formatManwon(item.median_manwon)+' · '+item.count+'건':'표본 부족');
+  sample.prepend(heading);
+  const graph=document.createElement('div');
+  graph.className='atlas-months';
+  months.forEach((ym,i)=>{
+    const cell=bars[i],value=atlasPrice(cell);
+    const column=document.createElement('span');
+    column.title=ym.slice(0,4)+'년 '+Number(ym.slice(4))+'월 · '+(value?formatManwon(value)+' · '+cell.count+'건':'표본 부족');
+    column.setAttribute('aria-label',column.title);
+    column.innerHTML='<b>'+(value?(value/10000).toFixed(1):'—')+'</b><i style="height:'+((value||0)/high*54)+'px"></i><small>'+Number(ym.slice(4))+'월</small>';
+    graph.append(column);
+  });
+  const unit=document.createElement('p');unit.textContent='월별 중앙값 · 억원';
+  sample.querySelector('button').before(unit,graph);
+}
+document.getElementById('atlasModes').onclick=e=>{
+  const button=e.target.closest('[data-mode]');
+  if(!button)return;
+  atlasArea=Number(button.dataset.mode);
+  if(atlasArea)brief.area=atlasArea;
+  renderBriefDistricts();
+};
+async function loadAtlasPrices(sido,area){
+  const key=sido+'-'+area, prior=atlasCache.get(key);
+  if(prior&&Date.now()-prior.time<60000)return prior.data;
+  try{
+    const response=await fetch('/api/district-atlas?sido='+sido+'&area='+area);
+    if(!response.ok)return null;
+    const data=await response.json();
+    if(data.sido!==sido||data.area!==area||!data.rows||!Array.isArray(data.months)||data.months.length!==6||
+      !data.months.every(ym=>typeof ym==='string'&&/^\d{6}$/.test(ym)))return null;
+    if(atlasCache.get(key)===prior)atlasCache.set(key,{time:Date.now(),data});
+    return atlasCache.get(key)?.data||data;
+  }catch{return null;}
+}
+async function renderDistrictAtlas(rows,key){
+  const version=++atlasRevision, figure=document.getElementById('districtAtlas');
+  const mode=atlasArea;
+  figure.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.mode)===mode)));
+  const sido=({'서울':'11','경기':'41','인천':'28'})[brief.scope];
+  const byId=new Map();
+  rows.forEach((row,index)=>{
+    if(/^kb:\d{5}00000$/.test(row.region_id))byId.set(row.region_id,{row,index});
+  });
+  if(!sido||!byId.size){figure.hidden=true;return;}
+  if(figure.dataset.sido!==sido)figure.hidden=true;
+  figure.dataset.sido=sido;
+  const map=document.getElementById('atlasMap');
+  if(mode&&Date.now()-(atlasCache.get(sido+'-'+mode)?.time||0)>=60000){
+    map.replaceChildren();
+    document.getElementById('atlasMetric').textContent=mode+'㎡ 실거래 중앙값';
+    document.getElementById('atlasReadout').textContent='가격 확인 중…';
+    document.getElementById('atlasKey').replaceChildren();
+    document.getElementById('atlasSample').hidden=true;
+  }
+  const [geo,aggregate]=await Promise.all([_ensureGeo(),mode?loadAtlasPrices(sido,mode):null]);
+  if(version!==atlasRevision)return;
+  if(!geo){figure.hidden=true;return;}
+  const areas=geo.features.filter(f=>f?.properties?.sido===sido&&
+    ['Polygon','MultiPolygon'].includes(f.geometry?.type)).map(f=>{
+    const {code,name}=f.properties;
+    const match=byId.get('kb:'+code+'00000');
+    const change=match&&displaySignal(match.row)!=='HELD'?match.row[key]:null;
+    const rings=f.geometry.type==='Polygon'?f.geometry.coordinates:f.geometry.coordinates.flat();
+    return {match,name,change,rings,price:atlasPrice(aggregate?.rows[match?.row.region_id])};
+  });
+  if(!areas.some(a=>a.match)){figure.hidden=true;return;}
+  const points=areas.flatMap(a=>a.rings.flat());
+  if(!points.length){figure.hidden=true;return;}
+  const [west,south,east,north]=points.reduce(([w,s,e,n],[x,y])=>
+    [Math.min(w,x),Math.min(s,y),Math.max(e,x),Math.max(n,y)],[180,90,-180,-90]);
+  const ratio=Math.cos((south+north)*Math.PI/360);
+  const scale=Math.min(432/((east-west)*ratio),312/(north-south));
+  if(!Number.isFinite(scale)){figure.hidden=true;return;}
+  const xy=([x,y])=>[220+(x-(east+west)/2)*scale*ratio,160+((north+south)/2-y)*scale];
+  const readout=document.getElementById('atlasReadout');
+  const prices=areas.map(a=>a.price).filter(Boolean);
+  const low=Math.min(...prices),high=Math.max(...prices);
+  document.getElementById('atlasMetric').textContent=mode?mode+'㎡ 실거래 중앙값':'매매 '+key.slice(2)+' · 주 평균';
+  const legend=document.getElementById('atlasKey');
+  legend.classList.toggle('prices',!!mode);
+  if(!mode)legend.innerHTML='<span>하락</span><span>보합</span><span>상승</span><span>자료 미확인</span>';
+  else if(!prices.length)legend.textContent='회색 · 가격 미확인';
+  else if(low===high)legend.textContent=formatManwon(low)+' · 회색은 가격 미확인';
+  else legend.innerHTML='<span>'+formatManwon(low)+'</span><i></i><span>'+formatManwon(high)+'</span>'+
+    (prices.length<areas.length?'<small>회색은 가격 미확인</small>':'');
+  const selected=areas.find(a=>a.match&&a.match.row.region===brief.selected);
+  atlasDetail(aggregate,selected?.match.row);
+  const label=a=>(a.match?.row.region||a.name)+' '+(mode?(a.price?formatManwon(a.price):'자료 미확인'):
+    Number.isFinite(a.change)?briefPct(a.change,3):'자료 미확인');
+  const reset=()=>{readout.textContent=selected?label(selected):mode
+    ?(prices.length?prices.length+'곳 가격 확인':'지역을 눌러 가격 조회'):'지역을 눌러 보세요';};
+  reset();
+  const labels=[],paths=[];
+  for(const area of areas){
+    const {match,rings,change}=area;
+    const d=rings.map(r=>'M'+r.map(pt=>xy(pt).map(v=>v.toFixed(1)).join(',')).join('L')+'Z').join('');
+    const level=high===low?2:Math.round((area.price-low)/(high-low)*4);
+    const state=mode?(area.price?'level-'+level:'unknown'):!Number.isFinite(change)?'unknown':change>0?'up':change<0?'down':'flat';
+    const index=match?' data-index="'+match.index+'"':'';
+    paths.push('<path class="'+state+(area===selected?' selected':'')+'"'+index+' d="'+d+'"><title>'+esc(label(area))+'</title></path>');
+    if(!match)continue;
+    const ring=rings.reduce((a,b)=>a.length>b.length?a:b,[]).map(xy);
+    if(!ring.length)continue;
+    const x=ring.reduce((n,p)=>n+p[0],0)/ring.length,y=ring.reduce((n,p)=>n+p[1],0)/ring.length;
+    const short=match.row.region.split(' ').at(-1);
+    if(short.length>5||labels.some(l=>Math.abs(l.y-y)<18&&Math.abs(l.x-x)<(short.length+l.len)*7+3))continue;
+    labels.push({x,y,len:short.length,text:short});
+  }
+  map.innerHTML='<svg viewBox="0 0 440 320" aria-hidden="true" fill-rule="evenodd">'+paths.join('')+
+    labels.map(l=>'<text x="'+l.x+'" y="'+l.y+'">'+esc(l.text)+'</text>').join('')+'</svg>';
+  for(const path of map.querySelectorAll('[data-index]')){
+    const index=Number(path.dataset.index);
+    path.onpointerenter=()=>{
+      const hovered=areas.find(a=>a.match?.index===index);
+      readout.textContent=(selected&&hovered!==selected?'미리보기 · ':'')+label(hovered);
+    };
+    path.onpointerleave=reset;
+    path.onclick=()=>{
+      brief.more=brief.more||index>=5;
+      brief.selected=rows[index].region;
+      renderBriefDistricts();
+      const row=document.querySelector('#briefDistricts .district-row[aria-expanded="true"]');
+      row?.focus({preventScroll:true});
+      if(mode)figure.scrollIntoView({block:'nearest'});
+      else row?.scrollIntoView({block:'start'});
+    };
+  }
+  figure.hidden=false;
+}
 function renderBriefDistricts(){
   const host=document.getElementById('briefDistricts'),rows=briefRows();
   const key=Object.keys(rows[0]||{}).find(k=>/^매매\d+주$/.test(k))||'매매4주';
   const weeks=key.slice(2);
   document.getElementById('districtHeading').textContent=brief.scope+' 지역별 신호';
   ++brief.tradeVersion;
+  renderDistrictAtlas(rows,key);
   if(!rows.length){
     host.innerHTML='<p>이 권역의 지역 자료가 아직 없어요. <button type="button" class="brief-link">다시 불러오기</button></p>';
     host.querySelector('button').onclick=()=>loadData(true).catch(()=>{host.querySelector('button').textContent='연결 후 다시 시도';});
@@ -3331,7 +3533,7 @@ function renderBriefDistricts(){
     shown.map((row,i)=>{
       const sig=displaySignal(row), open=row.region===brief.selected;
       const value=prefix=>sig==='HELD'?'—':briefPct(row[prefix+weeks],3);
-      return '<button type="button" class="district-grid district-row" data-index="'+i+'" aria-expanded="'+open+'">'+
+      return '<button type="button" class="district-grid district-row" data-index="'+i+'" data-ref="'+esc(row.region_id||'')+'" aria-expanded="'+open+'">'+
         '<b>'+esc(row.region)+(_favs.has('region:'+row.region)?'<small>관심</small>':'')+'</b>'+
         '<span class="district-signal '+sig+'">'+SIG_KO[sig]+'</span><span>'+value('매매')+'</span><span>'+value('전세')+
         '</span><i class="chevron" aria-hidden="true"></i></button>'+(open?'<section id="districtDetail"></section>':'');
@@ -3423,8 +3625,10 @@ async function showBriefDistrict(row){
     '<button class="brief-link" type="button" id="districtWhy">판정 근거와 추세</button>'+
     '<button class="brief-link" type="button" id="districtListings">지역 매물 보기</button></div>';
   detail.querySelectorAll('[data-area]').forEach(b=>b.onclick=()=>{
-    brief.area=Number(b.dataset.area);showBriefDistrict(row);
-    detail.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+    brief.area=Number(b.dataset.area);
+    if(atlasArea){atlasArea=brief.area;renderBriefDistricts();}
+    else showBriefDistrict(row);
+    document.querySelector('#districtDetail [aria-pressed="true"]')?.focus({preventScroll:true});
   });
   document.getElementById('districtWhy').onclick=()=>{switchTab('signal');selectRegion(row.region,true);};
   document.getElementById('districtListings').onclick=()=>focusListings(row.region);
@@ -3444,6 +3648,16 @@ async function showBriefDistrict(row){
       sales.textContent='현재 시군구 경계를 확인하기 어려워 단지 연결을 보류했어요.';return;
     }
     if(data.region_id!==ref||data.area!==area)throw Error();
+    if(atlasArea===area&&data.status==='ready'&&data.atlas&&brief.selected===row.region){
+      const key=ref.slice(3,5)+'-'+area;
+      const cache=atlasCache.get(key);
+      if(cache&&cache.data.months.every((ym,i)=>data.atlas.monthly?.[i]?.month===ym)){
+        cache.data.rows[ref]=data.atlas;
+      }else{
+        atlasCache.delete(key);
+      }
+      renderDistrictAtlas(briefRows(),'매매4주');
+    }
     if(data.status!=='ready'||!data.complexes?.length){
       sales.textContent='이 면적에서 중개거래가 3건 이상 확인된 단지가 부족해요.';return;
     }
@@ -3470,7 +3684,7 @@ function renderMarketBrief(){
     b.setAttribute('aria-pressed',String(brief.scope===scope));
     b.onclick=()=>{
       if(brief.scope===scope)return;
-      brief.scope=scope;brief.more=false;brief.selected=null;
+      brief.scope=scope;brief.more=false;brief.selected=null;atlasArea=0;
       renderMarketBrief();host.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
     };
     return b;
@@ -4940,7 +5154,7 @@ function _laRenderHoldSummary(rows){
   },{});
   const total=Object.values(counts).reduce((sum,count)=>sum+(Number(count)||0),0);
   el.style.display=total?'block':'none';
-  el.innerHTML=total?`<details class="la-signal-note"><summary>표시 중인 매물 · 지역 신호 확인 전 ${total}건</summary>
+  el.innerHTML=total?`<details class="la-signal-note"><summary>지역 신호 확인 전 ${total}건</summary>
     <p>${Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([code,count])=>`${esc(_laHoldLabel(code))} ${Number(count)}건`).join(' · ')}<br>가격 근거가 없는 매물은 리포트에서 확인 전으로 표시합니다.</p></details>`:'';
 }
 function _laInvalidateCache(){ _laCacheEpoch++; _laCache.clear(); }
@@ -5225,11 +5439,12 @@ function _laArea(x){
   const size=_laAreaNumber(area);
   return `전용 ${size}㎡${Number.isFinite(py)&&py>0?` · ${py}평`:''}`;
 }
-function listingPriceLine(price){
+function listingPriceLine(price,compact=false){
   if(price?.['상태']!=='관측비교'||typeof price['호가차이율']!=='number'||!Number.isFinite(price['호가차이율'])) return '';
   const gap=price['호가차이율'];
   const condition=price['입력층']!=null?'같은 전용면적·인근 층':'같은 전용면적';
   const diff=gap===0?'차이 없음':`${Math.abs(gap)}% ${gap<0?'낮음':'높음'}`;
+  if(compact)return gap===0?'실거래 중앙값과 같음':'실거래 중앙값보다 '+diff;
   return `${price['비교개월']===3?'최근 3개월 · ':''}${condition} 실거래 중앙값 대비 ${diff} · ${price['표본수']}건 (할인율 아님)`;
 }
 function _laAuctionSize(x){
@@ -5407,7 +5622,7 @@ function renderAllListings(){
     sectionOf:_laCategory,
     summary:x=>({nm:`${esc(x['단지명']||'–')} ${rowBadge(x)}`,
       right:_laRowPrice(x),
-      sub:`<span class="la-address">${esc(_laAddress(x))}</span>${x['유형']==='경매'&&(x['확인할것']||[])[0]?'<br>'+esc(x['확인할것'][0]):''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison)):''}`,
+      sub:`<span class="la-address">${esc(_laAddress(x))}</span>${x['유형']==='경매'&&(x['확인할것']||[])[0]?'<br>'+esc(x['확인할것'][0]):''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison,true)):''}`,
       action:watchBtn(x['key'],x.listing_aliases)}),
     detail:x=>{
       const report=reportBtn(x['key'],'매물 리포트 보기');
@@ -5430,7 +5645,7 @@ function renderAllListings(){
         `<div class="la-detail-facts">${fact('지역 흐름',market)}${fact(x['유형']==='경매'?'입찰 판단':'다음 확인',
           x['유형']==='경매'?'권리·점유 확인 전에는 입찰가 확정 불가':'일정·자격은 원 공고에서 확인')}</div>`;
       return `${facts}
-        ${x['시그널']==='HELD'&&_SALE_TYPES.includes(x['유형'])?`<div class="la-detail-hint">${esc(market)} · 가격 비교와는 별개</div>`:''}
+        ${x['시그널']==='HELD'&&_SALE_TYPES.includes(x['유형'])?`<div class="la-detail-hint">${esc(market)}</div>`:''}
         ${caseNo}
         <div class="la-detail-actions">${action}</div>`;
     },
@@ -5439,6 +5654,10 @@ function renderAllListings(){
     geoq:x=>x['유형']==='청약'?null:`${x['지역']||''} ${x['단지명']||''}`,
     regionOf:x=>x['지역'],
     color:x=>_LA_COLOR[x['유형']]||'#94a3b8',
+    pinPrice:x=>_SALE_TYPES.includes(x['유형'])&&x.key&&!x.stale&&!x.source_conflict&&
+      !x.degraded&&!x.refresh_due&&!x.refresh_failed&&Number.isSafeInteger(x['총액'])&&x['총액']>0
+        ?formatManwon(x['총액']):'',
+    pinAction:x=>reportBtn(x.key,'매물 리포트 보기'),
     groupKey:x=>{ const id=x['유형']==='일반매물'?x.ref?.hanbang_complex_id:
       ['급매','찐매물'].includes(x['유형'])?x.ref?.complex_no:null;
       return id&&x['지역코드']&&x['단지명']?
@@ -5611,7 +5830,7 @@ function toggleSaleMap(){
     const st=_ms.laMap;
     if(!st?.map)return;
     st.map.invalidateSize?.();
-    if(st.sel!=null&&st.noticePoints?.[st.sel]&&st.markers[st.sel]){
+    if(st.sel!=null&&st.markers[st.sel]){
       void _focusPinOnly('laMap',st.sel,st._selectionGen);
     }else if(!st._vpLocked && Object.keys(st.coords||{}).length) st.map.fitBounds(Object.values(st.coords),{maxZoom:15,padding:[24,24]});
   });
@@ -6027,7 +6246,10 @@ function plotPins(mapId, items, coords, opt, opts){
     const i=group[0], it=items[i], c=coords[i], multi=group.length>1;
     const color=multi?'var(--accent)':(opt.color&&opt.color(it))||'var(--accent)';
     const isfb=group.some(j=>fb.has(j)), size=multi?28:16;
-    const icon=L.divIcon({className:'',html:`<div class="mpin${multi?' group':''}${isfb?' fb':''}" style="background:${color}">${multi?group.length>99?'99+':group.length:''}</div>`,iconSize:[size,size],iconAnchor:[size/2,size/2]});
+    // Use the actual asking price only for an individual, reliably located listing.
+    const price=!multi&&!isfb&&groups.length<=18&&opt.pinPrice?.(it);
+    const icon=price ? L.divIcon({className:'asking-pin',html:'<div class="mpin price-pin">'+esc(price)+'</div>',
+      iconSize:[100,34],iconAnchor:[50,17]}) : L.divIcon({className:'',html:`<div class="mpin${multi?' group':''}${isfb?' fb':''}" style="background:${color}">${multi?group.length>99?'99+':group.length:''}</div>`,iconSize:[size,size],iconAnchor:[size/2,size/2]});
     const loc=st.noticePoints?.[i];
     const place=loc?'<br>'+esc(loc.address)+'<br><b>'+(loc.precision==='area'?'지역 중심 · 사업지 위치 미확인':loc.precision==='site'?'LH 사업지 안내 위치':'공고 주소 기준')+'</b>':'';
     const lbl=opt.label(it)+place+(isfb?`<br><span style="color:#94a3b8;font-size:11px">※ 위치 근사</span>`:'');
@@ -6035,8 +6257,8 @@ function plotPins(mapId, items, coords, opt, opts){
       ${group.slice(0,8).map(j=>{const item=items[j], price=opt.popupPrice?opt.popupPrice(item):item['총액'];
         return `<button type="button" class="btn" data-listing-i="${j}" style="display:block;margin-top:5px;width:100%;text-align:left">${esc(opt.popupKind||item['유형']||'매물')} · ${price!=null?_eok(price):'가격 미확인'}${item['평형']?` · ${esc(item['평형'])}평`:''}</button>`;}).join('')}
       ${group.length>8?`<div style="font-size:11px">나머지 ${group.length-8}개는 왼쪽 목록에서 선택</div>`:''}`
-      :lbl+'<div style="margin-top:4px;font-size:11px;color:var(--dim)">다시 클릭 · 목록 접기</div>';
-    const mk=L.marker(c,{icon}).bindPopup(popup);
+      :lbl+(opt.pinAction?.(it)||'');
+    const mk=L.marker(c,{icon,title:[it['단지명'],price||''].filter(Boolean).join(' ')}).bindPopup(popup);
     if(multi) mk.on('popupopen',ev=>{
       const root=ev.popup.getElement(); if(!root) return;
       root.querySelectorAll('[data-listing-i]').forEach(btn=>{
@@ -7530,6 +7752,7 @@ async function loadSignalTrend(region){
     });
     return;
   }
+  document.getElementById('trendScope').hidden=true;
   status.textContent='주간 가격·수급 자료를 불러오는 중…';
   try {
     chart.clear();
@@ -7746,7 +7969,7 @@ function toggleZoneInfo(e){
 function _updOvlBtn(){
   const n=(_showHist?1:0)+(_showCycle?1:0)+(_showZones?1:0);
   const b=document.getElementById('ovlBtn'); if(!b) return;
-  b.textContent = n? `오버레이 (${n})` : '오버레이';
+  b.textContent = n? `겹쳐 보기 (${n})` : '겹쳐 보기';
   b.classList.toggle('on', n>0);
 }
 function toggleOverlayMenu(e){
@@ -7768,12 +7991,17 @@ async function selectRegion(region, focusHeading=false){
     closeSignalRegions(false);
     document.getElementById('sigbadge').focus({preventScroll:true});
   }
-  if(_signalTrendRegion!==region){ _signalTrendRegion=null; _lastM=null; }
+  if(_signalTrendRegion!==region){
+    _signalTrendRegion=null; _lastM=null;
+    if(!document.querySelector('#trendPeriod [aria-pressed="true"]'))
+      document.querySelector('#trendPeriod [data-months="36"]').setAttribute('aria-pressed','true');
+  }
   setSignalView('trend');
   document.getElementById('sigbadge').innerHTML = `${esc(region)} ${badge(displaySignal(r))}`;
   if(focusHeading) document.getElementById('sigbadge').focus({preventScroll:true});
   const ss=document.getElementById('sigsub');
   if(ss) ss.textContent = `KB ${meta?.last_date||'기준일 미확인'} 기준 · 지역 시장 신호, 개별 매물 판정 아님`;
+  document.getElementById('signalSummary').replaceChildren();
   document.getElementById('haesolPanel').textContent = '판정 근거를 확인하고 있습니다…';
   document.getElementById('signalPanelTrend').scrollTop=0;
   window.SignalV2?.paintRegion(region, r.region_id);
@@ -7848,23 +8076,36 @@ function reasonGraphic(region, sig){
     {type:'text', left:12, top:34, style:{text:lines.join('\n'), fill:'#334155', fontSize:12, lineHeight:18}},
   ]}];
 }
+document.getElementById('trendPeriod').onclick=event=>{
+  const button=event.target.closest('button[data-months]');
+  if(!button)return;
+  for(const option of button.parentElement.children)option.setAttribute('aria-pressed',String(option===button));
+  redrawChart();
+};
 function drawChart(region, m, sig){
   const signalMeta=meta||{zones:{},last_date:new Date().toISOString().slice(0,10)};
-  const colors = {jeonse_supply:"#2f8077", buyer_superiority:"#786b9a", buyer_demand:"#a56b7a",
+  const colors = {jeonse_supply:"#a6602c", buyer_superiority:"#786b9a", buyer_demand:"#a56b7a",
                   sale_change:"#b18145", jeonse_change:"#668e75", price_index:getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()};
+  const scope=document.getElementById('trendScope');
+  const source=m.jeonse_supply?.source_region;
+  const observed=k=>m[k]?.dates?.length>0&&m[k].values?.some(Number.isFinite);
+  const inherited=observed('jeonse_supply')&&source&&source!==region;
+  scope.textContent=inherited?'가격은 '+region+' 기준 · 수급과 심리는 '+source+' 공통 지표':
+    !observed('jeonse_supply')&&observed('price_index')?'이 지역은 전세수급 자료가 없어 가격만 표시해요.':'';
+  scope.hidden=!scope.textContent;
   const series = [];
-  const mk = (k, axis, extra={}) => { if(!m[k]) return;
+  const mk = (k, axis, extra={}) => { if(!observed(k)) return;
     series.push({ name:m[k].label, type:'line', yAxisIndex:axis, showSymbol:false,
       lineStyle:{width:1.5}, itemStyle:{color:colors[k]}, data:m[k].dates.map((dt,i)=>[dt, m[k].values[i]]), ...extra }); };
   const zones = signalMeta.zones.jeonse_supply || [];
   const bandArea = (_showZones && m.jeonse_supply) ? { silent:true, data: zones.map(z=>(
       [{yAxis:z.from, itemStyle:{color:z.color, opacity:0.16}}, {yAxis:z.to}])) } : undefined;
-  mk("jeonse_supply", 0, bandArea ? { markArea: bandArea } : {});
+  mk("jeonse_supply", 0, {lineStyle:{width:2,type:'dashed'},...(bandArea?{markArea:bandArea}:{})});
+  mk("price_index", 0, {lineStyle:{width:2.4,color:colors.price_index},z:3});
   mk("buyer_superiority", 0, { markLine:{ symbol:'none', label:{position:'insideEndTop',fontSize:10},
       lineStyle:{type:'dashed',opacity:.4}, data:[{yAxis:signalMeta.zones.buyer_idx_strong, name:'매수우위 강세', lineStyle:{color:'#7c3aed'}}]}});
   mk("buyer_demand", 0, { markLine:{ symbol:'none', label:{position:'insideEndTop',fontSize:10},
       lineStyle:{type:'dashed',opacity:.4}, data:[{yAxis:signalMeta.zones.buyer_demand_buy, name:'매수세 참고선', lineStyle:{color:'#16a34a'}}]}});
-  mk("price_index", 0, { lineStyle:{width:2.4, color:colors.price_index}, z:3 });  // 누적 매매가격지수 — 브랜드 컬러
   const mc = window._macro;
 
   // 보조축(우측 1개) — 셀렉트로 전환: 증감% / 금리% / 거래량
@@ -7902,27 +8143,45 @@ function drawChart(region, m, sig){
         {xAxis:b.end}]) }});
   }
 
-  const last = signalMeta.last_date, start = new Date(last); start.setFullYear(start.getFullYear()-3);
-  // 차트 리드로우 시 기본 표시기간은 항상 최근 3년(오버레이는 전체기간 렌더되나 뷰는 3년, 줌아웃 시 확장)
-  const z0 = start.toISOString().slice(0,10);
+  const last=signalMeta.last_date;
+  const period=document.querySelector('#trendPeriod [aria-pressed="true"]');
+  const start=new Date(last);
+  const day=start.getUTCDate();
+  start.setUTCMonth(start.getUTCMonth()-Number(period?.dataset.months||36),1);
+  const monthEnd=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate();
+  start.setUTCDate(Math.min(day,monthEnd));
+  const currentZoom=period?null:chart.getOption()?.dataZoom?.[0];
+  const z0=currentZoom?.startValue??start.toISOString().slice(0,10);
+  const z1=currentZoom?.endValue??last;
   const previousLegend=chart.getOption()?.legend?.[0]?.selected||{};
   const legendSelected={...previousLegend};
-  // 가격 흐름과 전세 수급을 먼저 읽도록 두 심리 지표는 처음에 접어 둔다.
+  // 처음에는 가격과 수급만 표시하고 변동률과 심리 지표는 범례에서 추가한다.
   // 사용자가 켠 상태는 차트를 다시 그려도 유지한다.
-  ["buyer_superiority","buyer_demand"].forEach(k=>{
+  ["buyer_superiority","buyer_demand","sale_change","jeonse_change"].forEach(k=>{
     const name=m[k]?.label;
     if(name && legendSelected[name]==null) legendSelected[name]=false;
   });
-  chart.setOption({ tooltip:{trigger:'axis'},
-    legend:{type:'scroll', top:6, left:46, right:70, selected:legendSelected, textStyle:{fontSize:12,color:'#586574'}},
-    grid:{left:48, right:62, top:52, bottom:64}, xAxis:{type:'time'},
-    yAxis:[{name:'지수', min:0, max:200, splitLine:{lineStyle:{opacity:.12}}, nameGap:12},
-           {name:SEC.name, position:'right', min:SEC.min, splitLine:{show:false},
+  if(!observed('price_index')&&!observed('jeonse_supply')) {
+    for(const metric of [m.sale_change,m.jeonse_change])if(metric&&previousLegend[metric.label]==null)legendSelected[metric.label]=true;
+  }
+  if(!series.some(line=>legendSelected[line.name]!==false)){
+    const fallback=series.find(line=>line.name===m.price_index?.label)||series[0];
+    if(fallback)legendSelected[fallback.name]=true;
+  }
+  chart.setOption({ tooltip:{trigger:'axis',confine:true},
+    animation:!matchMedia('(prefers-reduced-motion: reduce)').matches,
+    legend:{type:'scroll', top:4, left:12, right:12, selected:legendSelected, itemWidth:18,
+      itemHeight:10, textStyle:{fontSize:12,color:'#465b56'}},
+    grid:{left:42, right:48, top:56, bottom:60}, xAxis:{type:'time',axisLabel:{hideOverlap:true,
+      formatter:value=>{const d=new Date(value);return (d.getUTCFullYear()%100)+'.'+String(d.getUTCMonth()+1).padStart(2,'0');}}},
+    yAxis:[{name:'지수', min:0, max:({max})=>Math.max(200,Math.ceil(max/20)*20), splitLine:{lineStyle:{opacity:.12}}, nameGap:12},
+           {name:SEC.name, position:'right', min:SEC.min,splitLine:{show:false},
             axisLabel:{color:SEC.color}, nameTextStyle:{color:SEC.color}, nameGap:12}],
-    dataZoom:[{type:'inside', startValue:z0, endValue:last}, {type:'slider', startValue:z0, endValue:last, height:22, bottom:14}],
+    dataZoom:[{type:'inside',startValue:z0,endValue:z1},{type:'slider',startValue:z0,endValue:z1,
+      height:22,bottom:12,borderColor:'#dfe6e3',fillerColor:'rgba(0,104,89,.10)',handleStyle:{borderColor:'#006859'}}],
     series }, true);
-  drawCycleMini(region, z0, last);
-  drawMacroMini(region, z0, last);
+  drawCycleMini(region, z0, z1);
+  drawMacroMini(region, z0, z1);
   bindCycleZoomSync();
   // 미니차트 표시/숨김으로 차트 컨테이너 높이가 바뀜 → 레이아웃 반영 후 메인차트 리사이즈(오버플로/침범 방지)
   requestAnimationFrame(()=>{ chart.resize(); if(cycleMini && _showCycle) cycleMini.resize(); if(macroMini) macroMini.resize(); });
@@ -7967,6 +8226,7 @@ let _cycleZoomBound=false;
 function bindCycleZoomSync(){
   if(_cycleZoomBound) return; _cycleZoomBound=true;
   chart.on('datazoom', ()=>{
+    document.querySelectorAll('#trendPeriod button').forEach(b=>b.setAttribute('aria-pressed','false'));
     const dz=(chart.getOption().dataZoom||[])[0];
     if(!dz || dz.startValue==null) return;
     if(_showCycle && cycleMini) cycleMini.setOption({xAxis:{min:dz.startValue, max:dz.endValue}});
@@ -8595,7 +8855,7 @@ function renderHomeComparison(){
       source.textContent=home.priceLabel;title.append(source);
     }
     title.append(addr,evidence);
-    remove.className='btn'; remove.type='button'; remove.textContent='빼기';
+    remove.className='btn'; remove.type='button'; remove.textContent='×'; remove.title='비교에서 빼기';
     remove.setAttribute('aria-label',letter+' '+home.name+' 빼기');
     remove.onclick=()=>{
       manualHomes.splice(i,1); renderHomeComparison();

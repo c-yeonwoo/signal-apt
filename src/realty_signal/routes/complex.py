@@ -17,6 +17,62 @@ def complex_grades(region: str):
     return _api().complex_grades(region)
 
 
+def _atlas_sample(data, months):
+    """Expose aggregate fields only. Old, incomplete or mixed cohorts stay blank."""
+    def stats(cell):
+        count, amount = cell.get("count"), cell.get("median_manwon")
+        if type(count) is not int or count < 0:
+            return None
+        if count >= 10 and (type(amount) is not int or amount <= 0):
+            return None
+        return {"count": count, "median_manwon": amount if count >= 10 else None}
+
+    sample, bars = stats(data), data.get("monthly")
+    if not sample or not isinstance(bars, list) or len(bars) != len(months):
+        return None
+    series = []
+    for ym, cell in zip(months, bars):
+        if not isinstance(cell, dict) or cell.get("month") != ym or not (values := stats(cell)):
+            return None
+        series.append({"month": ym, **values})
+    if sum(cell["count"] for cell in series) != sample["count"]:
+        return None
+    return {**sample, "monthly": series}
+
+
+@router.get("/api/district-atlas")
+def district_atlas(sido: str, area: int):
+    """Only prepared public aggregates. No fan-out to MOLIT or household data on a map view."""
+    from fastapi import HTTPException
+    from realty_signal import db
+    from realty_signal.services import market_data as md
+    from realty_signal.services.complex_prefetch import prices_key
+    from realty_signal.services.signal_assessment import INCHEON_RETIRED_CODES
+    from realty_signal.time_kst import transaction_months
+
+    if sido not in {"11", "41", "28"} or area not in {59, 84}:
+        raise HTTPException(422, "unsupported map scope")
+    months = transaction_months(6)
+    kb = md.kb()
+    rows = {}
+    if kb.identity_verified:
+        from collections import Counter
+
+        codes = Counter(str(kb.codes.get(name) or "") for name in kb.regions)
+        refs = {prices_key(code[:5], area, months[0]): "kb:" + code
+                for code, n in codes.items()
+                if n == 1 and len(code) == 10 and code.isdigit() and code.startswith(sido)
+                and code.endswith("00000") and code[2:5] != "000" and code[:5] not in INCHEON_RETIRED_CODES}
+        for key, row in db.kv_get_many(list(refs), max_age=6 * 3600).items():
+            if (key in refs and isinstance(row, dict) and row.get("region_id") == refs[key] and row.get("area") == area
+                    and row.get("requested_months") == [months[-1], months[0]]
+                    and row.get("status") == "ready" and isinstance(row.get("atlas"), dict)):
+                sample = _atlas_sample(row["atlas"], months[::-1])
+                if sample:
+                    rows[refs[key]] = sample
+    return {"sido": sido, "area": area, "months": list(reversed(months)), "rows": rows}
+
+
 @router.get("/api/region-trade-prices/{region_ref}")
 def region_trade_prices(region_ref: str, area: int = 84):
     return _api().region_trade_prices(region_ref, area)

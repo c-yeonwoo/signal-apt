@@ -82,7 +82,10 @@ def test_authenticated_query_area_reaches_handler(tmp_path, monkeypatch):
     token, error = auth.signup("price@example.com", "secret1", accept_tos=True)
     assert error is None
     client = TestClient(api.app)
+    assert client.get("/api/district-atlas?sido=11&area=59").status_code == 401
     client.cookies.set(auth.COOKIE, token)
+    assert client.get("/api/district-atlas?sido=11&area=60").status_code == 422
+    assert client.get("/api/district-atlas?sido=00&area=84").status_code == 422
     monkeypatch.setattr(api, "region_trade_prices", lambda ref, area: {"region_ref": ref, "area": area})
     response = client.get("/api/region-trade-prices/kb%3A1135000000?area=84")
     assert response.status_code == 200, response.text
@@ -112,3 +115,71 @@ def test_district_candidates_only_count_brokered_sales_at_one_address(monkeypatc
         {"name": "바다", "dong": "상계동", "count": 4, "median_manwon": 60000},
         {"name": "푸른집", "dong": "상계동", "count": 3, "median_manwon": 80000},
     ]
+
+
+def test_atlas_filters_area_district_type_cancellations_and_months(monkeypatch):
+    from datetime import date
+    from realty_signal import time_kst
+
+    months = ["202610", "202609", "202608", "202607", "202606", "202605"]
+    monkeypatch.setattr(time_kst, "transaction_months", lambda n: months[:n])
+    monkeypatch.setattr(time_kst, "today_kst", lambda: date(2026, 10, 17))
+
+    def sale(area="59.99", month="10", day="7", code="11350", kind="중개거래", cancel=""):
+        row = _deal(area, "50,000", month)
+        for tag, value in (("sggCd", code), ("dealDay", day), ("dealingGbn", kind), ("cdealType", cancel)):
+            ET.SubElement(row, tag).text = value
+        return row
+
+    excluded = [sale("60"), sale("57.99"), sale(kind="직거래"), sale(cancel="O"),
+                sale(code="11110"), sale(day="18"), sale(month="9", day="31"), sale(month="4")]
+
+    def sample(items):
+        return complex_grade.region_trade_prices("11350", "unused", 59, items=items)["atlas"]
+
+    rows = [sale("58")] * 9 + excluded
+    assert sample(rows)["median_manwon"] is None
+    across = sample(rows + [sale(month="9")])
+    assert across["count"] == 10 and across["median_manwon"] == 50000
+    assert all(c["median_manwon"] is None for c in across["monthly"])
+    within = sample(rows + [sale()])
+    assert within["monthly"][-1] == {"month": "202610", "count": 10, "median_manwon": 50000}
+
+
+def test_atlas_only_exposes_verified_current_cached_aggregates(monkeypatch):
+    from types import SimpleNamespace
+    from realty_signal import db, time_kst
+    from realty_signal.routes import complex as routes
+    from realty_signal.services import market_data as md
+    from realty_signal.services.complex_prefetch import prices_key
+
+    months = ["202610", "202609", "202608", "202607", "202606", "202605"]
+    monkeypatch.setattr(time_kst, "transaction_months", lambda n: months[:n])
+    codes = {"서울": "1100000000", "노원구": "1135000000", "경기": "4100000000",
+             "지역A": "1111000000", "지역B": "1111000000"}
+    kb = SimpleNamespace(identity_verified=True, regions=list(codes), codes=codes)
+    monkeypatch.setattr(md, "kb", lambda: kb)
+    bars = [{"month": m, "count": 2, "median_manwon": 99, "extra": "excluded"} for m in months[::-1]]
+    row = {"region_id": "kb:1135000000", "area": 59, "status": "ready",
+           "requested_months": ["202605", "202610"],
+           "atlas": {"count": 12, "median_manwon": 50000, "monthly": bars, "extra": "excluded"}}
+
+    def read(keys, *, max_age):
+        assert keys == [prices_key("11350", 59, "202610")] and max_age == 21600
+        return {keys[0]: row}
+
+    monkeypatch.setattr(db, "kv_get_many", read)
+    result = routes.district_atlas("11", 59)
+    assert result["months"] == months[::-1]
+    assert result["rows"]["kb:1135000000"]["median_manwon"] == 50000
+    assert "excluded" not in str(result)
+    assert all(v["median_manwon"] is None for v in result["rows"]["kb:1135000000"]["monthly"])
+    for field, value in [("status", "stale"), ("area", 84), ("region_id", "kb:1111000000"),
+                         ("requested_months", ["202604", "202609"])]:
+        original, row[field] = row[field], value
+        assert not routes.district_atlas("11", 59)["rows"]
+        row[field] = original
+    bars.reverse()
+    assert not routes.district_atlas("11", 59)["rows"]
+    kb.identity_verified = False
+    assert not routes.district_atlas("11", 59)["rows"]

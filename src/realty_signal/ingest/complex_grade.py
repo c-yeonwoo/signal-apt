@@ -88,11 +88,13 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
     The shared MOLIT source excludes cancelled deals. We deliberately do not mix
     59㎡ and 84㎡ apartments or use a listing asking price as a transaction.
     """
-    from realty_signal.ingest.complex import _items_parallel
-
-    from realty_signal.time_kst import transaction_months
+    from realty_signal.ingest.complex import _items_parallel, _valid_contract, _ym_of
+    from realty_signal.ingest.transaction_source import cancelled
+    from realty_signal.time_kst import today_kst, transaction_months
 
     requested = transaction_months(months)
+    today = today_kst()
+    monthly = {ym: [] for ym in reversed(requested)}
     strata = {}
     prices: list[int] = []
     observed: list[str] = []
@@ -122,6 +124,14 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
         if not (abs(area - target_area) <= 5 and amount > 0):
             continue
         prices.append(amount)
+        # The map uses a narrower, explicit band than the broad discovery list.
+        if (target_area - 1 <= area < target_area + 1
+                and (it.findtext("sggCd") or "").strip() == lawd5
+                and (it.findtext("dealingGbn") or "").strip() == "중개거래"
+                and not cancelled(it)):
+            ym = _ym_of(it).replace("-", "")
+            if ym in monthly and _valid_contract(it, ym, today):
+                monthly[ym].append(amount)
         # Match transaction timing, exact area type, building vintage and floor band.
         # Only aggregate brokered trades. No address or unit-level data leaves this module.
         if int(area) == target_area and (it.findtext("dealingGbn") or "").strip() == "중개거래":
@@ -150,7 +160,14 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
         if len(values) >= 3 and len(identities[name]) == 1
     ]
     candidates.sort(key=lambda item: (-item["count"], item["name"]))
+
+    def sample(values):
+        return {"count": len(values),
+                "median_manwon": round(statistics.median(values)) if len(values) >= 10 else None}
+
     return {
+        "atlas": {**sample([v for values in monthly.values() for v in values]),
+                  "monthly": [{"month": ym, **sample(values)} for ym, values in monthly.items()]},
         "complexes": candidates[:5] if count >= 5 else [],
         "status": "ready" if count >= 5 else "insufficient_sample",
         "count": count,

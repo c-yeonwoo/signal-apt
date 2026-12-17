@@ -527,6 +527,19 @@ def macro_trend(macro: dict) -> dict:
     return {"rate_dir": rd, "rate": rv, "power_dir": pd_, "power": pv}
 
 
+def supply_parent(kb: KBWeekly, region: str, have: set[str]) -> str | None:
+    """수급·심리 미조사 시군구 → 상위 권역.
+    서울은 KB 강남11개구/강북14개구 권역으로 구분 상속, 그 외 광역(경기/인천)."""
+    if region in ("서울", "경기", "인천", "강남11개구", "강북14개구"):
+        return None
+    if region in _SEOUL_GANGNAM and "강남11개구" in have:
+        return "강남11개구"
+    if region in _SEOUL_GANGBUK and "강북14개구" in have:
+        return "강북14개구"
+    code = (kb.codes or {}).get(region, "") or ""
+    return {"11": "서울", "41": "경기", "28": "인천", "46": "전남"}.get(code[:2])
+
+
 def evaluate(
     kb: KBWeekly, config: SignalConfig | None = None, supply: pd.DataFrame | None = None,
     macro: dict | None = None, volumes: dict | None = None, regime: dict | None = None,
@@ -559,19 +572,6 @@ def evaluate(
             macro_clause += ", 전국 아파트 주택구매력지수는 약화 중"
 
     have = set(latest.index)
-
-    def _parent(region):
-        """수급·심리 미조사 시군구 → 상위 권역.
-        서울은 KB 강남11개구/강북14개구 권역으로 구분 상속, 그 외 광역(경기/인천)."""
-        if region in ("서울", "경기", "인천", "강남11개구", "강북14개구"):
-            return None
-        if region in _SEOUL_GANGNAM and "강남11개구" in have:
-            return "강남11개구"
-        if region in _SEOUL_GANGBUK and "강북14개구" in have:
-            return "강북14개구"
-        code = (kb.codes or {}).get(region, "") or ""
-        return {"11": "서울", "41": "경기", "28": "인천", "46": "전남"}.get(code[:2])
-
     rows = []
     for region in latest.index:
         js = _get(region, "jeonse_supply")
@@ -583,7 +583,7 @@ def evaluate(
         # 시군구는 수급·심리 미조사 → 상위 광역값 상속 (자체 매매모멘텀과 결합)
         inherited_from = None
         if pd.isna(js):
-            p = _parent(region)
+            p = supply_parent(kb, region, have)
             if p and pd.notna(_get(p, "jeonse_supply")):
                 js, bd, bs = _get(p, "jeonse_supply"), _get(p, "buyer_demand"), _get(p, "buyer_superiority")
                 inherited_from = p
