@@ -630,7 +630,7 @@ test('grouped map pins keep per-listing selection and one marker per group', () 
   const st={map,markers:{},sel:null};
   const ctx=vm.createContext({_ms:{test:st},initMap:()=>st,setTimeout(){},esc:s=>String(s),_eok:v=>String(v),
     selectMsRow(){},L:{divIcon:o=>o,DomEvent:{stopPropagation(){}},marker:(coord,opts)=>{
-      const marker={coord,opts,events:{},bindPopup(html){this.popup=html;return this;},
+      const marker={coord,opts,events:{},bindPopup(html,options){this.popup=html;this.popupOptions=options;return this;},
         on(name,fn){this.events[name]=fn;return this;},addTo(){layers.add(this);return this;}};
       made.push(marker);return marker;
     }}});
@@ -645,6 +645,9 @@ test('grouped map pins keep per-listing selection and one marker per group', () 
   assert.notEqual(st.markers[0],st.markers[2]);
   assert.match(st.markers[0].popup,/2개 매물/);
   assert.equal(layers.size,2);
+  ctx.plotPins('laMap',items,{0:[37.65,127.07],1:[37.65,127.07],2:[37.66,127.08]},
+    {label:x=>x.단지명},{keepView:true});
+  for(const pin of [st.markers[0],st.markers[2]])assert.ok(pin.popupOptions.autoPanPaddingTopLeft[1]>=80);
   const general=[{단지명:'가상단지',지역:'노원구',호가:75000,평형:25.7},
     {단지명:'가상단지',지역:'노원구',호가:74000,평형:25.7}];
   ctx.plotPins('test',general,{0:[37.65,127.07],1:[37.65,127.07]},

@@ -309,6 +309,16 @@ body > header .tab:not(.on):hover { color:var(--accent); }
   #laMtFilter .mt-tiers > span { flex-basis:100%; }
 }
 #trendScope { margin:0; padding:2px var(--gutter) 6px; font-size:13px; color:var(--dim); line-height:1.5; }
+#laMap { container-type:size; }
+/* Reserve space for the controls, popup frame and tip within the actual map panel. */
+#laMap .leaflet-popup-content {
+  max-width:calc(100cqw - 72px); max-height:calc(100cqh - 176px);
+  overflow-y:auto; overflow-wrap:anywhere; overscroll-behavior:contain;
+}
+#laMap:has(.leaflet-popup) .ms-map-cta { visibility:hidden; }
+@container (max-width:680px) {
+  #laMap .ms-map-cta { top:82px; }
+}
 #laMap .asking-pin { display:grid; place-items:center; }
 #laMap .mpin.price-pin {
   width:max-content; height:auto; white-space:nowrap; background:var(--panel); border:1px solid var(--accent);

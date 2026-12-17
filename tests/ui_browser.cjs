@@ -1885,6 +1885,22 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#laMapSwitch').click();
     assert.equal(await page.locator('#laMap').isVisible(),true);
     assert.equal(await page.locator('#laList').isVisible(),false);
+    const popupLayout=await page.evaluate(()=>{
+      const map=document.getElementById('laMap'),controls=document.createElement('div'),popup=document.createElement('div');
+      controls.className='ms-map-cta';controls.textContent='이 지역 매물 다시 찾기';
+      popup.className='leaflet-popup';
+      popup.innerHTML='<div class="leaflet-popup-content"><b>테스트단지</b><div style="height:600px">매물 8개</div></div>';
+      map.append(controls,popup);
+      const content=popup.firstElementChild;
+      const hidden=getComputedStyle(controls).visibility==='hidden';
+      content.scrollTop=content.scrollHeight;
+      const fits=content.clientHeight>0&&content.clientHeight<=map.clientHeight-170&&content.scrollTop>0;
+      popup.remove();
+      const restored=getComputedStyle(controls).visibility==='visible';
+      controls.remove();
+      return {hidden,fits,restored};
+    });
+    assert.deepEqual(popupLayout,{hidden:true,fits:true,restored:true});
     await page.locator('#laMapSwitch').click();
     assert.equal(await page.locator('#laList').isVisible(),true);
     await page.locator('#laMtFilter .mt-region > summary').click();
