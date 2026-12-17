@@ -72,3 +72,80 @@ def test_never_resurrect_an_earlier_grade_after_correction_or_quality_hold():
     sa.issue_many([assess(THURSDAY, kb=_kb((-.1,) * 4))])
     assert sa.last_published([corrected]) == {}
     assert sa.last_published([assess(kb=_kb((-.1,) * 4))]) == {}
+
+
+def test_listing_and_report_show_the_same_issued_week_without_regrading(monkeypatch, tmp_path):
+    from realty_signal.brain import ranking
+    from realty_signal.services import listing_refresh, property_analysis
+
+    kb = _kb()
+    monkeypatch.setattr(api, "today_kst", lambda: FRIDAY)
+    monkeypatch.setattr(md, "kb", lambda: kb)
+    monkeypatch.setattr(md, "signals_df", lambda: pd.DataFrame([_row()]))
+    monkeypatch.setattr(md, "signal_config", SignalConfig)
+    monkeypatch.setattr(api, "_regime", lambda: {"regions": {}})
+    monkeypatch.setattr(api, "_personal_listings_allowed", lambda **kw: True)
+    monkeypatch.setattr(api, "_uid", lambda request: None)
+    monkeypatch.setattr(market.deps, "personal_listings_allowed", lambda request: True)
+    monkeypatch.setattr(market.deps, "uid", lambda request: 7)
+    monkeypatch.setattr(ranking, "engagement_scores", lambda **kw: {})
+    monkeypatch.setattr(listing_refresh, "schedule", lambda *args, **kw: None)
+    monkeypatch.setattr(api, "complex_detail", lambda *args, **kw: {"status": "unavailable"})
+    path = tmp_path / "hanbang.json"
+    path.write_text("{}")
+    monkeypatch.setattr(api, "HANBANG_FILE", path)
+    ad = {"지역": "중구", "시도": "서울", "지역코드": "11140", "단지명": "가나다",
+          "시그널": "STRONG_BUY", "호가": 50000, "전용면적": 59, "hanbang_id": "1", "naver_id": "2"}
+    monkeypatch.setattr(api, "_hanbang_verified_rows", lambda: [ad])
+    monkeypatch.setattr(api, "_radar_verified_rows", lambda *args: [dict(ad, fetched_at=1)])
+    md.assessed_signal_labels.cache_clear()
+    assert sa.issue_many([assess(THURSDAY)]) == 1
+    result = api.listings_all(None, "일반매물,급매,찐매물", view="card")
+    assert result["meta"]["signal_hold_reasons"] == {}
+    assert len(result["listings"]) == 2  # same ad on both radar feeds
+    expected = {"previous": True, "grade": "BUY", "region_id": "kb:1114000000", "asof": "2026-09-28"}
+    for row in result["listings"]:
+        assert row["region_signal"] == expected
+        assert row["시그널"] == "HELD" and row["판정상태"] == "held"
+        assert "원시시그널" not in row
+        assert "region_signal" not in property_analysis.snapshot(dict(row, source_conflict=True))
+        changed = property_analysis.build(row, {"시그널": "BUY", "단지시그널": {"등급": "BUY"}})
+        assert "시그널" not in changed["complex"] and "단지시그널" not in changed["complex"]
+        report = json.loads(reports_v2.listing_report(None, row["key"]).body)
+        assert report["subject"]["region_signal"] == expected
+        assert "trade_cache_unavailable" in report["partial_failures"]
+    for changes in ({"시도": "부산"}, {"지역코드": "11350"}, {"source_conflict": True}):
+        monkeypatch.setattr(api, "_hanbang_verified_rows", lambda: [dict(ad, **changes)])
+        assert "region_signal" not in api._build_listings({"일반매물"}, include_private=True)[0]
+    monkeypatch.setattr(api, "_hanbang_verified_rows", lambda: [ad])
+    kb.long["date"] += pd.Timedelta(days=7)
+    md.assessed_signal_labels.cache_clear()
+    row = api.listings_all(None, "일반매물", view="card")["listings"][0]
+    assert row["시그널"] == "BUY"
+    assert row["region_signal"] == dict(expected, previous=False, asof="2026-10-05")
+    md.assessed_signal_labels.cache_clear()
+
+
+def test_listing_reference_rejects_other_holds_and_mismatched_evidence():
+    day = "2026-09-28"
+    issued = {"grade": "WATCH", "asof": day, "region_id": "kb:1114000000", "assessment_id": "verified"}
+    label = {"assessment_status": "held", "risk_flags": ["source_stale"], "asof": day,
+             "region_id": issued["region_id"], "display_signal": "HELD", "last_published": issued}
+    assert sa.listing_reference(label, day)["grade"] == "WATCH"
+    assert not sa.listing_reference(label, "2026-10-05")
+    for change in ({"risk_flags": ["source_stale", "market_inputs_missing"]},
+                   {"assessment_status": "unknown"}, {"last_published": None},
+                   {"last_published": dict(issued, region_id="kb:1135000000")},
+                   {"last_published": dict(issued, assessment_id="")},
+                   {"last_published": dict(issued, grade="HELD")},
+                   {"last_published": dict(issued, asof="2026-09-21")}):
+        assert not sa.listing_reference({**label, **change}, day)
+
+
+def test_kb_publication_invalidates_visible_sale_version(monkeypatch, tmp_path):
+    path = tmp_path / "kb"
+    monkeypatch.setattr(api.store, "CACHE_FILE", path)
+    version = api.sale_source_version()
+    assert version
+    path.write_text("new week")
+    assert api.sale_source_version() != version

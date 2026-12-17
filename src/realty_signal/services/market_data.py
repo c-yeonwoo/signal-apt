@@ -163,6 +163,7 @@ def assessed_signal_labels(today: str) -> dict[str, dict]:
             "display_signal": row["signal"] if assessment["assessment_status"] == "ready" else "HELD",
             "assessment_status": assessment["assessment_status"],
             "assessment_id": assessment["assessment_id"],
+            "asof": assessment["asof"],
             "region_id": assessment["region_id"],
             "risk_flags": assessment["risk_flags"],
             # Use the same verified criteria as the full report. Do not round and re-grade in JS.

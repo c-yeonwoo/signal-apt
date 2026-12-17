@@ -351,6 +351,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           data.subject.ad_token=key==='일반매물:floor-12'?'token-A':'token-B';
           data.subject.ad_label=key==='일반매물:floor-12'?'광고 1 · 26.12.17 등록':'광고 2 · 26.11.13 등록';
         }
+        if(key==='일반매물:issued-report'){
+          data.subject.region_signal={grade:'BUY',previous:true,region_id:'kb:1114000000',asof:'2026-09-28'};
+          data.complex.시그널='HELD';
+          data.complex.단지시그널={판정상태:'held',등급:'HELD',근거부족:['지역 안전 판정']};
+        }
         if(key==='일반매물:stale-report') data.subject.stale=true;
         if(key==='일반매물:conflict-report') data.subject.source_conflict=true;
         if(key==='일반매물:thin-report') data.price.표본수=2;
@@ -1771,6 +1776,27 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#laHoldSummary').textContent(),/지역 신호 확인 전 1건/,
       '필터 뒤 요약 건수는 현재 표시 목록과 같아야 한다');
     await page.evaluate(()=>{_laSaleFilter='all';renderAllListings();});
+    const waiting=await page.evaluate(()=>{
+      const original=_laDisplayed, types=_laCurrentTypes;
+      const rows=original.listings.map(row=>({...row,지역신호보류사유:'source_stale',asof:original.asof,
+        region_signal:{grade:'BUY',previous:true,asof:original.asof,region_id:'kb:1114000000'}}));
+      _laApplyResponse(types,{...original,listings:rows});
+      const opt=_ms.laMap.opt, mixed=[rows[0],{...rows[1],region_signal:null}];
+      const result={badges:[...document.querySelectorAll('#laList .ms-row .listing-kb')].map(n=>n.innerText),
+        hold:document.getElementById('laHoldSummary').textContent,popup:opt.label(rows[0]),expanded:opt.detail(rows[0]),
+        grouped:opt.groupSummary(rows).sub,groupPopup:opt.groupSignal(rows),
+        different:opt.groupSummary(mixed).sub+opt.groupSignal(mixed)};
+      _laApplyResponse(types,original);
+      return result;
+    });
+    assert.equal(waiting.badges.length,2);
+    for(const text of [...waiting.badges,waiting.popup,waiting.grouped,waiting.groupPopup]){
+      assert.match(text,/지역 · 직전 매수/);
+      assert.match(text,/KB 2026-09-28 기준/);
+    }
+    assert.equal(waiting.hold,'');
+    assert.doesNotMatch(waiting.expanded,/지역 신호 확인 전|KB 관측 지연/);
+    assert.doesNotMatch(waiting.different,/직전 매수/);
     const scopedSignals=await page.evaluate(()=>{
       const original=mapSplit, originalSignal=safeMarketSignal, oldPresale=_presaleList;
       const oldBuyOnly=_mtBuyOnly, oldGrades=_mtGradeSet;
@@ -2292,6 +2318,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await changes.first().evaluate(el=>el.closest('details').scrollWidth<=el.closest('details').clientWidth+1),true);
     assert.match(unifiedEvidence,/단지 참고 신호 · 판단 보류/);
     assert.match(unifiedEvidence,/지역 신호 매수와 별개/);
+    await page.evaluate(()=>SignalV2.openListing('일반매물:issued-report'));
+    const pendingSubject=page.locator('#v2ReportBody .v2-report-heading');
+    assert.match(await pendingSubject.innerText(),/지역 · 직전 매수\s+KB 2026-09-28 기준/);
+    assert.match(await pendingSubject.innerText(),/호가 수집 2026-09-29/);
+    const pendingEvidence=await page.locator('#v2ReportBody .v2-report-evidence').textContent();
+    assert.match(pendingEvidence,/단지 등급 · 새 지역 신호 대기 중/);
+    assert.doesNotMatch(pendingEvidence,/지역 신호 판단 보류|단지 참고 신호 · 매수/);
     for (const [key,word] of [['stale-report','현재 호가를 먼저 확인'],['conflict-report','원천별 호가가 달라'],['thin-report','거래가 부족']]) {
       await page.evaluate(key=>SignalV2.openListing('일반매물:'+key),key);
       assert.match(await page.locator('#lrPrice').textContent(),new RegExp(word));

@@ -166,6 +166,8 @@ def snapshot(row: dict) -> dict:
         "supplier_flags": row.get("supplier_flags") or [],
         "source_conflict": bool(row.get("source_conflict")),
         "region_identity_status": row.get("지역식별상태"),
+        **({"region_signal": row["region_signal"]}
+           if row.get("region_signal") and not row.get("source_conflict") else {}),
         "price_comparison": row.get("price_comparison"),
         "asking_comparison": row.get("asking_comparison"),
         "price_reduction": row.get("price_reduction"),
@@ -281,6 +283,11 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
     """수치 해석은 결정적인 코드로 계산하고, 누락은 보류로 노출한다."""
     listing = snapshot(row)
     detail = detail or {}
+    # A name-based detail lookup cannot override a failed identity check or a
+    # different assessment observed while a new KB week is being published.
+    if (listing["source_conflict"] or listing["region_identity_status"] == "held"
+            or (row.get("시그널") and detail.get("시그널") and row["시그널"] != detail["시그널"])):
+        detail = {k: v for k, v in detail.items() if k not in ("시그널", "단지시그널")}
     building = building or {}
     price = _price(detail, listing)
     listing["price_comparison"] = price
