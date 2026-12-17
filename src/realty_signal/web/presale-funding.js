@@ -24,10 +24,23 @@
     if(top&&price>top*10000)throw Error('공고 최고가를 넘습니다. 주택형과 금액 단위를 다시 확인하세요.');
     return {price,values};
   }
-  function dueDate(due,contract,move) {
+  function plusMonths(day,n){
+    if(!dayOK(day))return '';
+    const d=new Date(day), original=d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth()+n+1,0);
+    d.setUTCDate(Math.min(original,d.getUTCDate()));
+    return d.toISOString().slice(0,10);
+  }
+  const moveDue=d=>d==='입주 지정일'||d==='입주일과 지정기간 종료일 중 이른 날';
+  function dueDate(due,contract,move,second) {
     if(due==='계약일')return contract;
     if(due==='계약 후 30일 이내')return plusDays(contract,30);
-    if(due==='입주 지정일')return move;
+    if(due==='계약 후 15일 이내')return second||plusDays(contract,15);
+    if(due==='계약 후 1개월')return plusMonths(contract,1);
+    if(due==='계약 후 3개월')return plusMonths(contract,3);
+    if(due==='2차 계약금 납부 후 2개월 이내')return plusMonths(second||plusDays(contract,15),2);
+    if(moveDue(due))return move;
     return due;
   }
   // Baseline uses confirmed cash once. A later receipt never removes an earlier
@@ -94,18 +107,27 @@
   function open(row){
     const doc=row.원문분석||{}, reviewed=doc.status==='reviewed';
     const type=String(row.주택형||'').trim().replace(/^0+(?=\d)/,'').replace(/^(\d+)\.\d+/,'$1');
+    const structured=reviewed||doc.status==='auto';
     const contract=doc.contract||[];
     const dlg=document.createElement('dialog');
     dlg.className='ps-funding';
     dlg.setAttribute('aria-labelledby','psFundingTitle');
-    const source=reviewed ? (doc.revision?'정정공고 '+doc.revision:'모집공고 '+doc.published)+
+    const source=doc.status==='auto' ?
+      (doc.lh?'LH 일반 당첨자 기본형 · ':'청약홈 납부표 자동 분석 · ')+(doc.revision?'정정공고 '+doc.revision:'모집공고 '+(doc.published||''))+
+      ' · '+doc.checked.slice(0,16).replace('T',' ')+' 확인 (한국시간)' : reviewed ? (doc.revision?'정정공고 '+doc.revision:'모집공고 '+doc.published)+
       ' · 금액 '+doc.page+'쪽 · 조건 '+doc.info_pages+'쪽 · '+doc.checked.slice(0,16).replace('T',' ')+' 확인 (한국시간)' :
-      ({stale:'최신 공고를 확인할 수 없어 기존 납부표를 제외했습니다.',conflict:'공고가 검토본과 달라 이전 금액과 일정을 제외했습니다.'}[doc.status]||
+      ({stale:'공고 목록을 새로고침해 최신 공고를 확인하세요. 종전 납부표는 제외했습니다.',
+        conflict:'공고가 변경됐습니다. 목록을 새로고침한 뒤 다시 선택하세요.',
+        percentage:'원문의 납부 비율과 금액이 맞지 않아 자동 계산을 멈췄습니다. 사업주체에 금액을 확인하세요.',
+        no_attachment:'청약홈 상세에서 이 공고의 PDF를 특정하지 못했습니다. 공고 링크에서 납부표를 확인하세요.',
+        pending:'원문을 분석 중입니다. 잠시 뒤 계산창을 다시 열어 주세요.',
+        unverified:'주택형·금액·일정을 모두 대조하지 못했습니다. 원문을 확인한 뒤 직접 입력할 수 있습니다.',
+        unavailable:'청약홈 원문을 불러오지 못했습니다. 잠시 뒤 다시 열거나 직접 입력하세요.'}[doc.status]||
        '납부표 미확인 · 원문에서 계약금과 각 회차 금액을 확인해 입력하세요.');
     dlg.innerHTML='<div class="pf-head"><h2 id="psFundingTitle">납부일별 자금 계획</h2><button class="btn" type="button" data-close autofocus>닫기</button></div>'+
       '<div class="pf-body"><section><h3>'+esc(row.단지명)+' · '+esc(type)+'형</h3>'+
       '<div class="pf-source">'+esc(source)+'</div><div class="pf-links"></div></section>'+
-      '<section class="pf-fields">'+(reviewed?'<label>층·라인별 분양가<select data-field="variant"></select></label>':
+      '<section class="pf-fields">'+(structured?'<label>층·라인별 분양가<select data-field="variant"></select></label>':
         amount('price','분양가 가정 (만원)',row.최고가||''))+
       date('contract','계약일 가정',contract[0])+'<div class="pf-move"></div>'+
       amount('cash','지금 쓸 수 있는 현금 (만원)')+'</section>'+
@@ -134,6 +156,20 @@
           a.textContent='정정표 '+doc.page+'쪽';links.append(a);
         }
       }
+    }
+    let pdfLink;
+    if(doc.pdf||doc.url){
+      try{
+        const url=new URL(doc.pdf||doc.url);
+        if(!url.username&&!url.password&&((url.origin==='https://static.applyhome.co.kr'&&url.pathname==='/ai/aia/getAtchmnfl.do')||
+          (url.origin==='https://apply.lh.or.kr'&&url.pathname==='/lhapply/lhFile.do'))){
+          pdfLink=document.createElement('a');
+          pdfLink.href=url.href;pdfLink.target='_blank';pdfLink.rel='noopener noreferrer';pdfLink.className='btn';
+          pdfLink.textContent='공고 PDF 열기';links.append(pdfLink);
+        }
+      }catch{}
+    }
+    if(structured){
       for(const [i,v] of doc.options.entries()) f('variant').add(new Option(v.label+' · '+money(v.price),String(i)));
       f('variant').value=String(doc.options.reduce((max,v,i,all)=>v.price>all[max].price?i:max,0));
     }
@@ -142,11 +178,14 @@
     }
     q('.pf-note').textContent=[
       contract.length?'계약 기간 '+contract.join(' ~ ')+' · 첫날 기준으로 시작합니다.':'계약일은 원문에서 확인하세요.',
-      reviewed?(doc.options.length>1?'최고가부터 비교합니다. 층·호수 배정은 별도입니다.':''):
+      doc.excluded?.length?'납부 비율과 금액이 다른 '+doc.excluded.join(', ')+'은 제외했습니다. 사업주체에 금액을 확인하세요.':'',
+      doc.lh?'사전청약 당첨자와 마이너스옵션은 제외한 기본형입니다.':'',
+      doc.fund?'주택도시기금 융자금은 대출 승인을 가정하지 않고 잔금에 합산했습니다.':'',
+      structured?(doc.options.length>1?'확인된 금액 중 최고가부터 비교합니다. 층·호수 배정은 별도입니다.':''):
         (row.최고가?'청약홈 최고가를 넣었습니다. 해당 층 금액으로 바꿀 수 있습니다.':''),
     ].filter(Boolean).join(' ');
     const manual=q('.pf-manual');
-    if(!reviewed){
+    if(!structured){
       manual.hidden=false;
       manual.innerHTML='<h3>공고문 납부표 입력</h3><div class="pf-fields">'+amount('deposit','계약금 (만원)')+
         amount('balance','잔금 (만원)')+date('balanceDay','잔금일')+'</div><div class="pf-extra"></div>'+
@@ -168,9 +207,9 @@
       update();
     }
     q('[data-add]').onclick=()=>addLine(true);
-    if(!reviewed)q('[data-round]').onclick=()=>addLine(false);
+    if(!structured)q('[data-round]').onclick=()=>addLine(false);
     const extra=()=>[...dlg.querySelectorAll('.pf-extra .pf-line')];
-    if(!reviewed){
+    if(!structured){
       const parser=document.createElement('details');
       parser.innerHTML='<summary>공고문에서 금액 한 줄 붙여넣기</summary>'+
         '<label>분양가 합계부터 잔금까지 · 원 단위<textarea rows="2" autocomplete="off" maxlength="2048" placeholder="400,000,000 40,000,000 360,000,000"></textarea></label>'+
@@ -201,7 +240,7 @@
     }
     const variant=()=>doc.options[Number(f('variant').value)];
     function schedule(){
-      if(reviewed)return variant().payments;
+      if(structured)return variant().payments;
       return [{label:'계약금',due:'계약일',el:f('deposit')},...extra().map((line,i)=>({
         label:(field(line,'kind').value==='deposit'?'분할 계약금 ':'중도금 ')+(i+1),
         due:field(line,'day').value,el:field(line,'value')
@@ -211,8 +250,16 @@
       const lines=schedule();
       q('.pf-loans > div').innerHTML=lines.map((p,i)=>p.self_pay||p.label.includes('계약금')?'':amount('loan'+i,p.label+' 대출 (만원)')).join('');
       const move=q('.pf-move');
-      move.hidden=!lines.some(p=>p.due==='입주 지정일');
-      if(!move.hidden&&!f('move'))move.innerHTML=date('move','입주 지정일 가정 (선택)');
+      const balance=lines.at(-1).due;
+      move.hidden=!moveDue(balance);
+      if(!move.hidden&&!f('move'))move.innerHTML=date('move',balance+' 가정 (선택)');
+      if(lines.some(p=>p.due==='계약 후 15일 이내')&&!f('second'))
+        move.insertAdjacentHTML('beforebegin',date('second','2차 계약금 납부일 (비우면 15일째)'));
+      if(structured&&pdfLink){
+        const page=variant().page||doc.pdf_page||doc.page;
+        pdfLink.hash='page='+page;
+        pdfLink.textContent='납부표 '+page+'쪽 보기';
+      }
     }
     function update(){
       const output=q('.pf-output');
@@ -221,15 +268,17 @@
         const day=f('contract').value;
         if(contract.length&&day&&(day<contract[0]||day>contract[1]))throw Error('공고의 계약 기간 안에서 날짜를 선택하세요.');
         const cash=f('cash').value.trim()===''?null:readMoney(f('cash'));
-        const price=reviewed?variant().price:readMoney(f('price'));
+        const price=structured?variant().price:readMoney(f('price'));
+        const second=f('second')?.value;
+        if(second&&second>plusDays(day,15))throw Error('2차 계약금은 계약 후 15일 이내로 입력하세요.');
         const payments=schedule().map((p,i)=>({...p,won:p.el?readMoney(p.el):p.won,
-          date:dueDate(p.due,day,f('move')?.value||''),pending:p.due==='입주 지정일',
+          date:dueDate(p.due,day,f('move')?.value||'',second),pending:moveDue(p.due),
           loan:f('loan'+i)?readMoney(f('loan'+i),true):0}));
         const flows=[...dlg.querySelectorAll('.pf-flows .pf-line')].map(line=>({
           kind:field(line,'kind').value,date:field(line,'day').value,won:readMoney(field(line,'value'))}));
         const result=simulate({price,cash:cash??0,payments,flows});
         const gap=n=>n===null?'날짜 미정':n===0?'부족 없음':money(n)+' 부족';
-        const scope=result.pending?'날짜가 있는 회차만 계산했습니다. 잔금은 입주 지정일을 넣어야 반영됩니다.':'';
+        const scope=result.pending?'날짜가 있는 회차만 계산했습니다. 잔금은 납부일을 입력하면 반영됩니다.':'';
         output.innerHTML='<div class="pf-total"><span>납부 합계'+(result.total>price?' · 추가 비용 포함':'')+'</span><strong>'+money(result.total)+'</strong></div>'+
           (cash===null?'<p>현금을 입력하면 언제 얼마가 부족한지 계산합니다.</p>':
           '<div class="pf-summary"><div>확정 자금 기준'+(result.pending?' · 일부 일정':'')+'<b>'+
@@ -238,7 +287,7 @@
           (result.assumed?'<div>대출·매각 가정 반영<b>'+(result.projected?'최대 '+gap(result.projected):result.pending?'날짜가 있는 회차는 부족 없음':'가정상 충당 가능')+'</b></div>':'')+'</div>')+
           (scope?'<p class="pf-alert">'+scope+'</p>':'')+
           '<ol>'+result.rows.map(p=>'<li><div><b>'+esc(p.label)+(p.self_pay?' · 자납':'')+'</b>'+
-            '<span>'+esc(p.date||p.due)+(p.due==='계약 후 30일 이내'?'까지 · 계약 후 30일':p.pending&&p.date?' · 입주일 가정':'')+'</span>'+
+            '<span>'+esc(p.date||p.due)+(p.due==='계약 후 30일 이내'?'까지 · 계약 후 30일':p.pending&&p.date?' · 잔금일 가정':/개월|15일/.test(p.due)?' · '+esc(p.due)+' 가정':'')+'</span>'+
             (p.loan?'<span>대출 가정 '+money(p.loan)+'</span>':'')+(p.repay?'<span>중도금 대출 상환 '+money(p.repay)+'</span>':'')+'</div>'+
             '<div><b>'+money(p.won)+'</b>'+(cash===null?'':'<span class="'+(p.gap?'pf-alert':'')+'">확정 기준 '+gap(p.gap)+'</span>'+
               (result.assumed?'<span>가정 포함 '+gap(p.scenario)+'</span>':''))+'</div></li>').join('')+'</ol>';
@@ -297,7 +346,34 @@
   function button(row){
     const el=document.createElement('button');
     el.type='button';el.className='btn pf-open';el.textContent='납부 일정·자금 계산';
-    el.onclick=e=>{e.stopPropagation();open(row);};
+    el.onclick=async e=>{
+      e.stopPropagation();
+      const {원천유형:source,관리번호:house,공고번호:notice,모델번호:model}=row;
+      if(!source||!house||!notice||!model){open(row);return;}
+      const params=new URLSearchParams({source,house,notice,model});
+      const original=el.textContent;
+      el.disabled=true;el.textContent='원문 확인 중…';el.setAttribute('aria-busy','true');
+      let doc;
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),24000);
+      try{
+        for(let attempt=0;attempt<4&&el.isConnected;attempt++){
+          const response=await fetch('/api/presale/document?'+params,{signal:controller.signal,cache:'no-store'});
+          if(!response.ok)throw Error();
+          doc=await response.json();
+          if(doc.status!=='pending')break;
+        }
+        if(['auto','reviewed'].includes(doc.status)&&
+           (doc.name!==row.단지명||doc.model_type?.trim()!==row.주택형?.trim()||doc.high!==Math.floor(row.최고가)||
+            (row.원문분석?.edition&&row.원문분석.edition!==doc.edition)))
+          doc={status:'conflict'};
+      }catch{doc={status:'unavailable'};}
+      finally{
+        clearTimeout(timer);el.disabled=false;el.textContent=original;el.removeAttribute('aria-busy');
+      }
+      if(el.isConnected&&el.getClientRects().length&&!document.querySelector('dialog.ps-funding[open]'))
+        open({...row,최고가:['conflict','stale'].includes(doc.status)?null:row.최고가,원문분석:doc});
+    };
     return el;
   }
   window.addEventListener('pagehide',()=>document.querySelector('dialog.ps-funding[open]')?.close());

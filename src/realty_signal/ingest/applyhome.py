@@ -4,7 +4,7 @@ odcloud ApplyhomeInfoDetailSvc:
   - getAPTLttotPblancDetail : 공고 단위 (단지·지역·일정·사업주체)
   - getAPTLttotPblancMdl    : 주택형(평형)별 분양가·공급세대·특공유형  (관리번호로 join)
 
-주택형별 분양가(Mdl)는 단지 상세와 개인 조건에 맞는 공고를 조회할 때만 가져온다.
+주택형별 분양가(Mdl)는 단지 상세·개인 조건 조회와 공개 공고문 납부표 검산에 사용한다.
 """
 
 from __future__ import annotations

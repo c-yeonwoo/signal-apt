@@ -1212,6 +1212,7 @@
   #loanDlg input { min-height:44px; min-width:0; font-size:16px; }
   #view-presale { padding:var(--section-gap) var(--page-inset); height:calc(100dvh - var(--hh,70px) - var(--subnav-h,0px)); }
   .ps-funding { width:min(760px,94vw); padding:0; max-height:90dvh; overscroll-behavior:contain; font-size:var(--type-body); line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; }
+  .ps-location { color:var(--accent); font-size:var(--type-small); font-weight:600; margin-bottom:8px; overflow-wrap:anywhere; }
   .ps-funding::backdrop { background:rgb(12 32 30 / 44%); }
   .ps-funding .pf-head { position:sticky; inset:0 0 auto; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
   .ps-funding h2 { font-size:20px; margin:0; letter-spacing:-.025em; }
@@ -5163,6 +5164,7 @@ function _laSourceLabel(x){
     x.source_conflict?'원천 정보 불일치':''].filter(Boolean).join(' · ');
 }
 function _laAddress(x){
+  if(x['유형']==='청약'&&x.ref?.['주소'])return x.ref['주소'];
   const parts=[x['시도'],x['지역'],x['동']].filter(v=>typeof v==='string'&&v.trim());
   return (parts.join(' ')||'주소 확인 필요')+(x['동출처']==='직접 입력'?' (직접 입력)':'');
 }
@@ -5385,8 +5387,9 @@ function renderAllListings(){
         ${caseNo}
         <div class="la-detail-actions">${action}</div>`;
     },
-    coord:x=>(x['lat']&&x['lng'])?[x['lat'],x['lng']]:null,
-    geoq:x=>`${x['지역']||''} ${x['단지명']||''}`,
+    coord:x=>(x['유형']!=='청약'&&x['lat']&&x['lng'])?[x['lat'],x['lng']]:null,
+    notice:x=>x['유형']==='청약'?x.ref:null,
+    geoq:x=>x['유형']==='청약'?null:`${x['지역']||''} ${x['단지명']||''}`,
     regionOf:x=>x['지역'],
     color:x=>_LA_COLOR[x['유형']]||'#94a3b8',
     groupKey:x=>{ const id=x['유형']==='일반매물'?x.ref?.hanbang_complex_id:
@@ -5409,7 +5412,8 @@ function renderAllListings(){
         right:`<span class="la-price"><b>${amount}</b><span>${area}${coverage}</span></span>`,
         sub:`<span class="la-address">${esc(_laAddress(first))}</span>`};
     },
-    label:x=>`<b>${x['단지명']}</b><br>${_SALE_TYPES.includes(x['유형'])?qsAreaLabel(x.ref||{}):x['유형']} · ${_eok(x['총액'])}<br>${esc(_laSourceLabel(x))}`,
+    label:x=>x['유형']==='청약'?'<b>'+esc(x['단지명'])+'</b><br>청약 · '+esc(x['지표값']||'공고 확인'):
+      `<b>${esc(x['단지명'])}</b><br>${_SALE_TYPES.includes(x['유형'])?qsAreaLabel(x.ref||{}):x['유형']} · ${_eok(x['총액'])}<br>${esc(_laSourceLabel(x))}`,
   });
 }
 // ===== 재사용 좌우 분할 지도 컴포넌트 (Leaflet + CartoDB dark) =====
@@ -5555,7 +5559,9 @@ function toggleSaleMap(){
     const st=_ms.laMap;
     if(!st?.map)return;
     st.map.invalidateSize?.();
-    if(!st._vpLocked && Object.keys(st.coords||{}).length) st.map.fitBounds(Object.values(st.coords),{maxZoom:15,padding:[24,24]});
+    if(st.sel!=null&&st.noticePoints?.[st.sel]&&st.markers[st.sel]){
+      void _focusPinOnly('laMap',st.sel,st._selectionGen);
+    }else if(!st._vpLocked && Object.keys(st.coords||{}).length) st.map.fitBounds(Object.values(st.coords),{maxZoom:15,padding:[24,24]});
   });
 }
 function applyViewportFilter(mapId, opts){
@@ -5638,7 +5644,7 @@ async function mapSplit(listId, mapId, items, opt){
   st._selectionGen=(st._selectionGen||0)+1;
   st.listLimit=60;
   const keepView=!!st._vpLocked;   // 필터·데이터 재로드 시에도 사용자가 옮겨 둔 화면 유지
-  if(mapId==='laMap' && st.sel!=null){
+  if((mapId==='laMap'||mapId==='psMap') && st.sel!=null){
     const key=st.items?.[st.sel]?.key;
     const next=key?items.findIndex(item=>item.key===key):-1;
     st.sel=next<0?null:next;
@@ -5650,6 +5656,7 @@ async function mapSplit(listId, mapId, items, opt){
   if(st.clusterLayer){ st.map.removeLayer(st.clusterLayer); st.clusterLayer=null; }
   else new Set(Object.values(st.markers||{})).forEach(mk=>st.map.removeLayer(mk));
   st.markers={};
+  st.noticePoints={};
   const coords={}, need=[], fb=new Set(); opt._fb=fb;
   items.forEach((it,i)=>{ const c=opt.coord&&opt.coord(it); if(c&&c[0]) coords[i]=c;
     else if(opt.geoq){ const q=opt.geoq(it); if(q) need.push({i,q}); } });
@@ -5682,7 +5689,13 @@ async function mapSplit(listId, mapId, items, opt){
       if(gen!==_ms[mapId]._mapSplitGen) return;
       let changed=false;
       need.forEach(n=>{ if(r.coords[n.q]){ coords[n.i]=r.coords[n.q]; fb.delete(n.i); changed=true; } });
-      if(changed){ plotPins(mapId, items, coords, opt, {keepView:mapId!=='laMap'||!!st._vpLocked}); applyViewportFilter(mapId); }
+      if(changed){
+        // A late batch of other listing pins must not close or recenter a selected notice.
+        const selected=st.sel, notice=selected!=null&&opt.notice?.(items[selected]);
+        plotPins(mapId,items,coords,opt,{keepView:!!notice||mapId!=='laMap'||!!st._vpLocked});
+        if(!notice)applyViewportFilter(mapId);
+        else if(st.markers[selected])void _focusPinOnly(mapId,selected,st._selectionGen);
+      }
     }catch(e){}
   }
 }
@@ -5937,7 +5950,9 @@ function plotPins(mapId, items, coords, opt, opts){
     const color=multi?'var(--accent)':(opt.color&&opt.color(it))||'var(--accent)';
     const isfb=group.some(j=>fb.has(j)), size=multi?28:16;
     const icon=L.divIcon({className:'',html:`<div class="mpin${multi?' group':''}${isfb?' fb':''}" style="background:${color}">${multi?group.length>99?'99+':group.length:''}</div>`,iconSize:[size,size],iconAnchor:[size/2,size/2]});
-    const lbl=opt.label(it)+(isfb?`<br><span style="color:#94a3b8;font-size:11px">※ 위치 근사</span>`:'');
+    const loc=st.noticePoints?.[i];
+    const place=loc?'<br>'+esc(loc.address)+'<br><b>'+(loc.precision==='area'?'지역 중심 · 사업지 위치 미확인':loc.precision==='site'?'LH 사업지 안내 위치':'공고 주소 기준')+'</b>':'';
+    const lbl=opt.label(it)+place+(isfb?`<br><span style="color:#94a3b8;font-size:11px">※ 위치 근사</span>`:'');
     const popup=multi?`<b>${esc(it['단지명']||'매물 묶음')}</b> · ${group.length}개 매물<br><span style="font-size:11px;color:var(--dim)">같은 단지명·표시 좌표 묶음 · 개별 매물을 선택하세요</span>
       ${group.slice(0,8).map(j=>{const item=items[j], price=opt.popupPrice?opt.popupPrice(item):item['총액'];
         return `<button type="button" class="btn" data-listing-i="${j}" style="display:block;margin-top:5px;width:100%;text-align:left">${esc(opt.popupKind||item['유형']||'매물')} · ${price!=null?_eok(price):'가격 미확인'}${item['평형']?` · ${esc(item['평형'])}평`:''}</button>`;}).join('')}
@@ -5972,7 +5987,54 @@ function plotPins(mapId, items, coords, opt, opts){
 // 핀 포커스: 핀 없으면 즉시 지오코딩→생성 후, 지도 중앙 + 반경 ~2.5km(zoom 14)
 async function _focusPinOnly(mapId,i,selectionGen){
   const st=_ms[mapId]; if(!st) return;
-  if(!st.markers[i] && st.opt && st.opt.geoq && st.items){   // 청약 등 미지오코딩 단지 on-demand
+  const notice=st.opt?.notice?.(st.items?.[i]);
+  if(notice){
+    const old=st.markers[st.sel];
+    if(old&&st.sel!==i){old.closePopup();old.getElement()?.querySelector('.mpin')?.classList.remove('sel');}
+    st.sel=i;
+    const det=document.getElementById(st.listId)?.querySelector('.ms-row[data-i="'+i+'"]')?.nextElementSibling;
+    const note=det?.querySelector('.ps-location')||document.createElement('div');
+    note.className='ps-location';note.setAttribute('role','status');
+    if(!note.isConnected)det?.prepend(note);
+    note.textContent='공고 주소 확인 중…';
+    let loc=st.noticePoints?.[i];
+    if(!loc&&notice['관리번호']&&notice['공고번호']){
+      const params=new URLSearchParams({house:notice['관리번호'],notice:notice['공고번호']});
+      try{
+        for(let attempt=0;attempt<4;attempt++){
+          const response=await fetch('/api/presale/location?'+params);
+          if(!response.ok)break;
+          loc=await response.json();
+          if(st._selectionGen!==selectionGen||_ms[mapId]!==st)return;
+          if(loc?.status!=='pending')break;
+        }
+      }catch{}
+    }
+    if(st._selectionGen!==selectionGen||_ms[mapId]!==st)return;
+    const [lat,lng]=Array.isArray(loc?.point)?loc.point:[];
+    if(loc?.status!=='ready'||!Number.isFinite(lat)||!Number.isFinite(lng)||lat<33||lat>39||lng<124||lng>132||
+       !['address','area','site'].includes(loc.precision)){
+      note.textContent='공고 주소를 지도에서 특정하지 못했습니다. '+(notice['주소']||'공고문에서 주소를 확인하세요.');
+      st.map.closePopup?.();
+      return;
+    }
+    note.textContent=(loc.precision==='area'?'지역 중심 · 사업지 위치 미확인 · ':loc.precision==='site'?'LH 사업지 · ':'공고 주소 · ')+loc.address;
+    if(!st.markers[i]){
+      (st.noticePoints??={})[i]=loc;
+      st.coords[i]=loc.point;
+      plotPins(mapId,st.items,st.coords,st.opt,{keepView:true});
+    }
+    const canvas=document.getElementById(mapId);
+    if(mapId==='laMap'&&!canvas.offsetWidth){
+      const reveal=document.createElement('button');reveal.type='button';reveal.className='btn';
+      reveal.textContent='지도에서 보기';reveal.onclick=()=>toggleSaleMap();
+      note.append(' ',reveal);return;
+    }
+    st.map.invalidateSize?.({pan:false,animate:false});
+    if(mapId==='psMap'&&window.matchMedia('(max-width:700px)').matches)
+      canvas.scrollIntoView({block:'nearest'});
+  }
+  if(!notice&&!st.markers[i] && st.opt && st.opt.geoq && st.items){   // 청약 등 미지오코딩 단지 on-demand
     const q=st.opt.geoq(st.items[i]);
     if(q){ try{ const r=await (await fetch('/api/geocode',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({queries:[q],max_miss:1})})).json();
@@ -5986,10 +6048,11 @@ async function _focusPinOnly(mapId,i,selectionGen){
   if(mk){ st2._suppressCtaUntil=Date.now()+1500; st2.sel=i;
     const show=()=>{ if(st2._selectionGen!==selectionGen) return;
       mk.openPopup(); const e=mk.getElement(); if(e){const d=e.querySelector('.mpin'); d&&d.classList.add('sel');} };
+    if(notice)st2.map.setView(mk.getLatLng(),st2.noticePoints[i].precision==='area'?13:16,{animate:false});
     if(st2.clusterLayer){
       if(!st2.clusterLayer.hasLayer(mk)) st2.clusterLayer.addLayer(mk);
       st2.clusterLayer.zoomToShowLayer(mk,show);
-    } else { st2.map.setView(mk.getLatLng(),14,{animate:true}); show(); }
+    } else { if(!notice)st2.map.setView(mk.getLatLng(),14,{animate:true}); show(); }
   } }
 async function focusPin(mapId,i){ await selectMsRow(mapId, i); }
 // ===== 범용 대출계산기 (경매/급매/청약/재건축 공통) =====
@@ -6674,12 +6737,13 @@ function psShowMatches(data,preview){
     if(proof){
       const note=document.createElement('div');
       note.className='ps-meta';
-      note.textContent=(doc?.options?.length===1?'분양가 ':'층별 최저가 ')+formatManwon(proof['최저가'])+' · '+
+      note.textContent=(doc?.status==='auto'?'원문 자동 분석 · ':'')+(doc?.options?.length===1?'분양가 ':'층별 최저가 ')+formatManwon(proof['최저가'])+' · '+
         (proof['정정일']?proof['정정일']+' 정정 · ':'')+proof['확인일']+' 확인 ';
       try{
         const url=new URL(proof.url);
         if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port){
           const link=document.createElement('a');
+          if(doc?.status==='auto')url.hash='page='+proof['쪽'];
           link.href=url.href;link.target='_blank';link.rel='noreferrer noopener';
           link.textContent=(proof['정정일']?'정정공고 ':'모집공고 ')+proof['쪽']+'쪽';
           note.append(link);
@@ -6859,6 +6923,18 @@ function psRenderCalendar(rows){
     article.append(step,name,meta);
     const actions=document.createElement('div');actions.className='ps-actions';
     actions.innerHTML=psNoticeLink(r)+watchBtn(psKey(r),r.legacy_key?[r.legacy_key]:[]);
+    if(r['관리번호']&&r['공고번호']){
+      const locate=document.createElement('button');locate.className='btn';locate.type='button';
+      locate.textContent='지도·분양가 보기';
+      locate.onclick=()=>{
+        psFocusedKey=psKey(r);
+        if(_ms.psMap){_ms.psMap._vpLocked=false;_ms.psMap.sel=null;}
+        psSetMode(false);
+        if(_ms.psMap?.items?.length===1&&psKey(_ms.psMap.items[0])===psFocusedKey)
+          void selectMsRow('psMap',0);
+      };
+      actions.prepend(locate);
+    }
     article.append(actions);agenda.append(article);
   }
 }
@@ -6920,7 +6996,7 @@ function renderPresale(){
         <span>입주 ${esc(r['입주예정']||'–')}</span><span>총 ${r['총세대']?Number(r['총세대']).toLocaleString():'–'}세대</span></div>
         <div style="margin-top:7px">${psNoticeLink(r)} ${watchBtn(psKey(r),r.legacy_key?[r.legacy_key]:[])}</div>
         <div id="${id}" style="margin-top:7px;color:var(--dim)">평형별 분양가 불러오는 중…</div>`; },
-    geoq:r=>r['주소']||null,
+    notice:r=>r,
     regionOf:r=>r['지역'],
     color:r=>r['상태']==='접수중'?'#16a34a':r['상태']==='접수예정'?'var(--accent)':'#94a3b8',
     label:r=>`<b>${esc(r['단지명'])}</b><br>${esc(r['지역']||'')} · ${psStatusBadge(r['상태'],r.stale?null:r['Dday'])}`,

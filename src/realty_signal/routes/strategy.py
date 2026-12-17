@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
@@ -90,6 +92,24 @@ def plan_matches(request: Request):
     if not plan:
         raise HTTPException(404, "저장된 조건이 없습니다.")
     return discover(Strategy.model_validate(plan))
+
+
+@router.get("/api/presale/location")
+def presale_location(request: Request, house: str = Query(pattern=r"^[0-9]{1,20}$"),
+                     notice: str = Query(pattern=r"^[0-9]{1,20}$")):
+    from realty_signal.services.presale_location import locate
+    _plan_key(request)
+    return JSONResponse(locate(house, notice), headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/api/presale/document")
+def presale_document(request: Request, source: Literal["APT", "Remndr", "OPT"],
+                     house: str = Query(pattern=r"^[0-9]{1,20}$"),
+                     notice: str = Query(pattern=r"^[0-9]{1,20}$"),
+                     model: str = Query(pattern=r"^[0-9]{1,10}$")):
+    from realty_signal.services.presale_documents import lookup
+    _plan_key(request)
+    return JSONResponse(lookup(source, house, notice, model), headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/presale/peers")
