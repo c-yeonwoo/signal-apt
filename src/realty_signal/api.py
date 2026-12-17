@@ -367,8 +367,13 @@ def _release_inventory():
                 report["kb_identity_verified"], dict(counts))
     primary = issued_performance.report(kb)
     for result in (primary, primary["early"]):
+        groups = [{k: v for k, v in group.items() if k != "cohorts"} for group in result["groups"]]
+        for group in result["groups"]:
+            if group["method_count"] > 1:
+                log.warning("issued cohorts horizon=%s grade=%s rows=%s", result["horizon"],
+                         group["grade"], json.dumps(group["cohorts"]))
         log.warning("issued audit asof=%s horizon=%s groups=%s excluded=%s invalid_detail=%s",
-                    result["asof"], result["horizon"], json.dumps(result["groups"], ensure_ascii=False),
+                    result["asof"], result["horizon"], json.dumps(groups, ensure_ascii=False),
                     result["excluded"], result["invalid_detail"])
 
 

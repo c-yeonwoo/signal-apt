@@ -32,11 +32,9 @@ def evaluate(kb, records=None, *, horizon=12):
                 and code[:5] not in INCHEON_RETIRED_CODES}
     latest = kb.last_date.date()
     seen, omitted = set(), Counter()
-    samples = defaultdict(list)
-    weeks = defaultdict(set)
+    samples = defaultdict(lambda: defaultdict(list))
     awaiting = Counter()
     due, reasons = {}, Counter()
-    methods = defaultdict(set)
     observations = {}
     prices = kb.long[kb.long.metric == "sale_change"]
     for day, region, value in prices[["date", "region", "value"]].itertuples(index=False, name=None):
@@ -97,24 +95,40 @@ def evaluate(kb, records=None, *, horizon=12):
             omitted["incomplete"] += 1
             continue
         direction = DIRECTION[grade]
-        samples[grade].append((value, value * direction > 0,
-                               sum(p * direction > 0 for p in peers) / len(peers)))
-        weeks[grade].add(base)
-        methods[grade].add(tuple(str(row.get(k) or "") for k in ("version", "config_hash", "guard_version")))
+        method = tuple(row.get(k) for k in ("version", "config_hash", "guard_version"))
+        if not all(isinstance(v, str) and v.strip() for v in method):
+            method = None
+        samples[grade][method].append((base, value, value * direction > 0,
+                                       sum(p * direction > 0 for p in peers) / len(peers)))
+
     groups = []
     for grade in DIRECTION:
-        values = samples[grade]
-        n = len(values)
-        show = n >= 10 and len(weeks[grade]) >= 3 and len(methods[grade]) == 1
-        groups.append({"grade": LABELS[grade], "evaluated": n, "waiting": awaiting[grade],
-                       "weeks": len(weeks[grade]), "method_count": len(methods[grade]),
-                       "first_due": due[grade].isoformat() if grade in due else None,
-                       "hit_pct": round(100 * sum(x[1] for x in values) / n, 1) if show else None,
-                       "peer_pct": round(100 * sum(x[2] for x in values) / n, 1) if show else None,
-                       "mean_change_pct": round(sum(x[0] for x in values) / n, 2) if show else None})
+        by_method = samples[grade]
+        starts = {row[0] for rows in by_method.values() for row in rows}
+        # Never pool unlike rules. Only expose start dates, counts and eligible aggregates.
+        cohorts = []
+        for method, rows in by_method.items():
+            weeks = {row[0] for row in rows}
+            n = len(rows)
+            show = method is not None and n >= 10 and len(weeks) >= 3
+            cohorts.append({
+                "from": min(weeks).isoformat(), "through": max(weeks).isoformat(),
+                "identified": method is not None, "evaluated": n, "weeks": len(weeks),
+                "hit_pct": round(100 * sum(row[2] for row in rows) / n, 1) if show else None,
+                "peer_pct": round(100 * sum(row[3] for row in rows) / n, 1) if show else None,
+                "mean_change_pct": round(sum(row[1] for row in rows) / n, 2) if show else None,
+            })
+        cohorts.sort(key=lambda c: (c["through"], c["from"]), reverse=True)
+        groups.append({
+            "grade": LABELS[grade], "evaluated": sum(c["evaluated"] for c in cohorts),
+            "waiting": awaiting[grade], "weeks": len(starts), "method_count": len(cohorts),
+            "first_due": due[grade].isoformat() if grade in due else None, "cohorts": cohorts,
+            **{k: cohorts[0][k] if len(cohorts) == 1 else None
+               for k in ("hit_pct", "peer_pct", "mean_change_pct")},
+        })
     return {"groups": groups, "asof": latest.isoformat(), "excluded": dict(omitted),
             "invalid_detail": dict(reasons), "horizon": horizon,
-            "protocol": f"first-issue-next-monday-{horizon}w-v2"}
+            "protocol": f"first-issue-next-monday-{horizon}w-v3"}
 
 
 def report(kb):

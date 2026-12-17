@@ -1560,6 +1560,8 @@
 #scoreDlg details {border-top:1px solid var(--line)}
 #scoreDlg .issue-row {padding:10px 0;font-variant-numeric:tabular-nums}
 #scoreDlg .issue-row+.issue-row {border-top:1px solid var(--line)}
+#scoreDlg .issue-row details {border:0;margin-top:4px}
+#scoreDlg .issue-row summary {padding:6px 0;color:var(--accent)}
 #scoreDlg .issue-count {display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
 #scoreDlg .issue-row small {display:block;color:var(--dim);font-size:13px;margin-top:3px}
 </style>
@@ -8262,13 +8264,18 @@ async function showIssued(){
     if(!response.ok)throw Error();
     const data=await response.json();
     if(run!==issuedGeneration)return;
+    const metrics=g=>g.hit_pct==null?'':`<div>방향 일치 <b>${_btPct(g.hit_pct)}</b> · 주변 지역 ${_btPct(g.peer_pct)} · 평균 가격 변화 ${_btPct(g.mean_change_pct)}</div>`;
     const rows=groups=>groups.map(g=>{
-      const metrics=g.hit_pct==null?'':`<div>방향 일치 <b>${_btPct(g.hit_pct)}</b> · 주변 지역 ${_btPct(g.peer_pct)} · 평균 가격 변화 ${_btPct(g.mean_change_pct)}</div>`;
+      const breakdown=g.cohorts?.length>1?`<details><summary>판정 방식별로 보기</summary>${g.cohorts.map((c,i)=>
+        `<div class="issue-row"><b>${c.identified?'방식 '+(i+1):'계산 기준 미확인'} · ${c.evaluated}건</b>
+          <small>시작일 ${esc(c.from)}${c.from===c.through?'':' ~ '+esc(c.through)} · ${c.weeks}개 주차</small>
+          ${metrics(c)||(c.identified?'<small>비율 공개에 필요한 표본이 부족합니다.</small>':'')}</div>`).join('')}</details>`:'';
       const withheld=g.method_count>1?'판정 방식이 달라 비율을 합산하지 않았습니다.':
+        g.cohorts?.[0]?.identified===false?'계산 기준을 확인할 수 없어 비율을 표시하지 않습니다.':
         g.evaluated&&g.hit_pct==null?'평가 표본을 더 모으고 있습니다.':'';
       const due=g.first_due?`다음 평가에 필요한 KB 기준일 ${esc(g.first_due)}`:'';
-      return `<div class="issue-row"><div class="issue-count"><b>${esc(g.grade)}</b><span>평가 ${g.evaluated}건 (${g.weeks}개 주차) · 대기 ${g.waiting}건</span></div>${metrics}
-        ${withheld||due?`<small>${[withheld,due].filter(Boolean).join(' ')}</small>`:''}</div>`;
+      return `<div class="issue-row"><div class="issue-count"><b>${esc(g.grade)}</b><span>평가 ${g.evaluated}건 (${g.weeks}개 주차) · 대기 ${g.waiting}건</span></div>${metrics(g)}
+        ${withheld||due?`<small>${[withheld,due].filter(Boolean).join(' ')}</small>`:''}${breakdown}</div>`;
     }).join('');
     const exclusions=x=>`보류·비방향 ${x.non_directional||0}건 · 정정 ${x.revision||0}건 · 지역·발행 기준 제외 ${x.invalid||0}건 · 주간 자료 또는 비교 지역 부족 ${x.incomplete||0}건`;
     host.innerHTML=`<h4>실제 발행한 신호 · 12주 평가</h4>
