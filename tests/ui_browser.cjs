@@ -20,7 +20,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     let entranceChosen=false, tradeEnriched=false, regionReport=null, comparisonReport=null, occupancyChecked=false, commuteChecked=false;
     let generalRefreshCooldown=false, buildingUnavailable=false, costsVerified=false;
     let serverClientVersion='synthetic-v1';
-    let regionReportFailures=0, seriesFailures=0;
+    let regionReportFailures=0, seriesFailures=0, holdTrade=null;
     page.on('pageerror', e=>errors.push(e.message));
     await page.route('**/*', async route=>{
       const url=new URL(route.request().url());
@@ -103,6 +103,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
            exclusive_m2:area===59?58.59:84.63,floor:area===59?12:8,collected_at:'2026-10-01'}]}});
       }
       if(decoded.startsWith('/api/region-trade-prices/')){
+        if(holdTrade)await holdTrade;
         const region=decoded.endsWith('1115000000')?'옆구':'테스트구';
         const area=Number(url.searchParams.get('area'));
         return route.fulfill({json:area===59
@@ -325,6 +326,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         data.partial_failures=['trade_cache_unavailable'];
       if(url.pathname==='/api/v2/listings/report') {
         const key=url.searchParams.get('key');
+        if(key==='일반매물:floor-12')data.subject.floor=12;
         if(key==='일반매물:stale-report') data.subject.stale=true;
         if(key==='일반매물:conflict-report') data.subject.source_conflict=true;
         if(key==='일반매물:thin-report') data.price.표본수=2;
@@ -663,6 +665,14 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#atlasSample > b').filter({hasText:'5억원'}).waitFor();
     assert.equal(await currentPrice.textContent(),'59㎡ · 5억원');
     assert.equal(await mode(59).getAttribute('aria-pressed'),'true');
+    let releaseTrade;
+    holdTrade=new Promise(resolve=>{releaseTrade=resolve;});
+    await page.locator('.district-row').filter({hasText:'동작구'}).click();
+    await page.locator('#atlasSample').getByText(/동작구 59㎡ · 실거래 조회 중/).waitFor();
+    assert.match(await currentPrice.textContent(),/조회 중/);
+    holdTrade=null;
+    releaseTrade();
+    await page.locator('#atlasSample').getByText(/동작구 59㎡ · 표본 부족/).waitFor();
     await mode(84).click();
     await mode(0).click();
     await page.locator('#atlasSample').waitFor({state:'hidden'});
@@ -752,6 +762,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#districtAsks button').getByText(/58.59㎡/).waitFor();
     await page.locator('#districtAsks button').click();
     await page.locator('#hcHomes').getByText(/한방 호가/).waitFor();
+    assert.deepEqual(await page.evaluate(()=>[saleDistrict.code,saleArea]),['11140',59]);
     await page.locator('.tabs [data-group="home"]').click();
     if(await district.getAttribute('aria-expanded')!=='true')await district.click();
     await page.locator('[data-area="84"]').click();
@@ -915,7 +926,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#groupSubnav').isVisible(),false);
     const navWidth=await page.evaluate(()=>document.documentElement.scrollWidth);
     assert(navWidth<=360,`browse navigation overflows mobile viewport: ${navWidth}`);
-    await page.evaluate(()=>{_focusRegion='<img src=x onerror=alert(1)>'; renderListingFocus();});
+    await page.evaluate(()=>{saleDistrict=null; _focusRegion='<img src=x onerror=alert(1)>'; renderListingFocus();});
     assert.equal(await page.locator('#listingFocus img').count(),0);
     assert.equal(await page.locator('#listingFocus').getByRole('button',{name:/전체 보기/}).count(),1);
     await page.locator('#listingFocus').getByRole('button',{name:/전체 보기/}).click();
@@ -1004,6 +1015,52 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       listings:[],asof:'2026-09-28',meta:{private_access:false,
         general_scope:{failed_regions:1,page_limited_regions:2}}}));
     assert.equal(await page.locator('#laSourceScope').isVisible(),false,'guests must not see private coverage');
+    // Repeat the actual home → list → report → comparison path with a warm cache.
+    await page.evaluate(()=>{
+      const base={유형:'일반매물',단지명:'한방테스트단지',지역:'테스트구',시도:'서울',지역코드:'11140',총액:50000};
+      const listings=[4,12,18].map(floor=>({...base,key:'일반매물:floor-'+floor,
+        ref:{전용면적:floor===18?84.79:59,층:floor,hanbang_complex_id:'test'}}));
+      _laCache.set(_SALE_TYPES.join(','),{at:Date.now(),data:{listings,meta:{private_access:true}}});
+      _laSel=new Set(['경매']); _laSaleFilter='urgent';
+      _mtRegionChoice.laMtFilter=[JSON.stringify(['서울','옆구'])];
+      window.__splitBeforeJourney=mapSplit;
+      mapSplit=window.__realSplit;
+      brief.scope='서울'; brief.selected=null;
+    });
+    await page.locator('.tabs [data-group="home"]').click();
+    await district.click();
+    await page.locator('#districtDetail [data-area="59"]').click();
+    await page.locator('#districtListings').click();
+    assert.deepEqual(await page.locator('#laTypeChips [aria-pressed=true]').allTextContents(),['매매']);
+    assert.equal(await page.locator('#laMtFilter .mt-region-summary').textContent(),'서울 테스트구');
+    assert.match(await page.locator('#listingFocus').textContent(),/59㎡ ±5㎡/);
+    assert.equal(await page.locator('#laUrgentQuick').getAttribute('aria-pressed'),'false');
+    await page.locator('#laList .ms-group-head').click();
+    const offers=page.locator('#laList .ms-row:visible');
+    assert.equal(await offers.count(),2);
+    await offers.filter({hasText:/12층/}).click();
+    await page.locator('#laList .ms-detail:visible [data-report-key]').click();
+    await page.locator('#v2Funds').click();
+    await page.locator('#hcResult table').first().waitFor();
+    assert.match(await page.locator('#hcHomes').textContent(),/5억원.*전용 59㎡ · 12층/);
+    assert.equal(homeInputs.at(-1).homes[0].price,50000);
+    await page.locator('#hcSale').click();
+    assert.match(await page.locator('#listingFocus').textContent(),/서울 테스트구.*59㎡/);
+    assert.equal(await page.evaluate(()=>_ms.laMap.items.length),2);
+    await page.locator('#listingFocus').getByRole('button',{name:'매매 면적 필터 해제'}).click();
+    assert.equal(await page.evaluate(()=>_ms.laMap.items.length),3);
+    assert.match(await page.locator('#listingFocus').textContent(),/서울 테스트구/);
+    await page.locator('.tabs [data-group="home"]').click();
+    await page.locator('#districtDetail [data-area="84"]').click();
+    await page.locator('#districtListings').click();
+    await offers.filter({hasText:/84.79㎡.*18층/}).waitFor();
+    assert.equal(await offers.count(),1);
+    await page.locator('#listingFocus').getByRole('button',{name:/전체 보기/}).click();
+    await page.evaluate(()=>{
+      manualHomes.length=0; renderHomeComparison();
+      mapSplit=window.__splitBeforeJourney; delete _ms.laMap;
+      _laCache.clear(); document.getElementById('laResults').classList.remove('list-only');
+    });
     // Blocked map library and an exception during initialization must both
     // leave the real listing renderer and keyboard-operated detail usable.
     for(const width of [360,1280]){
@@ -1090,7 +1147,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.deepEqual(await page.evaluate(()=>window.__budgetItems.map(x=>x.key)),['1','2']);
     assert.equal(await page.locator('#laMoreFilters').isVisible(),false);
     assert.equal(await page.locator('#laPriceQuick').isVisible(),true);
-    assert.match(await page.locator('#laPriceQuickLabel').textContent(),/매매 예산 ±10% · 6.3억 ~ 7.7억/);
+    assert.match(await page.locator('#laPriceQuickLabel').textContent(),/매매 예산 ±10% · 6억 3,000만원 ~ 7억 7,000만원/);
     for(const width of [180,360,620,1280]){
       await page.setViewportSize({width,height:800});
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`budget chip must fit ${width}px`);
@@ -1223,7 +1280,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.evaluate(()=>{window.__generalRows=[]; mapSplit=(listId,mapId,items,opt)=>{
       window.__generalRows=items; document.getElementById(listId).innerHTML=opt.summary(items[0]).nm+opt.detail(items[0]);
     }; switchTab('general');});
-    await page.getByText('한방테스트단지').waitFor();
+    await page.locator('#view-general').getByText('한방테스트단지').waitFor();
     assert(calls.includes('/api/general-listings'));
     assert.match(await page.locator('#hbStatus').textContent(),/전체 매물 아님/);
     assert.equal(await page.locator('#view-general .watch-btn').count(),1);
