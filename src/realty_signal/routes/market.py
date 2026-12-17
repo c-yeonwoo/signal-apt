@@ -178,6 +178,7 @@ def meta():
         "last_date": str(kb.last_date.date()),
         "signal_config_version": cfg_meta.get("version", "v1"),
         "signal_guard_version": GUARD_VERSION,
+        "rotation_revision": ".".join(map(str, md.rotation_revision())),
         "zones": {
             "jeonse_supply": jeonse_zones,
             "buyer_demand_buy": c.demand_buy,

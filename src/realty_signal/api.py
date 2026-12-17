@@ -265,10 +265,11 @@ async def _auto_refresh_loop():
         from realty_signal.ingest import external
         return external.hank_due()
 
-    from realty_signal.services import complex_prefetch, flow_observations, presale_documents
+    from realty_signal.services import complex_prefetch, flow_observations, presale_documents, tier_rotation
     specs = [
         ("complex_prefetch", complex_prefetch.run, 3600),
         ("cycle_seoul", flow_observations.refresh, 86400),
+        ("tier_rotation", tier_rotation.refresh, 3600),
         ("redev_zones", _refresh_zones_job, 86400),
         ("redev_candidates", _refresh_redev_job, 3600),
         ("kb", _refresh_kb_if_due, 6*3600),
@@ -293,7 +294,7 @@ async def _auto_refresh_loop():
         while True:
             try:
                 await asyncio.to_thread(jobs.run, name, fn, interval=interval,
-                                        retry=900 if name == "presale_documents" else 3600,
+                                        retry={"presale_documents": 900, "tier_rotation": 180}.get(name, 3600),
                                         expedite=(name == "complex_prefetch" and first) or
                                                  (name == "kb" and _kb_due_now()) or
                                                  (name == "hanbang" and bool(config.personal_listing_email())
@@ -322,9 +323,9 @@ def _seed_if_missing():
     """
     pk = config.public_data_key()
     if (pk and config.odsay_analysis_approved() and config.odsay_cache_approved()
-            and store.load_localities().empty):          # 저평가·급지
+            and store.load_localities().empty):          # 교통 기반 저평가
         try:
-            log.warning("localities 없음 — 저평가·급지 빌드 중(수 분)…")
+            log.warning("localities 없음 — 교통 기반 저평가 빌드 중(수 분)…")
             store.build_localities()
         except Exception as e:  # noqa: BLE001
             log.error("localities 시딩 실패: %s", e)
@@ -2498,6 +2499,9 @@ def cycle(region: str = "서울"):
     if not result:
         return {"region": region, "phase": None, "status": "unavailable",
                 "reason": "국면을 계산할 주간 매매 자료가 부족합니다."}
+    from realty_signal.services.tier_rotation import summaries
+    if len(code) == 10 and kb.identity_verified and code.startswith(("11", "41", "28")):
+        result["rotation"] = summaries(md.rotation(), region, code)
     return {**result, "region_id": "kb:" + code if code and kb.identity_verified else None}
 
 

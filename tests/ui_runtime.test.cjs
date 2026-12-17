@@ -766,6 +766,9 @@ test('market snapshot revalidates date and guard revision without refetching sta
   assert.equal(calls.filter(x=>x.startsWith('/api/')).length,15);
   await ctx.loadData(true);
   assert.equal(calls.filter(x=>x.startsWith('/api/')).length,19);
+  payload['/api/meta']={...payload['/api/meta'],rotation_revision:'new-prices'};
+  await ctx.loadData();
+  assert.deepEqual(calls.filter(x=>x.startsWith('/api/')).slice(19), ['/api/meta','/api/meta','/api/signals','/api/regime','/api/macro']);
 });
 
 test('only transient read errors retry with bounded backoff while the same view is still visible', async () => {

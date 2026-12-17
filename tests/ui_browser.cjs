@@ -89,14 +89,22 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           confirmed_after:2,previous:-.025,recent:.06};
         const volume={activity:'활발',ratio:1.25,start:'202606',end:'202608',total:375,baseline_total:1200,
           checked_on:'2026-10-10',source:'서울부동산정보광장'};
+        const rotation=(asof,held=false)=>(held?['수도권']:['서울','수도권']).map((scope,i)=>{
+          const seoul=scope==='서울', rises=seoul?[-.43,.75,1.22,1.56,2]:[.46,2.18,2.03,.58,-.12];
+          return {scope,asof,status:held?'historical':'ready',n_regions:seoul?25:82,
+            start:'202606',end:'202608',gap:seoul?1.62:-1,local_tier:region==='테스트구'?'EB'[i]:null,
+            tier_avgs:rises.map((avg_rise,k)=>({급지:'ABCDE'[k],avg_rise})),
+            volume:{...volume,n_regions:seoul?25:74,ratio:seoul ? .615 : .803},
+            warning:seoul?{level:3,label:'복합 경고',volume_low:true}:{level:0,label:'역전 없음',volume_low:false}};
+        });
         if(region==='테스트구'){
-          return route.fulfill({json:{region,region_id:'kb:1114000000',status:'ready',asof:'2026-09-28',
+          return route.fulfill({json:{region,region_id:'kb:1114000000',status:'ready',asof:'2026-09-28',rotation:rotation('2026-09-28'),
             phase:market.phase,market:{...market,candidate:'상승기',count:2},early,volume,price:{weekly}}});
         }
         return route.fulfill({json:region==='서울'?
-          {region,status:'ready',phase:market.phase,market,early,volume,asof:'2026-09-21',
+          {region,status:'ready',phase:market.phase,market,early,volume,asof:'2026-09-21',rotation:rotation('2026-09-21'),
             phase_basis:{recent:-.04,previous:-.096,previous_count:26},price:{mom:.06,accel:.034,weekly},
-            demand:{now:82,dir:'회복'}}:{region,status:'held',phase:null,asof:'2026-05-10'}});
+            demand:{now:82,dir:'회복'}}:{region,status:'held',phase:null,asof:'2026-05-10',rotation:rotation('2026-05-10',true)}});
       }
       if(decoded==='/api/district-atlas'){
         const area=Number(url.searchParams.get('area')),price=area===59?50000:80000;
@@ -551,7 +559,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       window.addEventListener('hashchange',routeFromHash);
     });
     await page.getByText('호가단지',{exact:true}).waitFor();
-    await page.route('**/api/cycle?*',route=>route.fulfill({json:{status:'held',phase:null,
+    await page.route('**/api/cycle?*',route=>route.fulfill({json:{region:'서울',status:'held',phase:null,
       observed_phase:'상승기',asof:'2026-10-01',reason:'KB 주간 자료를 다시 확인해야 합니다.'}}));
     await page.evaluate(()=>{
       document.getElementById('cycleGraph').innerHTML='<svg></svg>';
@@ -567,9 +575,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const region=new URL(route.request().url()).searchParams.get('region');
       if(region==='서울'){
         await new Promise(resolve=>setTimeout(resolve,120));
-        return route.fulfill({json:{status:'ready',phase:'상승기',asof:'2026-10-12',reasons:[]}});
+        return route.fulfill({json:{region,status:'ready',phase:'상승기',asof:'2026-10-12',reasons:[]}});
       }
-      return route.fulfill({json:{status:'held',phase:null,observed_phase:'관망',
+      return route.fulfill({json:{region,status:'held',phase:null,observed_phase:'관망',
         asof:'2026-10-01',reason:'경기 자료 확인 필요'}});
     });
     await page.evaluate(async()=>{
@@ -647,6 +655,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#briefCycle h3').innerText(),/서울.*가격 하락폭 축소/);
     assert.match(await page.locator('#briefCycle figcaption').innerText(),/아파트 매매가격지수.*전주 대비/s);
     assert.match(await page.locator('#briefCycle .brief-lead').textContent(),/현재 시장 · 최근 12회.*조기 변화상승.*거래량활발.*1.25배/);
+    const rotationLines=page.locator('#briefCycle .tier-line');
+    assert.equal(await rotationLines.count(),2);
+    assert.match(await rotationLines.first().textContent(),/서울 25구.*3단계 · 복합 경고.*-0.43%.*[+]2.00%.*거래 위축/);
+    assert.match(await rotationLines.last().textContent(),/수도권 전체.*역전 없음.*거래량 0.803배/);
+    assert(await rotationLines.evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1)));
     // Exercise matched, held and out-of-scope areas using the shipped district boundaries.
     await page.evaluate(geo=>{
       window.__atlasSaved={allSignals,_uvGeo};
@@ -707,12 +720,18 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#briefScopes').getByText('경기',{exact:true}).click();
     await page.locator('#briefCycle').getByText(/새 주간 자료/).waitFor();
     assert.equal(await page.locator('#briefCycle svg').count(),0);
+    assert.equal(await rotationLines.count(),1);
+    assert.match(await rotationLines.first().textContent(),/수도권 전체.*당시 역전 없음/);
+    assert.equal(await rotationLines.first().getAttribute('data-level'),'past');
     assert.equal(await page.locator('#districtAtlas').isVisible(),false);
     await page.locator('#briefScopes').getByText('서울',{exact:true}).click();
     await page.locator('#briefCycle svg').waitFor();
     await page.locator('#briefCycle button').click();
     await page.locator('#cycleGraph svg').waitFor();
     assert.equal(await page.locator('#cycleGraph rect').count(),12);
+    assert.equal(await page.locator('#cycleNow .tier-bands > div').count(),10);
+    await page.locator('#cycleNow .tier-help summary').click();
+    assert.match(await page.locator('#cycleNow .tier-help').innerText(),/3단계 · 복합 경고.*80% 미만/);
     assert.match(await page.locator('#cycleNow').textContent(),/-0.096%.*-0.040%/);
     assert.match(await page.locator('#cycleNow').textContent(),/현재 시장하락폭 축소.*조기 변화상승.*거래량활발.*375건/);
     assert.match(await page.locator('#cyclePhases').textContent(),/거래가 위축.*2회부터.*35일/);
@@ -2430,7 +2449,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     await page.locator('#signalFlow .flow-rows').waitFor();
     assert.match(await page.locator('#signalFlow').textContent(),/현재 시장하락폭 축소.*상승 확인 중 · 2\/4회.*조기 변화상승.*1.25배/);
+    assert.match(await page.locator('#signalFlow .tier-grid').textContent(),/서울 25구테스트구 · 하.*수도권 전체테스트구 · 중상/);
     await page.locator('#signalFlow button').click();
+    await page.locator('#cycleNow .tier-selected').first().waitFor();
+    assert.deepEqual(await page.locator('#cycleNow .tier-selected span').allTextContents(),['하','중상']);
     await page.locator('#cycleNow').getByText(/테스트구 · 가격 하락폭 축소/).waitFor();
     assert.equal(await page.locator('#cycleRegion').inputValue(),'테스트구');
     await page.keyboard.press('Escape');
@@ -2438,7 +2460,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const host=document.getElementById('signalFlow');
       await showRegionFlow(host,{region:'테스트구',region_id:'kb:1111000000'});
     });
-    assert.doesNotMatch(await page.locator('#signalFlow').textContent(),/하락폭 축소|1.25배/);
+    assert.doesNotMatch(await page.locator('#signalFlow').textContent(),/하락폭 축소|1.25배|복합 경고/);
     await page.evaluate(async()=>{
       const host=document.getElementById('signalFlow');
       const saved=requestFlow;

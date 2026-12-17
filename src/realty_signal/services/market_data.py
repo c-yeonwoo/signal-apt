@@ -6,9 +6,11 @@ api.py 의 @lru_cache 헬퍼를 분리해 라우터·엔진이 공유한다.
 from __future__ import annotations
 
 import json
+import time
 from functools import lru_cache
 
-from realty_signal import store
+from realty_signal import db, store
+from realty_signal.time_kst import today_kst
 from realty_signal.signals.engine import SignalConfig, evaluate
 
 SIDO_LABELS = {"11": "서울", "26": "부산", "27": "대구", "28": "인천", "29": "광주",
@@ -71,16 +73,56 @@ def current_region_identity(ref: str) -> dict | None:
 
 
 @lru_cache(maxsize=1)
+def _rotation_stamps(tick):
+    from realty_signal.services import tier_rotation as tr
+    return (db.kv_ts(tr.KEY), db.kv_ts(tr.HISTORY), db.kv_ts(tr.cycle_volume.SEOUL_KEY))
+
+
+def rotation_revision():
+    return (today_kst(), *_rotation_stamps(int(time.monotonic() // 10)))
+
+
+@lru_cache(maxsize=2)
+def _rotation(revision):
+    from realty_signal.services import tier_rotation as tr
+    import sqlite3
+
+    try:
+        return tr.build(kb(), revision[0])
+    except (KeyError, TypeError, ValueError, AttributeError, sqlite3.Error, OverflowError):
+        # A damaged optional cache must not prevent basic signals from loading.
+        return {}
+
+
+def rotation():
+    return _rotation(rotation_revision())
+
+
 def regime():
-    from realty_signal.signals.regime import compute_regime
-    codes = json.loads(store.CODES_FILE.read_text(encoding="utf-8")) if store.CODES_FILE.exists() else {}
-    return compute_regime(kb(), store.load_localities(), codes)
+    """Metro ranks for existing maps/filters. No price rotation alters a buyer grade."""
+    from realty_signal.services.tier_rotation import summaries
+    scopes = rotation()
+    metro = scopes.get("수도권", {})
+    return {**metro, "regions": metro.get("regions", {}), "scopes": summaries(scopes),
+            "phase": metro.get("warning", {}).get("label") if metro.get("status") == "ready" else None}
 
 
-@lru_cache(maxsize=1)
 def signals_df():
+    return _signals_df(rotation_revision())
+
+
+@lru_cache(maxsize=2)
+def _signals_df(revision):
+    ranks = _rotation(revision).get("수도권", {}).get("regions", {})
     return evaluate(kb(), signal_config(), store.load_supply(), store.load_macro(),
-                    store.load_volumes(), regime())
+                    store.load_volumes(), {"regions": ranks})
+
+
+def clear_rotation():
+    _rotation_stamps.cache_clear()
+    _rotation.cache_clear()
+    _signals_df.cache_clear()
+    assessed_signal_labels.cache_clear()
 
 
 @lru_cache(maxsize=1)
@@ -144,8 +186,7 @@ def clear_caches() -> None:
     from realty_signal.signals.engine import clear_backtest_caches
 
     kb.cache_clear()
-    signals_df.cache_clear()
-    regime.cache_clear()
+    clear_rotation()
     backtest.cache_clear()
     codes_nospace.cache_clear()
     alert_track_record.cache_clear()
