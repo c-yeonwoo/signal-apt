@@ -150,6 +150,25 @@
     return content ? `<section class="lr-highlights" aria-label="매물의 근거와 주의점">${content}</section>` : '';
   }
 
+  function priceBandFacts(item, price) {
+    const band = price?.['가격대'];
+    if (!listingTradeSampleReady(price) || item.stale || item.source_conflict) return '';
+    if (!band) {
+      const why = price['입력층'] == null ? '층을 확인하지 못해 전체 층과 비교했어요.'
+        : price['표본수'] < 5 ? '거래가 5건 미만이라 가격대 해석에 주의하세요.'
+        : '단지명·준공연도 일치와 최근 여러 달의 거래가 더 필요해요.';
+      return `<p class="v2-muted">비교 근거 제한 · ${why}</p>`;
+    }
+    const screen = item.price_screen;
+    const reasons = screen?.candidate && !item.refresh_failed && !item.refresh_due && !item.degraded
+      ? (screen.reasons || []).map(esc).join(' · ') : '';
+    return `<div class="lr-band">
+      <span>${esc(band['준공연도'])}년 준공 · ${esc(price['입력층'])}층 기준 위아래 2층 · ${esc(band['거래월수'])}개월에 걸친 거래</span>
+      <b>가운데 50% 가격대 · ${money(band['하단'])} ~ ${money(band['상단'])}</b>
+      ${reasons ? `<p><strong>가격차 후보</strong> · 실거래 하위 25% 경계보다 낮고 중앙값보다 5% 이상 낮아요. ${reasons}. 매도 사유와 수리비를 확인하세요.</p>` : ''}
+    </div>`;
+  }
+
   function listingTradeFacts(price) {
     if (!listingTradeSampleReady(price)) {
       return `<p class="v2-muted">${esc(price?.['이유'] || '같은 단지·전용면적의 최근 거래 근거가 부족합니다.')}</p>`;
@@ -535,6 +554,7 @@
             ? '<b>원천별 호가가 달라 확인이 필요해요</b><p class="v2-muted">현재 판매 가격을 확인하기 전에는 가격 차이를 계산하지 않습니다.</p>'
             : listingPriceSummary(price, report.partial_failures, item.stale)}</div>
           ${listingPriceChart(item, price)}
+          ${priceBandFacts(item, price)}
           ${listingTradeSampleReady(price) ? `<h4 class="lr-data-title">${item.stale || item.source_conflict ? '참고 자료 · 현재 호가 비교 아님' : '국토부 동일 조건 거래'}</h4>${listingTradeFacts(price)}` : ''}
           </section>`;
       const actionItems = isAuction ? [

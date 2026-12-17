@@ -393,7 +393,15 @@ def sale_version(request: Request):
 @router.get("/api/listings/all")
 def listings_all(request: Request, types: str = "경매,급매,청약", view: str = "full"):
     from realty_signal import api as app_api
-    return app_api.listings_all(request, types, view)
+    data = app_api.listings_all(request, types, view)
+    if view != "card":
+        return data
+    # The map payload already consists of JSON values. Avoid recursively encoding
+    # thousands of nested dictionaries twice on every authenticated map visit.
+    try:
+        return app_api.SafeJSONResponse(data, headers={"Cache-Control": "private, no-store"})
+    except TypeError:
+        return data  # FastAPI handles non-native values such as dates.
 
 
 @router.get("/api/listing-analysis")

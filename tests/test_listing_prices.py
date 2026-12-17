@@ -125,6 +125,12 @@ def test_list_report_and_discovery_endpoints_share_cached_evidence(monkeypatch):
     assert listed.status_code == 200
     assert build_calls[:2] == [({"일반매물"}, True), ({"일반매물", "급매", "찐매물"}, True)]
     listed_rows = {r["key"]: r for r in listed.json()["listings"]}
+    compact = client.get("/api/listings/all", params={"types": "일반매물", "view":"card"})
+    assert compact.status_code == 200 and compact.headers["cache-control"] == "private, no-store"
+    for card in compact.json()["listings"]:
+        complete = listed_rows[card["key"]]["price_comparison"]
+        assert "안내" in complete and "안내" not in card["price_comparison"]
+        assert card["price_comparison"]["호가차이율"] == complete["호가차이율"]
     prices = {key: r["price_comparison"] for key, r in listed_rows.items()}
     assert [prices[r["key"]]["호가차이율"] for r in rows] == [0, -10]
     for r in rows:
@@ -283,3 +289,66 @@ def test_report_cash_matches_compare_and_holds_when_evidence_missing(monkeypatch
     for key, value in [("stale", True), ("source_conflict", True), ("지역식별상태", "held"), ("ref", {})]:
         home = {**row(95), key: value}
         assert report()["finance"] is None
+
+
+def _priced_home():
+    this_month = today_kst().replace(day=1)
+    previous = (this_month - timedelta(days=1)).strftime("%Y-%m")
+    samples = [{"층": 8, "거래월": previous if i < 2 else this_month.strftime("%Y-%m"),
+                "가격": val, "준공연도": 2006}
+               for i, val in enumerate((41000, 48000, 50000, 52000, 71000))]
+    data = {**detail(), "exact_name": True}
+    data["평형별"][0]["비교거래"].update(건수=5, 층별표본=samples)
+    home = asking_row("target", 47500, fetched_at=time.time())
+    home["ref"]["층"] = 8
+    peers = [asking_row(str(i), 50000, fetched_at=time.time()) for i in range(3)]
+    return data, home, peers
+
+
+def test_price_band_and_candidate_match_the_report_without_forcing_a_sale_label():
+    data, home, peers = _priced_home()
+    db.kv_set("complex:11350:비교단지", data)
+    item = listing_prices.attach([home], cohort_rows=[home, *peers])[0]
+    band = item["price_comparison"]["가격대"]
+    assert band == {"하단":48000, "상단":52000, "거래월수":2, "준공연도":2006}
+    assert item["price_screen"]["candidate"] and item["유형"] == "일반매물"
+    report = property_analysis.build(item, data)
+    assert report["listing"]["price_screen"] == item["price_screen"]
+    assert report["price"] == item["price_comparison"]
+    assert property_analysis.build(item, None)["listing"]["price_screen"] is None
+    assert not listing_prices.attach([home], cohort_rows=peers[:2])[0].get("price_screen")
+    drop = {"상태":"수집호가인하관측","현재호가":47500,"이전호가":50000}
+    assert property_analysis.build({**home, "price_reduction":drop}, data)["listing"]["price_screen"]
+    drop["현재호가"] = 47000
+    assert not property_analysis.build({**home,"price_reduction":drop},data)["listing"]["price_screen"]
+
+
+@pytest.mark.parametrize("case", ["above_cut", "not_below_quartile", "wrong_year", "missing_year",
+                                  "one_month", "floor", "missing_floor", "stale", "preserved",
+                                  "degraded", "refresh_failed", "fuzzy", "peer_other_area"])
+def test_price_screen_rejects_weak_evidence(case):
+    data, home, peers = _priced_home()
+    samples = data["평형별"][0]["비교거래"]["층별표본"]
+    if case == "above_cut":
+        home["총액"] += 1
+    elif case == "not_below_quartile":
+        samples[1]["가격"] = 47500
+    elif case in ("wrong_year","missing_year"):
+        samples[0]["준공연도"] = 2009 if case == "wrong_year" else None
+    elif case == "one_month":
+        for s in samples:
+            s["거래월"] = samples[0]["거래월"]
+    elif case == "floor":
+        samples[0]["층"] = 11
+    elif case == "missing_floor":
+        home["ref"]["층"] = None
+    elif case == "fuzzy":
+        data["exact_name"] = False
+    elif case == "peer_other_area":
+        peers[0]["ref"]["전용면적"] = 84
+    else:
+        home[case] = True
+    db.kv_set("complex:11350:비교단지", data)
+    item = listing_prices.attach([home], cohort_rows=peers)[0]
+    assert not item.get("price_screen")
+    assert not property_analysis.build(item, data)["listing"]["price_screen"]

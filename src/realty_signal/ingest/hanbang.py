@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -119,6 +120,7 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
     seen, listings = set(), []
     withdrawn = set()
     complete = False
+    skipped = 0
     for page in range(1, max_pages + 1):
         if page > 1:
             time.sleep(0.25)
@@ -131,7 +133,13 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
             "ctpv": 0, "sgg": 0, "emd": 0,
         }
         try:
-            groups = _request("/mptl/atlfsl/atlfslList", payload)["data"]
+            try:
+                groups = _request("/mptl/atlfsl/atlfslList", payload)["data"]
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+                if isinstance(exc, urllib.error.HTTPError) and exc.code not in (502, 503, 504):
+                    raise
+                time.sleep(1)
+                groups = _request("/mptl/atlfsl/atlfslList", payload)["data"]
             if not isinstance(groups, dict) or not all(isinstance(g, list) for g in groups.values()):
                 raise ValueError("매물 목록 형식이 예상과 다릅니다")
             batch = [raw for group in groups.values() for raw in group]
@@ -148,7 +156,8 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                         continue
                     if not raw.get("atlfslKndCd") or not raw.get("dlngSeCd") or (
                             raw.get("atlfslKndCd") == "01" and raw.get("dlngSeCd") == "A1"):
-                        raise ValueError("매매 필수 정보 누락")
+                        # Do not lose the rest of the district to one incomplete listing.
+                        skipped += 1
                     continue
                 if item["hanbang_id"] not in seen:
                     fresh[item["hanbang_id"]] = item
@@ -164,15 +173,18 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                               "withdrawn": sorted(withdrawn), "ok": True, "pages": page - 1, "complete": False,
                               "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
                               "capped": False, "interrupted": True}
+        if not fresh and not listings and skipped:
+            raise ValueError("매매 필수 정보 누락")
         listings.extend(fresh.values())
         seen.update(fresh)
         if raw_count < page_size:
             complete = True
             break
     return [r for r in listings if r["hanbang_id"] not in withdrawn], {
-                      "withdrawn": sorted(withdrawn), "ok": True, "pages": page, "complete": complete,
+                      "withdrawn": sorted(withdrawn), "ok": True, "pages": page, "complete": complete and not skipped,
+                      "interrupted": bool(skipped), "skipped": skipped,
                       "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
-                      "capped": not complete}
+                      "capped": not complete and not skipped}
 
 
 def fetch_region_with_status(lat: float, lng: float, *, max_pages: int = MAX_PAGES,

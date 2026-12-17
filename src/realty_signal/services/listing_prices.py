@@ -27,6 +27,7 @@ def _asking_group(row):
     if (row.get("유형") not in SALE_KINDS or source not in _SOURCE_COMPLEX_FIELDS
             or type(complex_id) not in (str, int) or not complex_id or row.get("지역식별상태") != "matched"
             or row.get("source_conflict") or row.get("stale") or row.get("degraded")
+            or row.get("refresh_failed") or row.get("preserved") or row.get("refresh_due")
             or not isinstance(code, str) or len(code) != 5 or not code.isdigit()
             or not isfinite(area) or area <= 0 or row.get("price_kind") != "asking"):
         return None
@@ -111,4 +112,9 @@ def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[d
         comparison = quote_check.assess_listing(detail, property_analysis.snapshot(row))
         out.append({**row, "price_comparison": comparison})
     out = listing_price_history.attach(out)
-    return _attach_asking_comparison(out, cohort_rows if cohort_rows is not None else rows)
+    result = _attach_asking_comparison(out, cohort_rows if cohort_rows is not None else rows)
+    for row in result:
+        price = row.get("price_comparison") or {}
+        if price.get("가격대"):
+            row["price_screen"] = quote_check.price_screen(price, property_analysis.snapshot(row))
+    return result

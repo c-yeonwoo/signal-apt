@@ -86,3 +86,12 @@ def test_last_trade_uses_contract_day_not_upstream_order(monkeypatch):
     ] if base == cx._TRADE else [])
     row = cx.fetch_complex("11110", "테스트", "synthetic")["평형별"][0]
     assert row["최근매매"] == 60000
+
+
+def test_build_year_is_from_the_record_and_never_later_than_the_contract(monkeypatch):
+    monkeypatch.setattr(cx, "today_kst", lambda: date(2026, 9, 27))
+    rows = [item(dealingGbn="중개거래",floor="7",buildYear=y) for y in ["2006", "", "2027"]]
+    detail = cx._aggregate("테스트", rows, [])
+    samples = detail["평형별"][0]["비교거래"]["층별표본"]
+    assert detail["exact_name"] and [s["준공연도"] for s in samples] == [2006, None, None]
+    assert not cx._aggregate("테스트1", rows, [])["exact_name"]
