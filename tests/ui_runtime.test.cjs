@@ -769,6 +769,18 @@ test('market snapshot revalidates date and guard revision without refetching sta
   payload['/api/meta']={...payload['/api/meta'],rotation_revision:'new-prices'};
   await ctx.loadData();
   assert.deepEqual(calls.filter(x=>x.startsWith('/api/')).slice(19), ['/api/meta','/api/meta','/api/signals','/api/regime','/api/macro']);
+  let refreshed=0;
+  ctx.document.body={classList:{contains:name=>name==='tab-dashboard'}};
+  ctx.renderMarketBrief=()=>{};
+  ctx.loadDashboard=()=>refreshed++;
+  payload['/api/meta']={...payload['/api/meta'],kb_revision:123};
+  await ctx.loadData();
+  assert.equal(refreshed,1);
+  await ctx.loadData();
+  assert.equal(refreshed,1);
+  payload['/api/meta']={...payload['/api/meta'],last_date:'2026-10-05'};
+  await ctx.loadData();
+  assert.equal(refreshed,2);
 });
 
 test('only transient read errors retry with bounded backoff while the same view is still visible', async () => {
@@ -898,6 +910,18 @@ test('stale weekly observations do not appear as this week signal changes', asyn
   await ctx._loadWeekly();
   assert.match(wrap.innerHTML,/등급 변화 없음/);
   assert.deepEqual(events,['comeback','seen']);
+});
+
+test('KB release day distinguishes a checked, partial and failed publication', () => {
+  const ctx=vm.createContext({esc:String});
+  vm.runInContext(extract('function weeklyObservationCurrent(d){','function _moverRow(m){'),ctx);
+  const stale={as_of:'2026-12-07',stale_days:11,kb_window:{asof:'2026-12-07',current:false}};
+  const banner=state=>ctx._staleBanner({...stale,publication:{state,checked_kst:'12.18 00:39'}});
+  assert.match(banner('waiting'),/발표 대기.*12.18 00:39.*30분/);
+  assert.match(banner('partial'),/기준일.*이전 기록/);
+  assert.match(banner('failed'),/수집 실패.*15분/);
+  assert.doesNotMatch(banner('failed'),/발표 대기/);
+  assert.equal(ctx._staleBanner({...stale,kb_window:{asof:stale.as_of,current:true}}),'');
 });
 
 test('raw weekly BUY is historical when current safety assessment is held', async () => {

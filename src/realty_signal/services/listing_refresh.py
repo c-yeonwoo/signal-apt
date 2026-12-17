@@ -28,10 +28,10 @@ def schedule_market() -> None:
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return
     from realty_signal import api
-    _enqueue("kb", api._kb_due_now, api._refresh_kb_if_due, interval=6 * 3600)
+    _enqueue("kb", api._kb_due_now, api._refresh_kb_if_due, interval=6 * 3600, retry=api.KB_RETRY)
 
 
-def _enqueue(name, due, refresh, *, interval):
+def _enqueue(name, due, refresh, *, interval, retry=3600):
     from realty_signal import jobs
     with _lock:
         now = time.monotonic()
@@ -48,8 +48,8 @@ def _enqueue(name, due, refresh, *, interval):
     def run():
         try:
             # Same names as the scheduler: concurrent requests/workers share a lease
-            # and a failed source keeps its one-hour retry clock.
-            jobs.run(name, refresh, interval=interval, retry=3600, expedite=True)
+            # and a failed source keeps its retry clock.
+            jobs.run(name, refresh, interval=interval, retry=retry, expedite=True)
         finally:
             with _lock:
                 _running.discard(name)

@@ -46,6 +46,8 @@ def weekly_change(request: Request):
         try:
             from realty_signal import api as app_api
             out["kb_fetch"] = app_api.kb_fetch_health()
+            if out.get("as_of") and not out.get("kb_window", {}).get("current"):
+                out["publication"] = app_api.kb_publication(out["as_of"], app_api.today_kst())
         except Exception:  # noqa: BLE001 — 부가 정보라 실패해도 본문은 낸다
             pass
         # 자리를 비운 동안 놓친 것 — '이번 주 변화' 는 직전 1주만 보므로 따로 계산한다

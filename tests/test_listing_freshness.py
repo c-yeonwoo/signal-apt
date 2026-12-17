@@ -104,4 +104,4 @@ def test_market_read_refresh_uses_same_kb_job_and_does_not_wait(monkeypatch):
     assert len(threads) == 1 and not refreshed
     threads[0]()
     assert refreshed == [True]
-    assert jobs_called == [("kb", {"interval": 21600, "retry": 3600, "expedite": True})]
+    assert jobs_called == [("kb", {"interval": 21600, "retry": 900, "expedite": True})]

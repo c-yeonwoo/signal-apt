@@ -12,4 +12,5 @@ def kb_window(asof: date, today: date) -> dict:
     limit = (release - asof).days - 1 if release else MAX_KB_OBSERVATION_AGE_DAYS
     age = (today - asof).days
     return {"asof": asof.isoformat(), "age_days": age, "max_age_days": limit,
+            "release_day": today == release,
             "next_release": release.isoformat() if release else None, "current": 0 <= age <= limit}

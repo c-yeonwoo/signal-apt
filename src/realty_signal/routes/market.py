@@ -176,6 +176,7 @@ def meta():
         "regions": kb.regions,
         "metrics": [{"key": k, "label": _METRIC_LABEL.get(k, k)} for k in kb.metrics],
         "last_date": str(kb.last_date.date()),
+        "kb_revision": db.kv_ts("last_kb_fetch"),
         "signal_config_version": cfg_meta.get("version", "v1"),
         "signal_guard_version": GUARD_VERSION,
         "rotation_revision": ".".join(map(str, md.rotation_revision())),
@@ -211,7 +212,7 @@ def freshness(request: Request):
     candidates = db.kv_get("health:redev_candidates", max_age=7200) or {}
     sources = [
         {"key": "signal", "label": "시장 시그널 (KB 매매·전세·수급)", "asof": last_date,
-         "ts": db.kv_ts("last_kb_fetch"), "cycle": "주 1회 자동 · 관측 지연 시 6시간마다 확인",
+         "ts": db.kv_ts("last_kb_fetch"), "cycle": "발표일에는 새 조사일까지 30분 간격 확인 · 이후 지연 시 6시간 간격",
          "note": "KB국민은행 주간 시계열로 전세수급·매수우위·매매모멘텀·국면을 산출. 기준일이 곧 분석 기준입니다."},
         {"key": "trade", "label": "국토부 실거래", "ts": db.kv_max_ts("complex:"),
          "cycle": "우선 단지 매일 갱신 · 최대 7일 캐시", "prefetch_state": trade_state,
@@ -269,6 +270,7 @@ def freshness(request: Request):
                             "collision_sensitive": [name for name in ("중구", "인천 중구")
                                                     if name in kb_data.regions and not kb_data.identity_verified]},
             # 수집이 멈췄을 때 '왜' 를 화면이 말할 수 있어야 한다. 로그를 볼 수 없는 사용자도 본다.
+            "publication": app_api.kb_publication(last_date, today_kst()),
             "kb_fetch": app_api.kb_fetch_health()}
 
 

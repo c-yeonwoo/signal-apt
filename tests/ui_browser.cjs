@@ -104,7 +104,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         return route.fulfill({json:region==='서울'?
           {region,status:'ready',phase:market.phase,market,early,volume,asof:'2026-09-21',rotation:rotation('2026-09-21'),
             phase_basis:{recent:-.04,previous:-.096,previous_count:26},price:{mom:.06,accel:.034,weekly},
-            demand:{now:82,dir:'회복'}}:{region,status:'held',phase:null,asof:'2026-05-10',rotation:rotation('2026-05-10',true)}});
+            demand:{now:82,dir:'회복'}}:{region,status:'held',phase:null,asof:'2026-05-11',rotation:rotation('2026-05-11',true),
+            publication:{state:'waiting',checked_kst:'05.22 09:10'}}});
       }
       if(decoded==='/api/district-atlas'){
         const area=Number(url.searchParams.get('area')),price=area===59?50000:80000;
@@ -718,7 +719,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await heldDistrict.textContent(),/판단 보류/);
     assert.doesNotMatch(await heldDistrict.textContent(),/강력매수|0.200/);
     await page.locator('#briefScopes').getByText('경기',{exact:true}).click();
-    await page.locator('#briefCycle').getByText(/새 주간 자료/).waitFor();
+    await page.locator('#briefCycle').getByText(/KB 주간 발표 대기.*05.22 09:10.*30분/).waitFor();
+    await page.locator('#briefCycle button').click();
+    await page.locator('#cycleNow').getByText('KB 주간 발표 대기',{exact:true}).waitFor();
+    assert.match(await page.locator('#cycleNow').textContent(),/월요일.*금요일/);
+    await page.keyboard.press('Escape');
     assert.equal(await page.locator('#briefCycle svg').count(),0);
     assert.equal(await rotationLines.count(),1);
     assert.match(await rotationLines.first().textContent(),/수도권 전체.*당시 역전 없음/);

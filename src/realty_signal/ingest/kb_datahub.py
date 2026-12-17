@@ -12,12 +12,15 @@ tidy long(date, region, metric, value) 형태를 반환한다.
 from __future__ import annotations
 
 import json
+import math
+from datetime import date
 import urllib.parse
 import urllib.request
 
 import pandas as pd
 
 from realty_signal.ingest.kb_weekly import KBWeekly
+from realty_signal.time_kst import today_kst
 
 
 def _parse_date(s: str) -> pd.Timestamp:
@@ -87,6 +90,50 @@ def _change_rows(
     return rows
 
 
+class IncompleteRelease(ValueError):
+    """The published week is missing an input or went backwards."""
+
+
+def latest_sale_date() -> date:
+    """One public price request. Ignore empty future columns in the calendar."""
+    rows = _change_rows("01", "sale_change")
+    latest = {}
+    for day, region, _, value in rows:
+        if region in ("전국", "서울", "경기", "인천") and math.isfinite(value):
+            latest[region] = max(day.date(), latest.get(region, date.min))
+    if len(latest) != 4 or len(set(latest.values())) != 1 or latest["전국"] > today_kst():
+        raise IncompleteRelease("KB sale dates do not agree")
+    return latest["전국"]
+
+
+def validate_release(kb: KBWeekly, *, previous: KBWeekly | None = None,
+                     not_before: date | None = None) -> None:
+    """Do not publish a new maximum date from just one early endpoint."""
+    if kb.long.empty or not kb.identity_verified or not kb.codes:
+        raise IncompleteRelease("missing weekly data")
+    day = kb.last_date.date()
+    if (day > today_kst() or (not_before and day < not_before)
+            or (previous and day < previous.last_date.date())):
+        raise IncompleteRelease("inconsistent weekly date")
+    latest = kb.long[kb.long.date == kb.last_date]
+    pairs = {(row.region, row.metric) for row in latest.itertuples() if math.isfinite(row.value)}
+    metrics = {"sale_change", "jeonse_change", "buyer_superiority", "buyer_demand", "jeonse_supply"}
+    if not all((name, metric) in pairs for name in ("전국", "서울", "경기", "인천") for metric in metrics):
+        raise IncompleteRelease("weekly price and demand releases do not agree")
+    if previous and previous.identity_verified:
+        # Include the Seoul north/south and metro survey groups. Only require
+        # pairs actually reported last week, never discontinued historical rows.
+        def active_inputs(data):
+            fresh = data.long[data.long.date == data.last_date]
+            return {(code, row.metric) for row in fresh.itertuples()
+                    if row.metric in metrics and math.isfinite(row.value)
+                    and (code := data.codes.get(row.region))
+                    and code[:2] in ("11", "41", "28", "1A", "1B", "1T")}
+
+        if not active_inputs(previous) <= active_inputs(kb):
+            raise IncompleteRelease("weekly regional coverage incomplete")
+
+
 def fetch_macro() -> dict:
     """거시지표: 전국 아파트 주택구매력지수 + 주택담보대출금리 (월간, 키 불필요).
 
@@ -154,4 +201,6 @@ def fetch(expand_sudogwon: bool = True) -> KBWeekly:
     long = pd.DataFrame(rows, columns=["date", "region", "metric", "value"])
     # 시군구가 광역과 이름이 겹치지 않으나, 혹시 모를 중복(date·region·metric) 제거
     long = long.drop_duplicates(subset=["date", "region", "metric"], keep="last")
-    return KBWeekly(long=long, codes=codes, identity_verified=True)
+    kb = KBWeekly(long=long, codes=codes, identity_verified=True)
+    validate_release(kb)
+    return kb
