@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from realty_signal import auction, config, store
@@ -19,20 +22,38 @@ def _scenario_listing(listing_id: str):
     """저장 매물 또는 이미 수집된 행크 목록 카드. 상세 페이지를 새로 수집하지 않는다."""
     lst = auction.get(listing_id)
     if lst is not None:
-        return lst, "manual"
+        return lst, "manual", {}
     if not listing_id.startswith("hank:"):
-        return None, None
+        return None, None, {}
     from realty_signal.ingest import external
 
     card = next((item for item in external.read_hank_cards() if item.get("id") == listing_id), None)
     if card is None:
-        return None, None
+        return None, None, {}
     return auction.Listing(
         id=listing_id, 사건번호=card.get("사건번호") or "",
         단지명=card.get("단지명") or "경매 물건", region=card.get("region") or "",
         감정가=card.get("감정가") or 0, 최저매각가=card.get("최저매각가"),
         입찰기일=card.get("입찰기일") or "", 전용면적=0,
-    ), "hank"
+    ), "hank", {k: card.get(k) for k in ("주소", "특수조건", "유찰횟수", "status")}
+
+
+def _terms_version(lst, source, extra):
+    # Compare only case terms and calculation inputs. Never fingerprint the
+    # occupants, free-text notes or private rights documents.
+    fields = ("id", "사건번호", "단지명", "region", "감정가", "최저매각가", "입찰기일",
+              "입찰보증금", "유찰횟수", "전용면적", "인수보증금", "미납관리비", "수리비",
+              "낙찰가", "낙찰일", "매도가", "월임대료", "임대보증금")
+    terms = {key: getattr(lst, key) for key in fields}
+    terms.update(source=source, extra=extra, rights_ready=_rights_ready(lst))
+    return hashlib.sha256(json.dumps(terms, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _rights_ready(lst):
+    rights = lst.권리분석 or {}
+    analysis = rights.get("분석") or {}
+    return (lst.인수보증금 is not None and rights.get("조사완료") is True
+            and analysis.get("확인필요") is False and analysis.get("인수합계") == lst.인수보증금)
 
 
 @router.get("/api/auction/buy-regions")
@@ -76,18 +97,18 @@ def auction_listings():
 
 @router.get("/api/auction/calc/{listing_id}")
 def auction_calc(listing_id: str):
-    lst, source = _scenario_listing(listing_id)
+    lst, source, extra = _scenario_listing(listing_id)
     if lst is None:
         raise HTTPException(404, "listing not found")
-    rights = lst.권리분석 or {}
-    analysis = rights.get("분석") or {}
-    rights_ready = (lst.인수보증금 is not None and rights.get("조사완료") is True
-                    and analysis.get("확인필요") is False
-                    and analysis.get("인수합계") == lst.인수보증금)
+    from realty_signal.auction_bid_engine import review_timing
+
     return {
         "listing": auction.public_fields(lst),
         "source": source,
-        "rights_ready": rights_ready,
+        "rights_ready": _rights_ready(lst),
+        "terms_version": _terms_version(lst, source, extra),
+        "timing_note": review_timing(lst),
+        "special_condition": extra.get("특수조건"),
         "recommend": {"상태": "needs_review", "입찰가": None,
                       "사유": ["목적별 입찰 시뮬레이터에서 현금·세금·권리 근거를 입력하세요."]},
         "table": [],
@@ -99,9 +120,15 @@ def auction_scenario(listing_id: str, data: dict = Body(...)):
     """저장 없는 목적별 계산. 사용자 가정은 검증된 정책·대출로 승격하지 않는다."""
     from realty_signal.auction_bid_engine import evaluate
 
-    lst, source = _scenario_listing(listing_id)
+    lst, source, extra = _scenario_listing(listing_id)
     if lst is None:
         raise HTTPException(404, "listing not found")
+    current = _terms_version(lst, source, extra)
+    if "terms_version" in data and data["terms_version"] != current:
+        raise HTTPException(409, "기일·최저매각가 등 물건 조건이 바뀌었습니다. 새 조건을 확인해 주세요.")
+    # Older clients can still model costs, but cannot assert current terms.
+    if "terms_version" not in data:
+        data = {**data, "court_checks": {}}
     try:
         if lst.전용면적 <= 0:
             from realty_signal.auction_bid_engine import _number
@@ -227,7 +254,6 @@ def auction_delete(request: Request, listing_id: str):
 def auction_refresh_market(request: Request):
     if err := deps.require_admin(request):
         return err
-    import json
     config.load_env()
     key = config.public_data_key()
     codes = json.loads(store.CODES_FILE.read_text(encoding="utf-8")) if store.CODES_FILE.exists() else {}
@@ -241,7 +267,6 @@ def auction_refresh_one_market(request: Request, listing_id: str):
         return err
     if auction.get(listing_id) is None:
         raise HTTPException(404, "listing not found")
-    import json
     config.load_env()
     key = config.public_data_key()
     codes = json.loads(store.CODES_FILE.read_text(encoding="utf-8")) if store.CODES_FILE.exists() else {}

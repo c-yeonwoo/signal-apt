@@ -320,3 +320,58 @@ def test_parse_route_works_without_ai_key(client, monkeypatch):
     d = client.post("/api/auction/parse", json={"text": PASTE}).json()
     assert d["ok"] and d["source"] == "rule"
     assert d["parsed"]["사건번호"] == "2024타경51234"
+
+
+@pytest.mark.parametrize("patch", [
+    {"입찰기일": "2028-03-02"}, {"최저매각가": 45000}, {"입찰보증금": 10880},
+    {"인수보증금": 123}, {"낙찰일": "2026-09-05"}, {"전용면적": 84.9},
+])
+def test_scenario_requires_current_terms_after_case_change(client, patch):
+    lid = client.listing.id
+    url = f"/api/auction/scenario/{lid}"
+    calc = f"/api/auction/calc/{lid}"
+    terms = client.get(calc).json()["terms_version"]
+    auction.update(lid, {"메모": "비공개 메모"})
+    assert client.get(calc).json()["terms_version"] == terms
+    assert client.post(url, json={"terms_version": terms}).status_code == 200
+    auction.update(lid, patch)
+    changed = client.post(url, json={"terms_version": terms})
+    assert changed.status_code == 409 and "기일" in changed.json()["detail"]
+    assert "scenario_ceiling" not in changed.json()
+    current = client.get(calc).json()["terms_version"]
+    assert terms != current
+    assert client.post(url, json={"terms_version": current}).status_code == 200
+
+
+def test_public_candidate_updates_do_not_use_previous_round(client, monkeypatch):
+    from realty_signal.ingest import external
+    card = {"id": "hank:501", "사건번호": "2026타경12", "단지명": "목록단지",
+            "입찰기일": "2020-02-03", "최저매각가": 6400, "특수조건": "지분"}
+    monkeypatch.setattr(external, "read_hank_cards", lambda: [card])
+    data = client.get("/api/auction/calc/hank:501").json()
+    assert "지난 기일" in data["timing_note"] and data["special_condition"] == "지분"
+    card["특수조건"] = "재매각"
+    response = client.post("/api/auction/scenario/hank:501", json={"terms_version": data["terms_version"]})
+    assert response.status_code == 409
+    monkeypatch.setattr(external, "read_hank_cards", lambda: [])
+    assert client.post("/api/auction/scenario/hank:501", json={"terms_version": data["terms_version"]}).status_code == 404
+
+
+def test_legacy_clients_cannot_confirm_current_terms_by_checkboxes_alone(client):
+    from realty_signal.auction_bid_engine import COURT_CHECKS
+    from realty_signal.time_kst import today_kst
+    day = today_kst().isoformat()
+    lid = client.listing.id
+    auction.update(lid, {"입찰기일": day, "사건번호": "2026타경12", "인수보증금": 0,
+                         "권리분석": {"조사완료": True, "분석": {"확인필요": False, "인수합계": 0}},
+                         "실거래표본갱신일": day, "실거래표본": [
+                             {"source": "molit", "price": price, "exclusive_m2": 79.07, "sold_at": day}
+                             for price in (81000, 82000, 83000)]})
+    url = f"/api/auction/scenario/{lid}"
+    payload = {"purpose": "owner", "bid": 60000, "court_deposit": 5440, "cash_budget": 90000,
+               "tax_rate": .011, "buy_broker_rate": .005, "eviction_cost": 500, "min_saving": 1000,
+               "contingency": 200, "court_checks": dict.fromkeys(COURT_CHECKS, True),
+               "tax_checked": True, "costs_checked": True}
+    assert client.post(url, json=payload).json()["review_ceiling"] is None
+    version = client.get(f"/api/auction/calc/{lid}").json()["terms_version"]
+    assert client.post(url, json={**payload, "terms_version": version}).json()["review_ceiling"] > 0
