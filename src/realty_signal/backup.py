@@ -10,6 +10,7 @@ env 미설정 시 no-op(폴백). SQLite 온라인 백업(.backup)으로 실행 �
 from __future__ import annotations
 
 import gzip
+from contextlib import closing
 from hashlib import sha256
 from io import BytesIO
 import logging
@@ -23,7 +24,15 @@ from pathlib import Path
 from realty_signal import db as _db
 
 log = logging.getLogger("realty_signal")
-_REQUIRED_TABLES = ("users", "profile", "favorites", "kv")
+_REQUIRED_TABLES = {
+    "users": {"id", "email", "pwhash"},
+    "profile": {"uid", "data"},
+    "favorites": {"uid", "kind", "key"},
+    "kv": {"k", "v", "ts"},
+    "listing_watch": {"uid", "key", "kind"},
+    "decision_notes_v2": {"uid", "id", "thesis"},
+    "signal_assessments": {"id", "region_id", "asof", "issued_at", "data"},
+}
 _MAX_VERIFY_BYTES = 4 * 1024**3
 
 
@@ -53,15 +62,22 @@ def enabled() -> bool:
 
 def dump_gz() -> bytes:
     """실행 중 안전한 온라인 백업 → gzip 바이트."""
-    src = sqlite3.connect(_db.DB)
-    try:
-        with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
-            dst = sqlite3.connect(tmp.name)
-            src.backup(dst)
-            dst.close()
-            return gzip.compress(Path(tmp.name).read_bytes())
-    finally:
-        src.close()
+    # mode=ro prevents an incorrect path from silently creating an empty DB.
+    with closing(sqlite3.connect(_db.DB.resolve().as_uri() + "?mode=ro", uri=True)) as src:
+        with tempfile.TemporaryDirectory(prefix="signalapt-snapshot-") as directory:
+            path = Path(directory) / "snapshot.db"
+            with closing(sqlite3.connect(path)) as dst:
+                src.backup(dst)
+                # Do not reactivate old sessions or single-use credentials after a restore.
+                dst.execute("PRAGMA secure_delete=ON")
+                tables = {row[0] for row in dst.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                with dst:
+                    for table in ("sessions", "telegram_link_codes"):
+                        if table in tables:
+                            dst.execute(f"DELETE FROM {table}")
+                    dst.execute("DELETE FROM kv WHERE k GLOB 'tg_link:*' OR k GLOB 'pwreset:*'")
+                dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            return gzip.compress(path.read_bytes())
 
 
 def verify_gz(data: bytes) -> dict:
@@ -85,6 +101,14 @@ def verify_gz(data: bytes) -> dict:
                     "SELECT name FROM sqlite_master WHERE type='table'")}
                 if not set(_REQUIRED_TABLES).issubset(tables):
                     raise ValueError("backup_schema_incomplete")
+                for table, required in _REQUIRED_TABLES.items():
+                    columns = {r[1] for r in connection.execute(f"PRAGMA table_info({table})")}
+                    if not required <= columns:
+                        raise ValueError("backup_columns_incomplete")
+                for table in ("profile", "favorites", "listing_watch", "decision_notes_v2"):
+                    if connection.execute(f"SELECT 1 FROM {table} t LEFT JOIN users u ON u.id=t.uid "
+                                          "WHERE u.id IS NULL LIMIT 1").fetchone():
+                        raise ValueError("backup_owner_missing")
                 counts = {table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                           for table in _REQUIRED_TABLES}
             finally:
@@ -116,6 +140,8 @@ def verify_remote(key: str) -> dict:
 
 def run_backup(keep: int = 14) -> str | None:
     """app.db 스냅샷을 S3 호환 스토리지에 업로드. 성공 시 오브젝트 키, 아니면 None."""
+    if type(keep) is not int or keep < 1:
+        raise ValueError("invalid_retention")
     if not enabled() or not _db.DB.exists():
         return None
     try:
@@ -141,7 +167,9 @@ def run_backup(keep: int = 14) -> str | None:
         # 오래된 백업 정리 (최근 keep개만 유지)
         try:
             objs = s3.list_objects_v2(Bucket=c["bucket"], Prefix="signalapt/app-").get("Contents", [])
-            for o in sorted(objs, key=lambda x: x["LastModified"])[:-keep]:
+            others = [o for o in objs if o["Key"] != key
+                      and re.fullmatch(r"signalapt/app-\d{8}-\d{6}\.db\.gz", o["Key"])]
+            for o in sorted(others, key=lambda x: x["LastModified"], reverse=True)[keep-1:]:
                 s3.delete_object(Bucket=c["bucket"], Key=o["Key"])
         except Exception:  # noqa: BLE001 — 정리 실패는 백업 성공에 영향 없음
             pass

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import sqlite3
 
 from realty_signal.db import AMBIGUOUS_LEGACY_REGION_KEYS
@@ -116,9 +117,13 @@ def audit(db_path: Path, kb) -> dict:
     """Read existing SQLite only; output counts, never account IDs or location strings."""
     if not db_path.is_file():
         raise FileNotFoundError("app_db_missing")
+    # KBWeekly.regions traverses the entire weekly dataframe on every access.
+    kb = SimpleNamespace(regions=frozenset(kb.regions), codes=kb.codes,
+                         identity_verified=kb.identity_verified, last_date=kb.last_date)
     connection = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
     try:
         connection.execute("PRAGMA query_only=ON")
+        connection.execute("BEGIN")
         tables = {row[0] for row in connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
         surfaces = {}

@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import date, datetime, timedelta
 import json
+import sqlite3
 from math import isfinite, prod
 
 from realty_signal import db
@@ -13,7 +14,8 @@ DIRECTION = {"STRONG_BUY": 1, "BUY": 1, "SELL_RISK": -1}
 
 
 def _issued():
-    with closing(db.conn()) as c:
+    uri = db.DB.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as c:
         yield from c.execute("SELECT region_id,region,asof,issued_at,data FROM signal_assessments "
                              "ORDER BY issued_at,id")
 

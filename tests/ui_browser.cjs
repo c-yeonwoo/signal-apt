@@ -484,7 +484,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       backup:{configured:false}
     }}));
     await page.evaluate(()=>loadAdminOperations());
-    assert.match(await page.locator('#opsSummary').textContent(),/작업 1개.*원격 백업 미설정/);
+    assert.match(await page.locator('#opsSummary').textContent(),/작업 1개.*S3 원격 백업 미설정/);
     assert.match(await page.locator('#opsRows').textContent(),/KB 주간.*완료 2회.*실패 1회.*DB 잠금 실패 1회/);
     await page.unroute('**/api/operations');
     const privateRequests=await page.evaluate(async()=>{

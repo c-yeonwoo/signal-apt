@@ -165,7 +165,7 @@
     border:1px solid var(--line); border-radius:var(--r-md); background:var(--panel); box-shadow:var(--shadow); padding:var(--space-xs); }
   #acctEmail { padding:var(--space-md); font-size:var(--type-small); color:var(--dim); overflow-wrap:anywhere;
     border-bottom:1px solid var(--line); margin-bottom:var(--space-xs); }
-  #acctMenu button { text-align:left; width:100%; min-height:var(--touch); background:transparent; border:0; }
+  #acctMenu button { text-align:left; width:100%; white-space:normal; word-break:keep-all; overflow-wrap:anywhere; line-height:1.4; min-height:var(--touch); background:transparent; border:0; }
   #acctMenu button:hover { background:var(--accent-weak); }
   #acctMenu .logout { color:var(--danger); }
   #myPageLabel { display:inline-block; max-width:15vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; line-height:1.4; }
@@ -1579,6 +1579,7 @@
         <div id="acctEmail"></div>
         <button type="button" class="acct-item" id="adminMenuItem" style="display:none" onclick="closeAcctMenu();openAdmin()">관리자</button>
         <button type="button" class="acct-item logout" onclick="closeAcctMenu();logout()">로그아웃</button>
+        <button type="button" class="acct-item" onclick="closeAcctMenu();logout(true)">모든 기기에서 로그아웃</button>
       </div>
     </div>
   </div>
@@ -9541,7 +9542,7 @@ async function loadAdminOperations(){
   body.replaceChildren();
   const names={kb:'KB 주간',hanbang:'일반 매물',quicksale:'급매',certified:'확인 매물',
     redev_zones:'정비 구역',redev_candidates:'정비 후보',complex_prefetch:'단지 거래',
-    backup:'백업',hank:'경매 목록',region_alerts:'지역 알림',watch_alerts:'찜 알림',
+    backup:'S3 백업',credential_expiry:'만료된 인증 정보 정리',hank:'경매 목록',region_alerts:'지역 알림',watch_alerts:'찜 알림',
     presale_documents:'청약 원문',presale_alerts:'청약 알림',telegram_updates:'텔레그램 연결',
     telegram_briefing:'일일 브리핑',localities:'생활권',school_zones:'학군'};
   const stamp=t=>new Date(t*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',
@@ -9552,7 +9553,7 @@ async function loadAdminOperations(){
     const {recent_jobs:r,backup}=await res.json();
     const issues=r.items.filter(j=>j.failed||j.interrupted);
     const last=backup.upload_job?.last_success;
-    const backupText=!backup.configured?'원격 백업 미설정':!last?'백업 성공 기록 없음':
+    const backupText=!backup.configured?'S3 원격 백업 미설정':!last?'백업 성공 기록 없음':
       (r.checked-last>86400?'백업 24시간 경과 · ':'마지막 백업 ')+stamp(last);
     summary.textContent=(r.since?'첫 기록 '+stamp(r.since)+' · 실패·중단이 있었던 작업 '+issues.length+'개':'아직 실행 기록이 없습니다.')+' · '+backupText;
     for(const j of [...issues,...r.items.filter(j=>!j.failed&&!j.interrupted)]){
@@ -10200,7 +10201,16 @@ async function authSubmit(){
   if(signup) track('signup');
   await startApp(signup);
 }
-async function logout(){ manualHomes.length=0; renderHomeComparison(); await fetch('/api/auth/logout',{method:'POST'}); location.reload(); }
+async function logout(all=false){
+  if(all && !confirm('이 기기를 포함해 모두 로그아웃할까요? 사용 전인 비밀번호 재설정 링크와 텔레그램 연결 코드도 만료됩니다.'))return;
+  manualHomes.length=0;
+  renderHomeComparison();
+  try{
+    const res=await fetch(all?'/api/account/logout-all':'/api/auth/logout',{method:'POST'});
+    if(!res.ok && res.status!==401)throw Error();
+    location.reload();
+  }catch{toast('로그아웃을 확인하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');}
+}
 function saveOnboarding(){
   const v=id=>document.getElementById(id).value;
   _profile={주택수:+v('ob_own'), 무주택기간:+v('ob_nohouse'), 가용자본:+v('ob_capital')||0,

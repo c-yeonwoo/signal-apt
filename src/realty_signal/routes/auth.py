@@ -54,6 +54,17 @@ def auth_logout(request: Request):
     return r
 
 
+@router.post("/api/account/logout-all")
+def logout_all(request: Request):
+    uid = deps.uid(request)
+    if uid is None:
+        return JSONResponse({"ok": False}, status_code=401)
+    db.revoke_access(uid)
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(auth.COOKIE)
+    return response
+
+
 @router.post("/api/auth/forgot-password")
 def auth_forgot_password(data: dict = Body(...), *, blocked=Depends(access_guard.check)):
     """메일로만 전달한다. 발송 불가 시 계정 조회와 토큰 발급도 하지 않는다."""
