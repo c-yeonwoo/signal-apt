@@ -1755,7 +1755,7 @@
 
 <div id="view-general" style="display:none">
   <h2 class="page-head">일반 아파트 매매 <span class="pill">한방 · 개인용</span></h2>
-  <p class="page-sub">관심지역과 관심단지 소재지의 일반매매를 하루 한 번 확인합니다. 최대 16곳, 지역별 최신 6페이지 기준입니다.</p>
+  <p class="page-sub">관심지역과 관심단지 소재지의 일반매매를 하루 한 번 확인합니다. 최대 16곳을 최신순으로 조회합니다.</p>
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
     <button class="btn" id="hbRefreshBtn" onclick="refreshGeneralListings()">관심단지 다시 수집</button>
     <span id="hbStatus" style="color:var(--dim);font-size:var(--type-meta)"></span>
@@ -4780,7 +4780,12 @@ function _laApplyResponse(types,d){
     if(scopeCount(scope.page_limited_regions)) scopeReasons.push(`${scope.page_limited_regions}곳 페이지 제한`);
   }
   scopeNote.style.display=scopeReasons.length?'block':'none';
-  scopeNote.textContent=scopeReasons.join(' · ')+(scopeCount(scope.page_limited_regions)&&scopeReasons.length?' (최신 6페이지까지)':'')
+  if(scopeReasons.length && scopeCount(scope.complete_regions))
+    scopeReasons.push(scope.complete_regions+'곳 끝까지 조회');
+  const pageLimit=[scope.max_pages,scope.page_size].every(v=>Number.isInteger(v)&&v>0&&v<=1000)?
+    scope.max_pages*scope.page_size:0;
+  scopeNote.textContent=scopeReasons.join(' · ')+(pageLimit&&scopeCount(scope.page_limited_regions)&&scopeReasons.length?
+    ' (지역당 최대 '+pageLimit.toLocaleString('ko-KR')+'건)':'')
     +(scope.retry_scheduled&&scopeReasons.length?' · 자동 재시도 예정':'');
   }
   initLaPriceFilter();
@@ -8758,7 +8763,8 @@ async function loadFreshness(){
     if(s.failed_region_count||s.interrupted_region_count) return '일부 지역 수집 중단';
     if(s.skipped_region_count) return '일부 지역 제외';
     if(age>=1) return '하루 이상 경과 · 갱신 대기';
-    if(s.page_limited_region_count) return s.key==='hanbang'?'최신 6페이지까지 확인':'일부 지역만 확인';
+    if(s.page_limited_region_count) return s.key==='hanbang'?
+      (s.max_pages&&s.page_size?'지역당 최대 '+(s.max_pages*s.page_size).toLocaleString('ko-KR')+'건 · '+s.page_limited_region_count+'곳 한도 도달':'일부 지역 조회 한도 도달'):'일부 지역만 확인';
     if(s.last_refresh_ok!==true) return '갱신 결과 미확인';
     return '최근 수집 확인';
   };

@@ -3898,6 +3898,9 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         elif general_refresh.get("scope_version") == _HANBANG_SCOPE_VER:
             general_scope = {"failed_regions": failed, "page_limited_regions": limited,
                              "successful_regions": general_refresh.get("successful_requests"),
+                             "complete_regions": len(general_refresh.get("complete_regions") or []),
+                             "page_size": general_refresh.get("page_size"),
+                             "max_pages": general_refresh.get("max_pages"),
                              "interrupted_regions": len(general_refresh.get("interrupted_regions") or []),
                              "fresh_count": general_refresh.get("fresh_count")}
             if general_refresh.get("retry_at"):
@@ -4009,7 +4012,7 @@ def _scan_region_current(region: str) -> bool:
 
 
 _HANBANG_REGION_CAP = 16
-_HANBANG_SCOPE_VER = 3
+_HANBANG_SCOPE_VER = 4
 
 
 def _complex_name_key(name: str) -> str:
@@ -4077,6 +4080,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         signals, signal_context = {}, "unavailable"
     listings, seen, succeeded, complete, limited, failures, named = [], set(), [], [], [], [], []
     interrupted = []
+    withdrawn = set()
     queryable = 0
     for region in regions[:_HANBANG_REGION_CAP]:
         point = _bundled_centroids().get(region)
@@ -4104,6 +4108,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         if any((item.get("지역") or "").replace(" ", "") != source_region for item in rows):
             failures.append({"region": region, "error": "원천 목록에 다른 시군구 매물이 섞여 있음"})
             continue
+        withdrawn.update(status.get("withdrawn") or [])
         if used_named:
             named.append(region)
         succeeded.append(region)
@@ -4127,7 +4132,9 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
             item["fetched_at"] = __import__("time").time()
             listings.append(item)
     required = max(1, (queryable + 1) // 2)
-    return listings, {
+    from realty_signal.ingest.hanbang import MAX_PAGES, PAGE_SIZE
+    return [r for r in listings if r["hanbang_id"] not in withdrawn], {
+        "_withdrawn": sorted(withdrawn), "page_size": PAGE_SIZE, "max_pages": MAX_PAGES,
         "requested_regions": len(regions[:_HANBANG_REGION_CAP]), "queryable_regions": queryable,
         "successful_requests": len(succeeded), "successful_regions": succeeded,
         "complete_regions": complete, "limited_regions": limited,
@@ -4139,13 +4146,13 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
 
 
 def _hanbang_preserve_unscanned(listings: list[dict], scan: dict,
-                                names: dict[str, set[str]] | None = None) -> list[dict]:
+                                names: dict[str, set[str]] | None = None, *, withdrawn=()) -> list[dict]:
     """오류·페이지 제한 지역의 이전 매물을 지난 결과로 보존한다."""
     import time
     if not HANBANG_FILE.exists():
         return listings
     previous = _hanbang_verified_rows()
-    ids = {row["hanbang_id"] for row in listings}
+    ids = {row["hanbang_id"] for row in listings} | set(withdrawn)
     complete = set(scan["complete_regions"])
     requested = set(scan["regions"])
     kept = [
@@ -4260,6 +4267,7 @@ def hanbang_refresh(data: dict = Body(default={})):
             _record_radar_refresh(HANBANG_FILE, status)
             return {"ok": True, "count": 0, "regions": 0, "scan": status}
     listings, scan = _hanbang_scan_with_status(regions)
+    withdrawn = set(scan.pop("_withdrawn", ()))
     scan["regions"] = regions
     status = {"attempted_at": time.time(), "ok": bool(scan["usable"]), **scan}
     if not scan["usable"]:
@@ -4276,7 +4284,7 @@ def hanbang_refresh(data: dict = Body(default={})):
         listings.extend(row for row in _hanbang_verified_rows()
                         if row.get("지역") in keep and row.get("hanbang_id") not in seen
                         and row.get("fetched_at") and 0 <= time.time()-row["fetched_at"] <= _LISTING_PRICE_MAX_AGE)
-    listings = _hanbang_preserve_unscanned(listings, scan)
+    listings = _hanbang_preserve_unscanned(listings, scan, withdrawn=withdrawn)
     from realty_signal.storage import atomic_json
     atomic_json(HANBANG_FILE, {"ready": True, "listings": listings,
                                "regions": regions, "count": len(listings),
