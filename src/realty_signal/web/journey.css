@@ -55,6 +55,9 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #briefDistricts .district-row[aria-expanded=true] { background:var(--accent-weak); }
 #briefDistricts .district-grid b { font-weight:650; }
 #briefDistricts .district-signal { font-size:14px; font-weight:650; }
+#districtDetail .district-links { margin-top:8px; gap:4px 12px; }
+#districtDetail .district-links button { font-size:14px; min-height:44px; }
+#districtListings { padding-inline:12px; }
 #briefDistricts .brief-foot { gap:6px; }
 
 /* Keep held assessments above the plot. Only a validated summary moves its evidence below. */
@@ -75,6 +78,10 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 /* Listings: compact filter rows, separated from the results and the selected home. */
 #view-all .find-controls { background:var(--panel); padding-top:16px; }
 #view-all .page-intro { margin-bottom:10px; }
+#listingFocus { align-items:center; flex-wrap:wrap; gap:4px 8px; }
+#listingFocus b { color:var(--txt); font-size:15px; }
+#listingFocus .chip { font-size:14px; min-height:44px; padding-inline:10px; }
+#laPriceQuickLabel { word-break:keep-all; font-variant-numeric:tabular-nums; }
 #view-all .la-toolbar { margin-bottom:6px; gap:6px; }
 #view-all #laTypeChips { gap:2px; padding:3px; border:0; background:var(--bg); border-radius:12px; margin-right:8px; }
 #laTypeChips .chip.on { color:var(--panel); background:var(--txt); }

@@ -1230,6 +1230,7 @@ test('budget quick range is exact, survives renewal and can be cleared without r
     _SALE_TYPES:['일반매물','급매','찐매물'],_laSel:new Set(['일반매물']),_laCurrentTypes:'일반매물',
     _laBudgetManwon:70000,_laPrice:null,_laPriceChoices:new Map(),
     _laData:[{유형:'일반매물',총액:50000}],renderAllListings:()=>{}});
+  vm.runInContext(extract('function formatManwon(', 'const _eok ='),ctx);
   vm.runInContext(extract('function _laBudgetRange(', 'async function loadAllListings('),ctx);
   vm.runInContext(extract('function _laAsk(', 'function renderAllListings('),ctx);
   ctx.initLaPriceFilter();
@@ -1250,6 +1251,24 @@ test('budget quick range is exact, survives renewal and can be cleared without r
   ctx._laCurrentTypes='일반매물'; ctx.initLaPriceFilter(); assert.equal(ctx._laPrice.min,43210);
   ctx._laBudgetManwon=null; ctx._laPriceChoices.clear(); ctx._laData=[{총액:50000}]; ctx.initLaPriceFilter();
   assert.equal(ctx._laPrice.active,false,'no invented budget for users without a confirmed amount');
+});
+
+test('home district uses verified geography and exclusive square metres, never pyeong or auction size', () => {
+  const ctx=vm.createContext({_SALE_TYPES:['일반매물','급매','찐매물'],
+    saleDistrict:{region:'중구',sido:'서울',code:'11140'},saleArea:59});
+  vm.runInContext(extract('function matchesSaleDistrict(', 'function inFocus('),ctx);
+  const offer={유형:'일반매물',지역:'중구',시도:'서울',지역코드:'11140',평형:59};
+  for(const [size,expected] of [[54,true],['59.82',true],[64,true],[64.01,false],[53.99,false],[null,false],[84,false]])
+    assert.equal(ctx.matchesDistrictSearch({...offer,ref:{전용면적:size}}),expected);
+  for(const other of [{시도:'인천'}, {지역코드:'28110'}, {지역:'중'}, {지역식별상태:'held'},
+                      {지역코드:null,시도:null}])
+    assert.equal(ctx.matchesDistrictSearch({...offer,ref:{전용면적:59},...other}),false);
+  assert.equal(ctx.matchesDistrictSearch({...offer,유형:'경매',ref:{건물면적:84}}),true);
+  ctx.saleArea=84;
+  assert.equal(ctx.matchesDistrictSearch({...offer,ref:{전용면적:84.92}}),true);
+  assert.equal(ctx.matchesDistrictSearch({...offer,ref:{전용면적:59.92}}),false);
+  ctx.saleArea=null;
+  assert.equal(ctx.matchesDistrictSearch(offer),true);
 });
 
 test('sale navigation groups sources while supplier flags filter independently', () => {
