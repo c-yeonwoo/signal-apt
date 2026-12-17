@@ -23,6 +23,22 @@ def live():
     return {"live": True}
 
 
+@router.get("/startup")
+def startup():
+    """Gate traffic on the local assets and session store, independent of KB publication."""
+    from contextlib import closing
+    from realty_signal.api import WEB_DIR
+    try:
+        if not all((WEB_DIR / file).stat().st_size for file in ("index.html", "signal-v2.js")):
+            raise ValueError("missing web asset")
+        with closing(db.conn()) as c:
+            c.execute("SELECT uid FROM sessions LIMIT 1").fetchone()
+            c.execute("SELECT k FROM kv LIMIT 1").fetchone()
+    except Exception:
+        return JSONResponse({"started": False}, status_code=503)
+    return {"started": True}
+
+
 @router.get("/ready")
 def ready():
     try:

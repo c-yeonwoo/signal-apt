@@ -154,6 +154,7 @@ test('KB freshness legend changes to held at the same nine-calendar-day boundary
     document:{getElementById:id=>id==='freshBox'?box:id==='sourceAsOf'?source:null},
     fetch:async()=>({json:async()=>data}),
   });
+  vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
   vm.runInContext(extract('function _relTime(', 'async function openHistModal('),ctx);
   await ctx.loadFreshness();
   assert.match(box.innerHTML,/시그널 판단 보류/);
@@ -173,6 +174,7 @@ test('KB freshness uses the Korean date at midnight rather than elapsed UTC hour
     document:{getElementById:id=>id==='freshBox'?box:null},
     fetch:async()=>({json:async()=>data}),
   });
+  vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
   vm.runInContext(extract('function _relTime(', 'async function openHistModal('),ctx);
   await ctx.loadFreshness();
   assert.doesNotMatch(box.innerHTML,/시그널 판단 보류/);
@@ -219,6 +221,7 @@ test('private listing freshness separates scan failure, limited scope and quote 
   ]};
   const ctx=vm.createContext({document:{getElementById:id=>id==='freshBox'?box:null},
     fetch:async()=>({json:async()=>data})});
+  vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
   vm.runInContext(extract('function _relTime(', 'async function openHistModal('),ctx);
   await ctx.loadFreshness();
   assert.match(box.innerHTML,/최근 갱신 실패 · 이전 수집분일 수 있음/);
@@ -451,6 +454,7 @@ test('ambiguous old region stays in records but not active favorite badges', asy
       {kind:'region',key:'강남구',region_identity:{status:'ready',message:''}},
     ]})}),
   });
+  vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
   vm.runInContext(extract('async function loadFavs()', 'async function toggleFav('),ctx);
   await ctx.loadFavs();
   assert.equal(ctx._favs.has('region:중구'),false);
@@ -466,6 +470,7 @@ test('code-key region favorite supplies current display name while old record st
       {kind:'region',key:'kb:1114000000',region_identity:{status:'ready',name:'중구',label:'서울 · 중구'}},
     ]})}),
   });
+  vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
   vm.runInContext(extract('async function loadFavs()', 'async function toggleFav('),ctx);
   await ctx.loadFavs();
   assert.equal(ctx._favs.has('region:중구'),true);
@@ -746,6 +751,7 @@ test('market snapshot revalidates date and guard revision without refetching sta
     fetch:async url=>{calls.push(url); return {ok:true,json:async()=>payload[url]};},
     renderZoneLegend(){}, renderList(){}, selectRegion:region=>calls.push('select:'+region),
   });
+  vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
   vm.runInContext(extract('const _MARKET_CACHE_KEY=', 'let _showHist='), ctx);
   await ctx.loadData();
   assert.deepEqual(calls.slice(0,4), ['/api/meta','/api/signals','/api/regime','/api/macro']);
@@ -762,7 +768,7 @@ test('market snapshot revalidates date and guard revision without refetching sta
   assert.equal(calls.filter(x=>x.startsWith('/api/')).length,19);
 });
 
-test('only transient gateway errors retry once while the same view is still visible', async () => {
+test('only transient read errors retry with bounded backoff while the same view is still visible', async () => {
   let calls=0, status=502, current=true;
   const ctx=vm.createContext({
     document:{visibilityState:'visible'},setTimeout:fn=>fn(),
@@ -772,7 +778,21 @@ test('only transient gateway errors retry once while the same view is still visi
   for (status of [200,400,401,403,404,429,500,502,503,504]){
     calls=0;
     await ctx.readDuringDeploy('/api/client-version',()=>current);
-    assert.equal(calls,[502,503,504].includes(status)?2:1);
+    assert.equal(calls,[502,503,504].includes(status)?4:1);
+  }
+  {
+    let attempts=0;
+    const original=ctx.fetch;
+    ctx.fetch=async (url, options)=>{
+      assert.equal(options.method,undefined);
+      if(++attempts<3)throw new TypeError("network interrupted");
+      return {status:200};
+    };
+    assert.equal((await ctx.readDuringDeploy('/api/auth/me')).status,200);
+    assert.equal(attempts,3);
+    ctx.fetch=async()=>{throw Object.assign(new Error('cancel'),{name:'AbortError'});};
+    await assert.rejects(ctx.readDuringDeploy('/api/meta'),/cancel/);
+    ctx.fetch=original;
   }
   current=false;calls=0;
   await ctx.readDuringDeploy('/api/client-version',()=>current);
