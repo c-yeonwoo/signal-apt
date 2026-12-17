@@ -355,6 +355,8 @@
   .mapsplit { display:flex; gap:0; height:calc(100vh - 178px); min-height:420px; }
   .ms-list { width:46%; min-width:280px; max-width:75%; overflow:auto; border:1px solid var(--line); border-radius:12px; background:#ffffff; flex:0 0 auto; }
   .ms-map { flex:1 1 auto; min-width:220px; position:relative; border-radius:12px; overflow:hidden; border:1px solid var(--line); box-shadow:inset 0 0 0 1px rgba(37,99,235,0.06); margin-left:6px; }
+  .mapsplit.list-only > :is(.ms-map,.ms-gutter) { display:none; }
+  .mapsplit.list-only > .ms-list { width:100% !important; max-width:none; min-width:0; max-height:none; }
   .ms-gutter { flex:0 0 8px; cursor:col-resize; position:relative; z-index:5; touch-action:none; user-select:none; }
   .ms-gutter::after { content:''; position:absolute; left:2px; top:18%; bottom:18%; width:4px; border-radius:3px; background:var(--line); transition:background .12s; }
   .ms-gutter:hover::after, .ms-gutter.dragging::after { background:var(--accent); }
@@ -1209,6 +1211,11 @@
   .lr-finance { display:grid; background:var(--bg); border-radius:var(--r-md); grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); gap:var(--space-sm) var(--space-md); margin:var(--space-lg) 0; padding:var(--space-lg); font-size:var(--type-small); }
   .lr-finance strong { display:block; font-size:20px; font-weight:700; color:var(--ink-blue); font-variant-numeric:tabular-nums; }
   #v2ReportBody .lr-finance p { grid-column:1/-1; font-size:14px; line-height:1.5; margin:0; color:var(--dim); }
+  #loanDlg :is(label,input),#loanOut > div > div { min-width:0; overflow-wrap:anywhere; }
+  #loanDlg { max-width:calc(100vw - 24px); }
+  #loanOut .loan-figures { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr)); gap:12px; }
+  #loanOut .loan-figures b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  #loanOut .loan-limit,#v2ReportBody .lr-finance .loan-limit { font-weight:650; color:var(--txt); }
   #loanDlg input { min-height:44px; min-width:0; font-size:16px; }
   #view-presale { padding:var(--section-gap) var(--page-inset); height:calc(100dvh - var(--hh,70px) - var(--subnav-h,0px)); }
   .ps-funding { width:min(760px,94vw); padding:0; max-height:90dvh; overscroll-behavior:contain; font-size:var(--type-body); line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; }
@@ -2181,20 +2188,20 @@
   <div id="planBody" style="max-height:64vh;overflow:auto"></div>
 </dialog>
 
-<dialog id="loanDlg" style="width:520px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--txt)">
+<dialog id="loanDlg" aria-labelledby="loanTitle" style="width:520px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--txt)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
     <h3 id="loanTitle" style="margin:0">대출 계산기</h3>
-    <span class="btn" style="padding:2px 10px" onclick="document.getElementById('loanDlg').close()">✕</span>
+    <button type="button" class="btn" aria-label="대출 계산기 닫기" onclick="document.getElementById('loanDlg').close()">✕</button>
   </div>
   <p id="loanCtx" style="color:var(--dim);font-size:14px;margin:0 0 12px"></p>
-  <p class="hc-note">은행에서 받은 연 금리를 입력하세요. 초기 금리는 저장한 값 또는 예시 4.00%입니다.</p>
+  <p class="hc-note">은행에서 받은 연 금리를 입력하세요. 은행 실시간 금리는 연동하지 않습니다.</p>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 14px">
     <label>매물가(만원)<br><input id="ln_price" type="number" oninput="calcLoan()" style="width:100%"></label>
     <label>대출비율 LTV(%)<br><input id="ln_ltv" type="number" value="70" oninput="calcLoan()" style="width:100%"></label>
-    <label>대출금리(%)<br><input id="ln_rate" type="number" min="0" max="100" value="4.00" step="0.01" oninput="calcLoan()" style="width:100%"></label>
+    <label>대출금리(%)<br><input id="ln_rate" type="number" min="0" max="100" value="4.00" step="0.01" oninput="this.dataset.source='직접 입력';calcLoan()" style="width:100%"></label>
     <label>상환기간(년)<br><input id="ln_yrs" type="number" value="30" oninput="calcLoan()" style="width:100%"></label>
   </div>
-  <div id="loanOut" style="margin-top:14px"></div>
+  <div id="loanOut" aria-live="polite" style="margin-top:14px"></div>
   <p style="color:var(--dim);font-size:14px;margin-top:10px">원리금균등 기준입니다. 필요 현금에 예상 취득세와 중개비를 포함했습니다.</p>
 </dialog>
 
@@ -4561,7 +4568,7 @@ function redevTab(name){
     document.getElementById('rsec-'+n).style.display = n===name?'':'none');
   document.querySelectorAll('#view-redev .tab').forEach(b=>b.classList.toggle('on', b.dataset.rtab===name));
   const mid = name==='screener'?'rdCandMap':null;
-  if(mid && _ms[mid]) setTimeout(()=>_ms[mid].map.invalidateSize(),60);
+  if(mid && _ms[mid]) setTimeout(()=>_ms[mid]?.map?.invalidateSize(),60);
 }
 let _redevInit=false;
 async function loadRedev(){
@@ -5465,7 +5472,12 @@ function renderMsList(mapId, indices){
   if(!items.length) return;
   const hint=document.createElement('div'); hint.className='ms-viewport-hint';
   const groupedCount=opt.groupKey?groups.filter(group=>group.indices.length>1).length:0;
-  hint.textContent=`${st.locating?'매물':'지도 영역'} ${indices.length}건${groupedCount?` · ${groupedCount}개 묶음`:''}${showSections?' · 유형별로 정렬':''}${st.locating?' · 위치 표시 중':''}`;
+  const scope=st.unavailable||st.locating||!Object.keys(st.coords||{}).length?'매물':'지도 영역';
+  hint.textContent=`${scope} ${indices.length}건${groupedCount?` · ${groupedCount}개 묶음`:''}${showSections?' · 유형별로 정렬':''}${st.locating?' · 위치 표시 중':''}`;
+  if(st.unavailable){
+    hint.setAttribute('role','status');
+    hint.textContent+=' · 지도를 불러오지 못해 목록으로 보여드립니다.';
+  }
   listEl.appendChild(hint);
   if(!indices.length){
     const empty=document.createElement('div');
@@ -5642,6 +5654,7 @@ async function selectMsRow(mapId, i){
       if(it&&typeof track==='function') track('listing_detail_open',{kind:it['유형'],region:it['지역'],name:it['단지명']});
     }
   }
+  if(st.unavailable){ st.sel=i; return; }
   await _focusPinOnly(mapId, i, selectionGen);
 }
 async function mapSplit(listId, mapId, items, opt){
@@ -5656,6 +5669,11 @@ async function mapSplit(listId, mapId, items, opt){
   }
   st.listId=listId; st.items=items; st.opt=opt; st._mapSplitGen=(st._mapSplitGen||0)+1;
   const gen=st._mapSplitGen;
+  if(st.unavailable){
+    st.viewIndices=items.map((_,i)=>i);
+    renderMsList(mapId,st.viewIndices);
+    return;
+  }
   bindMapViewport(mapId, listId);
   // 새 목록을 먼저 보여 주는 동안 이전 검색의 핀이 남아 있으면 잘못된 매물처럼 보인다.
   if(st.clusterLayer){ st.map.removeLayer(st.clusterLayer); st.clusterLayer=null; }
@@ -5916,11 +5934,30 @@ function attachOverlayControl(map, initial, onClick){
 }
 function initMap(mapId){
   let st=_ms[mapId];
-  if(!st){ const map=L.map(mapId,{scrollWheelZoom:true,zoomControl:true});
+  if(st?.map) return st;
+  const panel=document.getElementById(mapId)?.closest('.mapsplit');
+  const toggle=mapId==='laMap'?document.getElementById('laMapSwitch'):null;
+  panel?.classList.remove('list-only');
+  let map;
+  try{
+    if(typeof window.L?.map!=='function') throw Error('map library unavailable');
+    map=L.map(mapId,{scrollWheelZoom:true,zoomControl:true});
     _mapTile().addTo(map);
     map.setView([37.55,126.99],11);
-    attachOverlayControl(map, null);   // 급지색·규제 오버레이 컨트롤(기본 꺼짐)
-    st=_ms[mapId]={map,markers:{},sel:null}; }
+    attachOverlayControl(map, null);
+    st=_ms[mapId]={map,markers:{},sel:null};
+  }catch{
+    map?.remove?.();
+    panel?.classList.add('list-only');
+    panel?.classList.remove('show-map');
+    if(toggle){
+      toggle.hidden=true;
+      toggle.textContent='지도 보기';
+      toggle.setAttribute('aria-pressed','false');
+    }
+    // Retry on the next render, without blocking the list on a CDN dependency.
+    st=_ms[mapId]={unavailable:true,markers:{},coords:{},sel:null};
+  }
   return st;
 }
 function _pinGroups(items,coords){
@@ -5936,6 +5973,7 @@ function _pinGroups(items,coords){
 }
 function plotPins(mapId, items, coords, opt, opts){
   const st=initMap(mapId);
+  if(st.unavailable) return;
   opts=opts||{};
   st.items=items; st.opt=opt; st.coords=coords;   // 클릭 시 on-demand 지오코딩용
   if(st.clusterLayer){ st.map.removeLayer(st.clusterLayer); st.clusterLayer=null; }
@@ -5991,7 +6029,7 @@ function plotPins(mapId, items, coords, opt, opts){
 }
 // 핀 포커스: 핀 없으면 즉시 지오코딩→생성 후, 지도 중앙 + 반경 ~2.5km(zoom 14)
 async function _focusPinOnly(mapId,i,selectionGen){
-  const st=_ms[mapId]; if(!st) return;
+  const st=_ms[mapId]; if(!st||st.unavailable) return;
   const notice=st.opt?.notice?.(st.items?.[i]);
   if(notice){
     const old=st.markers[st.sel];
@@ -6062,9 +6100,19 @@ async function _focusPinOnly(mapId,i,selectionGen){
 async function focusPin(mapId,i){ await selectMsRow(mapId, i); }
 // ===== 범용 대출계산기 (경매/급매/청약/재건축 공통) =====
 let loanSubject={};
+function monthlyLimitText(limit){
+  if(!Number.isFinite(limit?.budget)||!Number.isFinite(limit.excess_won)||
+      !Number.isFinite(limit.plus_one_excess_won))return '';
+  const gap=won=>won<10000?'1만원 미만':formatManwon(Math.round(won/10000));
+  const base='월 한도 '+formatManwon(limit.budget);
+  if(limit.excess_won>0)return base+' · 현재 '+gap(limit.excess_won)+' 초과';
+  if(limit.plus_one_excess_won>0)return base+' · 금리 1%p 상승 시 '+gap(limit.plus_one_excess_won)+' 초과';
+  return base+' · 금리 1%p 상승 시에도 한도 이내';
+}
 function openLoanCalc(price, label, ltv, subject={}){
   loanSubject=subject;
   const saved=_profile?.['매수력']?.['가정']||{};
+  document.getElementById('ln_rate').dataset.source=saved['금리']!=null?'저장한 금리':'예시 금리';
   document.getElementById('ln_rate').value=((saved['금리']??.04)*100).toFixed(2);
   document.getElementById('ln_yrs').value=saved['만기']??30;
   document.getElementById('ln_ltv').value=ltv??(saved['희망LTV']!=null?saved['희망LTV']*100:'');
@@ -6100,18 +6148,20 @@ async function loadLoanScenario(generation){
   }
   if(generation!==_loanGeneration) return;
   if(!d.ready){document.getElementById('loanOut').textContent='내 조건에 가용자본과 소득을 먼저 입력해 주세요. 단순 LTV는 실제 대출 가능액이 아닙니다.';return;}
-  const eok=v=>(v/10000).toFixed(2)+'억';
-  const won=v=>Math.round(v).toLocaleString()+'만';
+  const won=formatManwon, limit=monthlyLimitText(d['월한도비교']);
+  const source=document.getElementById('ln_rate').dataset.source;
+  const status=({확인필요:'소득 확인 필요',가정내가능:'입력 예산 이내',조건초과:'입력 예산 초과'})[d['상태']]||d['상태'];
   document.getElementById('loanOut').innerHTML=`
-    <p>${esc(d['상태'])} · 가정 기반 추정, 은행 승인 전</p>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-      <div>필요 대출 <b>${eok(d['필요대출'])}</b><br>가정상 한도 ${eok(d['대출가능상한'])}</div>
-      <div>부대비용 포함 현금 <b>${eok(d['필요현금'])}</b><br>부족 ${eok(d['부족'])}</div>
-      <div>신규 월 상환 <b>${won(d['월상환'])}</b><br>기존 대출 포함 ${won(d['총월상환'])}</div>
-      <div>매수 후 잔여현금 <b>${eok(d['잔여현금'])}</b><br>비상자금 ${eok(d['비상자금'])}</div>
+    <p>${esc(status)} · 가정 기반 추정, 은행 승인 전</p>
+    <div class="loan-figures">
+      <div>필요 대출 <b>${won(d['필요대출'])}</b>가정상 한도 ${won(d['대출가능상한'])}</div>
+      <div>부대비용 포함 현금 <b>${won(d['필요현금'])}</b>${d['부족']>0?won(d['부족'])+' 부족':'보유자금 이내'}</div>
+      <div>기존 대출 포함 월 상환 <b>${won(d['총월상환'])}</b>신규 대출 ${won(d['대출'])} · 월 ${won(d['월상환'])}</div>
+      <div>금리 1%p 상승 시 월 상환 <b>${won(d['총월상환금리상승'])}</b>기존 대출 상환액 고정</div>
     </div>
-    <p>입력 금리 연 ${(rate*100).toFixed(2)}% · ${esc(d['적용만기']??years)}년
-    ${d['총월상환금리상승']!=null?' · 금리 1%p 상승 시 월 '+won(d['총월상환금리상승']):''}</p>
+    ${limit?'<p class="loan-limit">'+esc(limit)+'</p>':''}
+    <p>${esc(source)} 연 ${((d['적용금리']??rate)*100).toFixed(2)}% · ${esc(d['적용만기']??years)}년 · 비상자금 ${won(d['비상자금'])} 제외</p>
+    ${d['부족']>0?'':'<p>매수 후 비상자금 외 잔액 '+won(Math.max(0,d['잔여현금']-d['비상자금']))+'</p>'}
     <p class="hc-note">${d['계산지역']?esc(d['계산지역'])+' 기준':'지역 미확인 · 수도권 규제지역 가정'} ·
       ${d['전용면적확인']?'전용면적 반영':'전용면적 미확인 · 면적은 예산 설정 기준'}.
       최신 규제와 세율, 청약·정비사업의 추가 비용은 별도로 확인하세요.</p>`;
@@ -8520,17 +8570,19 @@ async function calculateHomeComparison(){
     const headline=rows.length===1?['한 집 더 담으면 차이를 비교할 수 있습니다']:
       [difference('cash','필요 현금'),difference('monthly','월 상환액')];
     const source=({manual:'직접 입력',saved:'저장한 금리',example:'예시 금리'})[d.rate_source]||'가정';
-    const note=rows.map(r=>[r.needs_income?'소득 확인':'',r.over_monthly?'월 한도 초과':'',r.shortfall?'현금 부족':''].filter(Boolean).join(' · ')||'은행 확인');
+    const note=rows.map(r=>[r.needs_income?'소득 확인':'',r.over_monthly&&!r.monthly_limit?'월 한도 초과':'',r.shortfall?'현금 부족':''].filter(Boolean).join(' · ')||'은행 확인');
     const table='<table aria-label="같은 자금 조건으로 본 집별 예상 비용"><thead><tr><th scope="col">구분</th>'+
       manualHomes.map((h,i)=>'<th scope="col">'+(i?'B':'A')+' · '+esc(h.name)+
         '<small>전용 '+esc(h.exclusive_m2)+'㎡'+(h.floor?' · '+esc(h.floor)+'층':'')+'</small></th>').join('')+'</tr></thead><tbody>'+
       line(manualHomes.some(h=>h.reference)?'비교 가격':'호가',homes.map(h=>formatManwon(h.price)))+line('필요 현금',amount('cash'),true)+
       line('비상금 제외',rows.map(r=>formatManwon(Math.abs(r.remaining))+(r.remaining<0?' 부족':' 남음')))+
       line('예상 대출',amount('loan'))+line('적용 만기',rows.map(r=>(r.years??d.years)+'년'))+line('월 상환액',amount('monthly'),true)+
-      line('금리 +1%p 시 월',amount('monthly_plus_one'))+line('확인할 점',note)+'</tbody></table>';
+      line('금리 +1%p 시 월',amount('monthly_plus_one'))+
+      (rows.some(r=>monthlyLimitText(r.monthly_limit))?line('월 한도 비교',rows.map(r=>monthlyLimitText(r.monthly_limit)||'한도 미설정')):'')+
+      line('확인할 점',note)+'</tbody></table>';
     const costs=Object.keys(rows[0].costs||{}).filter(k=>k!=='합계').map(k=>line(esc(k),rows.map(r=>formatManwon(r.costs[k])))).join('');
     host.innerHTML='<h3 class="hc-differences">'+headline.map(line=>'<span>'+esc(line)+'</span>').join(' ')+'</h3><p class="hc-note">'+source+' 연 '+(d.rate*100).toFixed(2)+'% · '+esc(d.years)+'년 기준'+(rows.some(r=>r.years!=null&&r.years!==d.years)?' · 실제 적용 만기는 표에서 확인하세요.':'')+'</p>'+table+
-      '<p class="hc-note">월 상환액에는 기존 대출을 포함합니다. 최신 대출 규정과 승인 조건은 은행에 확인하세요.</p>'+
+      '<p class="hc-note">기존 대출 상환액은 고정하고 신규 대출 금리만 올려 비교했습니다. 승인 조건은 은행에 확인하세요.</p>'+
       (costs?'<details><summary>필요 현금 세부 항목</summary><table aria-label="필요 현금 세부 항목"><tbody>'+costs+'</tbody></table></details>':'');
   }catch(error){
     if(generation===hcGeneration) host.textContent=error.message==='422'?'지역이나 입력 조건을 다시 확인해 주세요.':'자금 계산을 불러오지 못했습니다. 다시 계산을 눌러 주세요.';

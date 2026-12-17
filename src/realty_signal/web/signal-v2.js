@@ -263,13 +263,16 @@
        ![finance.cash,finance.monthly,finance.monthly_plus_one,finance.rate,finance.years]
          .every(v=>Number.isFinite(v)&&v>=0))return '';
     const fmt=formatManwon;
+    const limit=monthlyLimitText(finance.monthly_limit);
     const caution=finance.needs_income?'소득 확인 필요 · ':finance.shortfall>0?'현금 '+fmt(finance.shortfall)+' 부족 · ':'';
     return '<section class="lr-finance" aria-label="저장한 자금 기준 추정">'+
       '<div>필요 현금 <strong>'+fmt(finance.cash)+'</strong></div>'+
       '<div>월 상환액 <strong>'+fmt(finance.monthly)+'</strong></div>'+
       '<p>'+caution+'연 '+(finance.rate*100).toFixed(2)+'% · '+finance.years+
       '년 · 금리 1%p 상승 시 월 '+fmt(finance.monthly_plus_one)+'</p>'+
-      '<p>저장한 조건으로 계산한 추정액입니다. 월 상환액은 기존 대출을, 필요 현금은 취득·이사·수리 비용을 포함합니다. 세율과 대출 가능 여부는 별도 확인하세요.</p></section>';
+      (limit?'<p class="loan-limit">'+esc(limit)+'</p>':'')+
+      '<p>'+(Number.isFinite(finance.loan)?'신규 대출 '+fmt(finance.loan)+' 가정. ':'')+
+      '기존 대출 상환액은 고정했습니다. 필요 현금은 취득·이사·수리 비용을 포함합니다. 세율과 대출 가능 여부는 별도 확인하세요.</p></section>';
   }
 
   function showReportDrawer(origin) {

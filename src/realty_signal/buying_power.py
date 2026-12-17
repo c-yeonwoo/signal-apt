@@ -320,7 +320,16 @@ def for_price(price: float, p: Params) -> dict:
     possible = cash["합계"] <= available + 1e-6
     unknown = not p.income and needed > 0
     total_monthly = m + p.existing_debt_annual / 12
-    if p.monthly_budget is not None and total_monthly > p.monthly_budget + 1e-6:
+    # Keep the principal, term and existing repayments fixed in the +1pp scenario.
+    # Compare before rounding so a displayed tie cannot erase a small shortfall.
+    stressed_monthly = monthly_payment(loan, p.rate + .01, p.term()) + p.existing_debt_annual / 12
+    def excess(amount):
+        if p.monthly_budget is None:
+            return None
+        return ceil(max(0, amount - p.monthly_budget - 1e-6) * 10000)  # 원
+    monthly_limit = {"budget": p.monthly_budget, "excess_won": excess(total_monthly),
+                     "plus_one_excess_won": excess(stressed_monthly)}
+    if monthly_limit["excess_won"]:
         possible = False
     out = {
         "매수가": round(price),
@@ -337,7 +346,8 @@ def for_price(price: float, p: Params) -> dict:
         "비상자금": round(p.reserve_cash),
         "잔여현금": round(p.capital - cash["합계"]),
         "총월상환": round(total_monthly),
-        "총월상환금리상승": round(monthly_payment(loan, p.rate + .01, p.term()) + p.existing_debt_annual / 12),
+        "총월상환금리상승": round(stressed_monthly),
+        "월한도비교": monthly_limit,
         "적용금리": p.rate, "적용만기": p.term(),
         "총월상환정밀": total_monthly,  # 조건 경계 비교용. UI에는 반올림 값을 표시한다.
         "계산버전": MODEL_VERSION,

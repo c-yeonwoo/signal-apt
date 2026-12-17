@@ -163,8 +163,8 @@ def compare_homes(request: Request, data: HomeComparison):
                      "monthly": result["총월상환"], "loan": result["대출"],
                      "monthly_plus_one": result["총월상환금리상승"], "years": actual.term(),
                      "needs_income": result["확인필요"], "costs": result["비용"],
-                     "over_monthly": actual.monthly_budget is not None
-                     and result["총월상환정밀"] > actual.monthly_budget})
+                     "monthly_limit": result["월한도비교"],
+                     "over_monthly": bool(result["월한도비교"]["excess_won"])})
     saved_rate = ((profile.get("매수력") or {}).get("가정") or {}).get("금리")
     return {"ready": True, "homes": rows, "rate": params.rate, "years": params.years,
             "rate_source": "manual" if data.rate is not None else "saved" if saved_rate is not None else "example",

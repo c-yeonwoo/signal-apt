@@ -216,3 +216,22 @@ def test_pyeong_of():
     assert bp.pyeong_of(["84", "59"]) == 17.4   # 가장 작은 평형 기준
     assert bp.pyeong_of(None) == 25.7
     assert bp.pyeong_of("m") == 25.7
+
+
+def test_monthly_limit_stress_compares_unrounded_payments_and_existing_debt():
+    scenario = dict(capital=35000, income=10000, existing_debt_annual=600)
+    given = bp.for_price(50000, _p(**scenario))
+    assert given["월한도비교"]["excess_won"] is None
+    assert given["월한도비교"]["plus_one_excess_won"] is None
+    exact = given["총월상환정밀"]
+    assert given["총월상환금리상승"] > exact
+    at_limit = bp.for_price(50000, _p(**scenario, monthly_budget=exact))
+    assert at_limit["월한도비교"]["excess_won"] == 0
+    assert at_limit["월한도비교"]["plus_one_excess_won"] > 0
+    assert at_limit["가능"] == given["가능"]
+    just_over = bp.for_price(50000, _p(**scenario, monthly_budget=exact - .01))
+    assert just_over["월한도비교"]["excess_won"] == 100
+    assert not just_over["가능"]
+    cash_only = bp.for_price(10000, _p(**scenario, monthly_budget=49))
+    assert cash_only["대출"] == 0
+    assert cash_only["월한도비교"] == {"budget": 49, "excess_won": 10000, "plus_one_excess_won": 10000}

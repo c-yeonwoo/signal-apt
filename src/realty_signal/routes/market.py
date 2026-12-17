@@ -470,6 +470,7 @@ def listing_analysis(request: Request, key: str, stage: str = "full", cache_only
                     decision_row["자금"] = scenario
                     out["finance"] = {"cash": scenario["필요현금"], "monthly": scenario["총월상환"],
                                       "monthly_plus_one": scenario["총월상환금리상승"],
+                                      "monthly_limit": scenario["월한도비교"], "loan": scenario["대출"],
                                       "rate": params.rate, "years": params.term(), "shortfall": scenario["부족"],
                                       "needs_income": scenario["확인필요"], "engine": scenario["계산버전"],
                                       "policy": scenario["정책검증"]["status"]}
