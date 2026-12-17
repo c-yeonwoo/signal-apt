@@ -259,7 +259,7 @@ async def _auto_refresh_loop():
         from realty_signal.ingest import external
         return external.hank_due()
 
-    from realty_signal.services import complex_prefetch
+    from realty_signal.services import complex_prefetch, presale_documents
     specs = [
         ("complex_prefetch", complex_prefetch.run, 3600),
         ("redev_zones", _refresh_zones_job, 86400),
@@ -274,6 +274,7 @@ async def _auto_refresh_loop():
         ("backup", _scheduled_backup, 86400),
         ("watch_alerts", watch_alert_job, 900),
         ("region_alerts", region_alert_job, 900),
+        ("presale_documents", presale_documents.refresh, 900),
         ("presale_alerts", presale_alert_job, 6*3600),
         ("telegram_updates", telegram_update_job, 900),
         ("hank", hank_job, 12 * 3600),
@@ -283,7 +284,8 @@ async def _auto_refresh_loop():
         first = True
         while True:
             try:
-                await asyncio.to_thread(jobs.run, name, fn, interval=interval, retry=3600,
+                await asyncio.to_thread(jobs.run, name, fn, interval=interval,
+                                        retry=900 if name == "presale_documents" else 3600,
                                         expedite=(name == "complex_prefetch" and first) or
                                                  (name == "kb" and _kb_due_now()) or
                                                  (name == "hanbang" and bool(config.personal_listing_email())
@@ -1419,14 +1421,14 @@ def presale_types(manage_no: str, announcement: str | None = None):
     except Exception:
         raise HTTPException(503, "해당 공고의 주택형을 모두 확인하지 못했습니다.") from None
     if announcement:
-        from realty_signal.services.presale_evidence import notice_analysis
+        from realty_signal.services.presale_documents import enrich, model_key
         snapshot = db.kv_get("presale_snapshot_v2", max_age=3600) or {}
         fresh = (db.kv_get("presale_fetch_status") or {}).get("ok") is True
         notice = next((r for r in snapshot.get("items", []) if r.get("관리번호") == manage_no
                        and r.get("공고번호") == announcement), None)
-        for model in types:
-            model["원문분석"] = (notice_analysis(notice, model, today_kst().isoformat())
-                             if notice and fresh else {"status": "stale", "contract": None})
+        if fresh and notice and types and notice.get("원천유형") == "APT":
+            db.kv_set(model_key(notice), types)
+        types = enrich(notice if notice and fresh else {"stale": True}, types)
     return {"관리번호": manage_no, "공고번호": announcement, "types": types}
 
 

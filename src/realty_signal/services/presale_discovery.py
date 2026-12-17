@@ -111,12 +111,18 @@ def discover(plan):
                 continue
             rows.append(row)
     rows.sort(key=lambda r: r.get("모집공고일") or "", reverse=True)
+    from realty_signal.services.presale_documents import enrich, model_key
+
     requests = {}
     for row in rows:
         code, h, n = row["원천유형"], row["관리번호"], row["공고번호"]
-        cache_key = f"presale_models:{code}:{h}:{n}:" + (row["모집공고일"] or "")
-        requests[code, h, n] = (cache_key, applyhome.fetch_types, (h, n, code))
+        requests[code, h, n] = (model_key(row), applyhome.fetch_types, (h, n, code))
+
     models = _batch(requests)
+    for row in rows:
+        identity = (row["원천유형"], row["관리번호"], row["공고번호"])
+        if models.get(identity):
+            models[identity] = enrich(row, models[identity])
     result = evaluate(rows, models, plan, today_kst().isoformat(), with_evidence=True, instant=now_kst())
     return {
         **result,

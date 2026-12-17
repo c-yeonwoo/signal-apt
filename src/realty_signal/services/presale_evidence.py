@@ -205,10 +205,10 @@ def notice_analysis(row, model, today):
 
 
 def reviewed_price(analysis):
-    if analysis["status"] != "reviewed":
+    if analysis["status"] not in ("reviewed", "auto") or analysis.get("excluded"):
         return None
     return {
-        "최저가": min(o["price"] for o in analysis["options"]) // 10000,
+        "최저가": min(o["price"] for o in analysis["options"]) / 10000,
         "정정일": analysis["revision"],
         "확인일": analysis["checked"][:10],
         "url": analysis["url"],

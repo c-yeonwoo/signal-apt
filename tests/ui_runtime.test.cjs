@@ -1429,3 +1429,40 @@ test('presale: pasted PDF row needs exact won sum and same-model maximum',()=>{
       '446,000,000 44,600,000 401,400,000만원','1,000,000,000 100,000,000 900,000,000'])
     assert.throws(()=>parseRow(raw,44600));
 });
+
+test('presale: relative months clamp to leap days and use actual second deposit',()=>{
+  const {dueDate}=fundingMath;
+  assert.equal(dueDate('계약 후 1개월','2028-01-31'),'2028-02-29');
+  assert.equal(dueDate('계약 후 3개월','2027-11-30'),'2028-02-29');
+  assert.equal(dueDate('2차 계약금 납부 후 2개월 이내','2026-12-19','','2026-12-31'),'2027-02-28');
+  assert.equal(dueDate('2차 계약금 납부 후 2개월 이내','2026-12-19'),'2027-03-03');
+  assert.equal(dueDate('입주일과 지정기간 종료일 중 이른 날','','2029-01-11'),'2029-01-11');
+});
+
+test('presale: stale selection cannot move the map and area hits are not parcel pins',async()=>{
+  let resolveFirst,opened=0,view=null,closed=0,attempts=0;
+  const note={isConnected:true,setAttribute(){}};
+  const row={nextElementSibling:{querySelector:()=>note}};
+  const st={_selectionGen:1,listId:'laList',items:[{ref:{관리번호:'77',공고번호:'11'}},{ref:{관리번호:'77',공고번호:'12'}}],
+    opt:{notice:x=>x.ref},coords:{},markers:{},noticePoints:{},map:{setView:(p,z)=>{view=[p,z];},closePopup(){closed++;}}};
+  const ctx=vm.createContext({_ms:{laMap:st},URLSearchParams,
+    document:{getElementById:()=>({querySelector:()=>row,offsetWidth:620})},
+    fetch:url=>url.endsWith('11')?new Promise(r=>resolveFirst=r):Promise.resolve({ok:true,json:async()=>++attempts===1?{status:'pending'}:({status:'ready',
+      precision:'area',address:'테스트동',point:[37.3,127.1]})}),
+    plotPins(){st.markers[1]={getElement:()=>null,getLatLng:()=>st.coords[1],openPopup(){opened++;},closePopup(){}};}});
+  vm.runInContext(extract('async function _focusPinOnly(', 'async function focusPin('),ctx);
+  const first=ctx._focusPinOnly('laMap',0,1);
+  st._selectionGen=2;
+  await ctx._focusPinOnly('laMap',1,2);
+  resolveFirst({ok:true,json:async()=>({status:'ready',precision:'address',point:[37.5,127.2]})});
+  await first;
+  assert.equal(opened,1);
+  assert.equal(attempts,2);
+  assert.deepEqual(view,[[37.3,127.1],13]);
+  assert.match(note.textContent,/지역 중심/);
+  assert.equal(st.coords[0],undefined);
+  ctx.fetch=async()=>({ok:true,json:async()=>({status:'unavailable'})});
+  await ctx._focusPinOnly('laMap',0,2);
+  assert.equal(closed,1);
+  assert.match(note.textContent,/특정하지 못/);
+});

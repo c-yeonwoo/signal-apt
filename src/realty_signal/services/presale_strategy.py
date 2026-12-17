@@ -163,8 +163,13 @@ def screen(row, model, plan, today, *, with_evidence=False, instant=None):
     if not m or int(m[1]) != plan.area:
         return []
     price = model.get("분양가")
-    analysis = notice_analysis(row, model, today) if with_evidence else {"status": "unreviewed"}
+    analysis = {"status": "unreviewed"}
+    if with_evidence:
+        analysis = model.get("원문분석") or notice_analysis(row, model, today)
     evidence = reviewed_price(analysis)
+    # API prices are truncated to whole 만원. Use exact won for a boundary comparison.
+    if evidence and price:
+        price = max(price, max(o["price"] for o in analysis["options"]) / 10000)
     if not price or price <= 0:
         band = "가격 확인"
     elif evidence and evidence["최저가"] > plan.ceiling:
@@ -178,6 +183,8 @@ def screen(row, model, plan, today, *, with_evidence=False, instant=None):
     checks = ["정정공고·접수 시각", "층별 가격·계약금·잔금 기한"]
     if evidence:
         checks = ["접수 전 최신 정정·잔여 물량 확인", "선택품목·세금·등기비 별도 확인"]
+        if analysis["status"] == "auto":
+            checks.append("신청 자격·접수 시각은 공고문에서 별도 확인")
     elif analysis["status"] == "conflict":
         checks.insert(0, "공고 정보가 검토본과 달라 기존 납부표를 제외했습니다")
     paths = []
@@ -234,9 +241,9 @@ def screen(row, model, plan, today, *, with_evidence=False, instant=None):
         state = route_state(row, route, start, today, state, analysis, instant)
         if state == "취소":
             continue
-        if evidence and route.startswith("일반 1순위"):
+        if analysis["status"] == "reviewed" and route.startswith("일반 1순위"):
             extra = [analysis["rank_one"], "해당지역 조기 마감 여부 확인"]
-        if evidence and route.startswith("일반 2순위"):
+        if analysis["status"] == "reviewed" and route.startswith("일반 2순위"):
             extra = ["1순위 마감 여부·청약통장 가입 확인"]
         review = (
             state == "일정 확인"

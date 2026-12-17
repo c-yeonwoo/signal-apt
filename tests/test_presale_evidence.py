@@ -104,7 +104,8 @@ def test_detail_never_reuses_old_snapshot_when_provider_fails(monkeypatch):
     for ok in (True, False):
         db.kv_set("presale_fetch_status", {"ok": ok})
         model = api.presale_types(key, key)["types"][2]
-        assert model["원문분석"]["status"] == ("reviewed" if ok else "stale")
+        # No validated attachment yet. Even a known edition must wait for its current hash.
+        assert model["원문분석"]["status"] == ("pending" if ok else "stale")
 
 
 def test_molit_filter_requires_same_dong_exclusive_type_and_three_brokered_deals():

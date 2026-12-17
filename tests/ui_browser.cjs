@@ -806,7 +806,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.setViewportSize({width:360,height:800});
     await page.getByRole('button',{name:/가격·수급/}).click();
     assert.equal(new URL(page.url()).hash,'#signal');
-    await page.evaluate(()=>{mapSplit=()=>{};});
+    await page.evaluate(()=>{window.__originalPlotPins=plotPins;mapSplit=()=>{};});
     await page.getByRole('button',{name:'매물 찾기',exact:true}).click();
     assert.equal(new URL(page.url()).hash,'#all');
     assert.equal(await page.getByRole('button',{name:'매물 찾기',exact:true}).getAttribute('aria-current'),'page');
@@ -2798,6 +2798,57 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#psAgenda article').count(),1);
     assert.equal(await page.locator('#psAgenda a').getAttribute('href'),'https://www.applyhome.co.kr/notice');
     assert.equal(await page.evaluate(()=>psKoreaDay(new Date('2026-12-31T15:00:00Z'))),'2027-01-01');
+    // Exercise real row selection, popup and pricing controls from the calendar.
+    await page.evaluate(()=>{
+      const original={mapSplit,plotPins,fetch:window.fetch,L:window.L,psMap:_ms.psMap};
+      window.__restoreNotice=()=>{mapSplit=original.mapSplit;plotPins=original.plotPins;window.fetch=original.fetch;
+        window.L=original.L;_ms.psMap=original.psMap;psFocusedKey='';psSetMode(true);};
+      window.__noticeDocCalls=[];
+      window.fetch=async (url,opts)=>{
+        if(url==='/api/presale/location?house=77&notice=11')
+          return new Response(JSON.stringify({status:'ready',point:[37.61,127.03],precision:'address',address:'서울 노원구 테스트동 21'}));
+        if(url==='/api/presale/77/types?announcement=11')
+          return new Response(JSON.stringify({types:[{주택형:'059.9900A',모델번호:'01',분양가:50000}]}));
+        if(String(url).startsWith('/api/presale/document?')){
+          window.__noticeDocCalls.push(url);
+          if(window.__noticeDocCalls.length===1)return new Response(JSON.stringify({status:'pending'}));
+          return new Response(JSON.stringify({status:'auto',name:'새해아파트',model_type:'059.9900A',high:50000,
+            url:'https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do?id=1',checked:'2026-12-30T10:31:02+09:00',
+            revision:'2026-12-25',page:4,contract:['2027-01-31','2027-02-02'],options:[
+            {price:500000000,label:'7층',page:5,payments:[{label:'계약금',due:'계약일',won:50000000},
+              {label:'중도금 1회',due:'계약 후 1개월',won:300000000},{label:'잔금',due:'입주 지정일',won:150000000}]}]}));
+        }
+        return original.fetch(url,opts);
+      };
+      window.L={divIcon:o=>o,marker:point=>({getLatLng:()=>point,getElement:()=>null,bindPopup(html){this.html=html;return this;},
+        on(){return this;},addTo(){return this;},openPopup(){window.__noticePopup=this.html;},closePopup(){}})};
+      plotPins=window.__originalPlotPins;
+      mapSplit=(listId,mapId,items,opt)=>{
+        _ms[mapId]={listId,items,opt,coords:{},markers:{},sel:null,noticePoints:{},
+          map:{setView(point,zoom){window.__noticeFocus=[point,zoom];},hasLayer:()=>true,invalidateSize(){},removeLayer(){}}};
+        renderMsList(mapId,items.map((_,i)=>i));
+      };
+    });
+    await page.getByRole('button',{name:'지도·분양가 보기'}).first().click();
+    await page.locator('#psList .ps-location').getByText(/테스트동 21/).waitFor({timeout:4000});
+    assert.deepEqual(await page.evaluate(()=>window.__noticeFocus),[[37.61,127.03],16]);
+    assert.match(await page.evaluate(()=>window.__noticePopup),/새해아파트.*공고 주소 기준/);
+    await page.locator('#psList .pf-open').click();
+    const autoFund=page.locator('dialog.ps-funding');
+    await autoFund.getByText(/청약홈 납부표 자동 분석/).waitFor({timeout:4000});
+    assert.equal(await autoFund.locator('.pf-manual').isVisible(),false);
+    assert.match(await autoFund.innerText(),/2027-02-28/);
+    assert.match(await autoFund.getByText('납부표 5쪽 보기').getAttribute('href'),/#page=5$/);
+    await autoFund.locator('[data-field=cash]').fill('30000');
+    assert.match(await autoFund.innerText(),/5,000만원 부족/);
+    await autoFund.locator('[data-field=move]').fill('2028-03-01');
+    assert.match(await autoFund.innerText(),/2억원 부족/);
+    assert.deepEqual(await page.evaluate(()=>window.__noticeDocCalls),
+      Array(2).fill('/api/presale/document?source=APT&house=77&notice=11&model=01'));
+    await autoFund.locator('[data-close]').click();
+    await autoFund.waitFor({state:'detached'});
+    await page.evaluate(()=>window.__restoreNotice());
+
     await page.evaluate(()=>{
       const original=window.fetch;
       let saved=null, peerAttempts=0;
