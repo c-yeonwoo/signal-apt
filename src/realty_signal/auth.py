@@ -66,9 +66,12 @@ def signup(
 
 def login(email: str, pw: str) -> tuple[str | None, str | None]:
     u = db.user_by_email(email or "")
-    if not u or not verify_pw(pw or "", u["pwhash"]):
+    # Keep the password work comparable for unknown and registered emails.
+    matched = verify_pw(pw or "", u["pwhash"] if u else "00" * 16 + ":" + "00" * 32)
+    if not u or not matched:
         return None, "이메일 또는 비밀번호가 올바르지 않습니다."
-    return _new_session(u["id"]), None
+    token = _new_session(u["id"], expected_hash=u["pwhash"])
+    return (token, None) if token else (None, "비밀번호가 변경되었습니다. 다시 로그인해 주세요.")
 
 
 def request_password_reset(email: str) -> tuple[str | None, str]:
@@ -108,10 +111,9 @@ def reset_password(token: str, new_pw: str) -> str | None:
     return None
 
 
-def _new_session(uid: int) -> str:
+def _new_session(uid: int, *, expected_hash=None) -> str | None:
     token = secrets.token_urlsafe(32)
-    db.session_create(token, uid)
-    return token
+    return token if db.session_create(token, uid, expected_hash=expected_hash) else None
 
 
 def current_user(token: str | None):

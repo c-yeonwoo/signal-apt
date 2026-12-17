@@ -5,22 +5,24 @@ from __future__ import annotations
 import hashlib
 import json
 
-from fastapi import APIRouter, BackgroundTasks, Body, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Request
 from fastapi.responses import JSONResponse
 
 from realty_signal import auth, config, db
 from realty_signal.routes import deps
-from realty_signal.services import market_data as md
+from realty_signal.services import access_guard, market_data as md
 
 router = APIRouter(tags=["auth"])
 
 
 @router.post("/api/auth/signup")
-def auth_signup(data: dict = Body(...)):
+def auth_signup(data: dict = Body(...), *, blocked=Depends(access_guard.check)):
+    if isinstance(blocked, JSONResponse):
+        return blocked
     token, err = auth.signup(
         data.get("email", ""),
         data.get("pw", ""),
-        accept_tos=bool(data.get("accept_tos")),
+        accept_tos=data.get("accept_tos") is True,
         invite_code=data.get("invite_code") or data.get("invite"),
     )
     if err:
@@ -32,7 +34,9 @@ def auth_signup(data: dict = Body(...)):
 
 
 @router.post("/api/auth/login")
-def auth_login(data: dict = Body(...)):
+def auth_login(data: dict = Body(...), *, blocked=Depends(access_guard.check)):
+    if isinstance(blocked, JSONResponse):
+        return blocked
     token, err = auth.login(data.get("email", ""), data.get("pw", ""))
     if err:
         return JSONResponse({"ok": False, "error": err}, status_code=401)
@@ -51,8 +55,10 @@ def auth_logout(request: Request):
 
 
 @router.post("/api/auth/forgot-password")
-def auth_forgot_password(data: dict = Body(...)):
+def auth_forgot_password(data: dict = Body(...), *, blocked=Depends(access_guard.check)):
     """메일로만 전달한다. 발송 불가 시 계정 조회와 토큰 발급도 하지 않는다."""
+    if isinstance(blocked, JSONResponse):
+        return blocked
     from realty_signal import mailer
     config.load_env()
     if not mailer.smtp_configured():
@@ -78,7 +84,9 @@ def auth_forgot_password(data: dict = Body(...)):
 
 
 @router.post("/api/auth/reset-password")
-def auth_reset_password(data: dict = Body(...)):
+def auth_reset_password(data: dict = Body(...), *, blocked=Depends(access_guard.check)):
+    if isinstance(blocked, JSONResponse):
+        return blocked
     err = auth.reset_password(data.get("token", ""), data.get("pw", ""))
     if err:
         return JSONResponse({"ok": False, "error": err}, status_code=400)

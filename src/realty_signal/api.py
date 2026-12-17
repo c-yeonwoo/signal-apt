@@ -460,13 +460,17 @@ def _clear_signal_caches() -> None:
 async def _auth_gate(request: Request, call_next):
     """인증된 유저만 데이터 API 접근. /api/auth/*·집계 공개 경로·비-API(/, 정적)는 허용."""
     p = request.url.path
+    from realty_signal.services import access_guard
+    from starlette.concurrency import run_in_threadpool
+
     if (p.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}
-            and request.headers.get("sec-fetch-site") == "cross-site"):
-        return JSONResponse({"error": "다른 사이트에서 요청할 수 없습니다."}, status_code=403)
-    if p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES) and p not in _OPEN_PATHS:
-        if not _uid(request):
-            return JSONResponse({"error": "인증이 필요합니다.", "auth": False}, status_code=401)
-    response = await call_next(request)
+            and not access_guard.same_origin(request)):
+        response = JSONResponse({"error": "다른 사이트에서 요청할 수 없습니다."}, status_code=403)
+    elif (p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES) and p not in _OPEN_PATHS
+          and not await run_in_threadpool(_uid, request)):
+        response = JSONResponse({"error": "인증이 필요합니다.", "auth": False}, status_code=401)
+    else:
+        response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"

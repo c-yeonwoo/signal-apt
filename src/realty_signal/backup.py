@@ -148,5 +148,5 @@ def run_backup(keep: int = 14) -> str | None:
         log.warning("백업 완료: %s (%d bytes)", key, len(data))
         return key
     except Exception as e:  # noqa: BLE001
-        log.error("백업 실패: %s", e)
+        log.error("백업 실패: %s", type(e).__name__)
         return None

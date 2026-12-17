@@ -2210,10 +2210,15 @@
 <dialog id="adminDlg" style="width:640px;max-width:95vw;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--txt)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
     <h3 style="margin:0">관리자 — 데이터 운영</h3>
-    <span class="btn" style="padding:2px 10px" onclick="document.getElementById('adminDlg').close()">✕</span>
+    <button type="button" class="btn" aria-label="관리자 닫기" onclick="closeAdmin()">닫기</button>
   </div>
   <p style="color:var(--dim);font-size:var(--type-meta);margin:0 0 12px">매물 수집·갱신 등 운영 작업. 무거운 작업은 수십 초~수 분 걸릴 수 있습니다.</p>
   <div style="display:flex;flex-direction:column;gap:14px">
+    <section aria-labelledby="opsTitle">
+      <h4 id="opsTitle" style="margin:0 0 6px">최근 7일 자동 작업</h4>
+      <div id="opsSummary" role="status"></div>
+      <details style="margin-top:8px"><summary>작업별 실행 내역</summary><div id="opsRows"></div></details>
+    </section>
     <div><div style="font-size:var(--type-meta);font-weight:700;margin-bottom:6px">경매 매물</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <span class="btn primary" onclick="openPaste()">붙여넣기 추가</span>
@@ -9453,7 +9458,38 @@ async function importCsv(input){
   input.value=''; alert(`${r.added}건 추가됨`); loadAuction();
 }
 async function delListing(id){ await fetch('/api/auction/listings/'+id, {method:'DELETE'}); loadAuction(); }
-function openAdmin(){ if(!_isAdmin){ toast('관리자 권한이 필요합니다'); return; } document.getElementById('adminStatus').textContent=''; document.getElementById('adminDlg').showModal(); loadAdminPolicy(); loadAdminEvents(); }
+async function loadAdminOperations(){
+  const summary=document.getElementById('opsSummary'), body=document.getElementById('opsRows');
+  summary.textContent='실행 기록 확인 중…';
+  body.replaceChildren();
+  const names={kb:'KB 주간',hanbang:'일반 매물',quicksale:'급매',certified:'확인 매물',
+    redev_zones:'정비 구역',redev_candidates:'정비 후보',complex_prefetch:'단지 거래',
+    backup:'백업',hank:'경매 목록',region_alerts:'지역 알림',watch_alerts:'찜 알림',
+    presale_documents:'청약 원문',presale_alerts:'청약 알림',telegram_updates:'텔레그램 연결',
+    telegram_briefing:'일일 브리핑',localities:'생활권',school_zones:'학군'};
+  const stamp=t=>new Date(t*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',
+    month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  try{
+    const res=await fetch('/api/operations',{cache:'no-store'});
+    if(!res.ok)throw Error();
+    const {recent_jobs:r,backup}=await res.json();
+    const issues=r.items.filter(j=>j.failed||j.interrupted);
+    const last=backup.upload_job?.last_success;
+    const backupText=!backup.configured?'원격 백업 미설정':!last?'백업 성공 기록 없음':
+      (r.checked-last>86400?'백업 24시간 경과 · ':'마지막 백업 ')+stamp(last);
+    summary.textContent=(r.since?'첫 기록 '+stamp(r.since)+' · 실패·중단이 있었던 작업 '+issues.length+'개':'아직 실행 기록이 없습니다.')+' · '+backupText;
+    for(const j of [...issues,...r.items.filter(j=>!j.failed&&!j.interrupted)]){
+      const line=document.createElement('p');
+      const label={running:'실행 중',complete:'완료',interrupted:'중단',failed:'실패'}[j.last_outcome];
+      line.textContent=(names[j.name]||'기타')+' · '+stamp(j.last_attempt)+' '+label+' / 완료 '+j.complete+'회 · 실패 '+j.failed+'회 · 중단 '+j.interrupted+'회'+(j.busy?' · DB 잠금 실패 '+j.busy+'회':'');
+      body.append(line);
+    }
+    const note=document.createElement('p');
+    note.textContent='한국 시간 기준입니다. 작업 완료 횟수에는 갱신할 자료가 없었던 경우도 포함됩니다. 백업 복원과 실제 수신 여부는 별도 확인이 필요합니다.';
+    body.append(note);
+  }catch{summary.textContent='작업 기록을 불러오지 못했습니다. 관리자 화면을 다시 열어 주세요.';}
+}
+function openAdmin(){ if(!_isAdmin){ toast('관리자 권한이 필요합니다'); return; } document.getElementById('adminStatus').textContent=''; document.getElementById('adminDlg').showModal(); loadAdminPolicy(); loadAdminEvents(); loadAdminOperations(); }
 
 /** 퍼널 이벤트 집계. 심어만 두고 보지 않으면 계측이 아니다 —
  *  이 화면이 없어서 events 테이블이 7종을 적재하고도 아무도 안 봤다. */
