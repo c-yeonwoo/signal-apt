@@ -260,13 +260,19 @@ def signal_history(kb: KBWeekly, region: str, config: SignalConfig | None = None
         return []
     idx = price_index_from(sale)  # 누적 매매가격지수(검증용)
 
-    dates = list(sale.index)
+    # Batch the same backward-only as-of lookups. No interpolation or future fills.
+    dates = sale.index
+    def align(series):
+        if series.empty:
+            return [float("nan")] * len(dates)
+        if not series.index.is_unique:
+            return [series.asof(d) for d in dates]
+        return series.asof(dates).to_numpy()
+    moves = sale.to_numpy()
     intervals, cur = [], None
-    for i, d in enumerate(dates):
-        jv = js.asof(d) if not js.empty else float("nan")
-        bv = bs.asof(d) if not bs.empty else float("nan")
-        dv = bd.asof(d) if not bd.empty else float("nan")
-        mom = sale.iloc[max(0, i - c.momentum_weeks + 1): i + 1].mean()
+    for i, (d, jv, bv, dv) in enumerate(zip(dates, align(js), align(bs), align(bd))):
+        # Retain the original slice summation at exact classification thresholds.
+        mom = moves[max(0, i - c.momentum_weeks + 1): i + 1].mean()
         mom_lbl = "상승" if mom >= c.momentum_up else ("하락" if mom <= c.momentum_down else "보합")
         # `supply` 를 **일부러 넘기지 않는다.** `evaluate()` 는 넘기지만 여기서는 안 된다 —
         # `supply.parquet` 는 현재 시점 스냅샷 하나뿐이고(향후 입주 예정, future_to=2028)
@@ -360,19 +366,26 @@ def _market_up_rate_fn(kb: KBWeekly, key: tuple, *, down=False):
     memo = _MKT_BASELINE.setdefault(key, {})
 
     def rate(at) -> float | None:
-        dkey = (str(at), down)
-        if dkey in memo:
-            return memo[dkey]
-        up = tot = 0
-        for ix in idx_of.values():
-            f = _forward_pct(ix, at)
-            if f is None:
-                continue
-            tot += 1
-            if (f < 0 if down else f > 0):
-                up += 1
-        memo[dkey] = (up / tot) if tot else None
-        return memo[dkey]
+        if "calendar" not in memo:
+            # Group calendar-aligned endpoints once for both directions. No
+            # forward-fill: a missing week must not become a 12-week return.
+            totals = {}
+            offset = pd.Timedelta(weeks=12)
+            for ix in idx_of.values():
+                if not ix.index.is_unique:
+                    continue
+                future = ix.reindex(ix.index + offset).to_numpy()
+                for day, start, end in zip(ix.index, ix.to_numpy(), future):
+                    if not start or pd.isna(start) or pd.isna(end):
+                        continue
+                    move = round((end / start - 1) * 100, 1)
+                    counts = totals.setdefault(day, [0, 0, 0])
+                    counts[0] += 1
+                    counts[1] += int(move > 0)
+                    counts[2] += int(move < 0)
+            memo["calendar"] = totals
+        counts = memo["calendar"].get(pd.Timestamp(at))
+        return counts[2 if down else 1] / counts[0] if counts else None
 
     return rate
 
@@ -388,6 +401,28 @@ def clear_backtest_caches() -> None:
     _PRICE_INDEX.clear()
 
 
+class _HistorySnapshot(KBWeekly):
+    """Group once per scorecard, without caching a mutable frame between revisions."""
+
+    def __init__(self, source: KBWeekly):
+        super().__init__(source.long, source.codes, source.identity_verified)
+        self._latest = source.latest()
+        self._series = {}
+        wanted = {"sale_change", "jeonse_supply", "buyer_superiority", "buyer_demand"}
+        frame = self.long.loc[self.long["metric"].isin(wanted)]
+        for (region, metric), group in frame.groupby(["region", "metric"], sort=False, observed=True):
+            series = group.set_index("date")["value"].dropna().sort_index()
+            series.name = f"{region}/{metric}"
+            self._series[region, metric] = series
+        self._empty = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+
+    def latest(self):
+        return self._latest
+
+    def series(self, region, metric):
+        return self._series.get((region, metric), self._empty)
+
+
 def backtest_summary(kb: KBWeekly, config: SignalConfig | None = None) -> dict:
     """전 지역 과거 시그널 구간을 모아 타입별 적중률·평균 수익률 집계.
 
@@ -400,6 +435,7 @@ def backtest_summary(kb: KBWeekly, config: SignalConfig | None = None) -> dict:
     화면은 이 세 값을 나란히 보여줘야 한다.
     """
     c = config or SignalConfig()
+    kb = _HistorySnapshot(kb)
     mkey = _kb_key(kb)                       # 루프 밖에서 한 번만
     _mkt = _market_up_rate_fn(kb, mkey)
     _mkt_down = _market_up_rate_fn(kb, mkey, down=True)

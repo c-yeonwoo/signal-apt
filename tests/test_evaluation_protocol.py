@@ -93,3 +93,37 @@ def test_duplicate_decisions_cannot_inflate_sample_size():
     result = evaluation.evaluate(records + records[:1], protocol, params={})
     assert result["excluded"]["duplicate_decision"] == 1
     assert not result["promotable"]
+
+
+def test_grouped_history_matches_episode_and_market_reference_with_gaps(synthetic_market):
+    kb = synthetic_market
+    first = kb.long.date.min()
+    cut = first + timedelta(weeks=12)
+    # Remove an endpoint, retain inherited supply, and keep one district flat.
+    kb = KBWeekly(kb.long[~((kb.long.region == "노원구") & (kb.long.date == cut))].copy(), kb.codes)
+    kb.long.loc[(kb.long.region == "도봉구") & (kb.long.metric == "sale_change"), "value"] = 0.
+    indexed = engine._HistorySnapshot(kb)
+    for name in kb.latest().index:
+        assert engine.signal_history(indexed, name) == engine.signal_history(kb, name)
+    key = engine._kb_key(indexed)
+    for down in (False, True):
+        rate = engine._market_up_rate_fn(indexed, key, down=down)
+        for day in [first, cut, kb.last_date, cut+timedelta(days=1)]:
+            returns = [engine._forward_pct(engine.price_index_from(kb.series(name,"sale_change")),day)
+                       for name in kb.latest().index]
+            valid = [r for r in returns if r is not None]
+            assert rate(day) == (sum(int(r < 0 if down else r > 0) for r in valid)/len(valid) if valid else None)
+
+
+def test_history_never_uses_parent_measurement_from_later_week(monkeypatch):
+    dates = pd.date_range("2020-01-06", periods=4, freq="W-MON")
+    rows = [("노원구",d,"sale_change",.2) for d in dates]
+    rows += [("강북14개구",dates[1],"jeonse_supply",155.),("강북14개구",dates[3],"jeonse_supply",177.)]
+    kb = KBWeekly(pd.DataFrame(rows,columns=["region","date","metric","value"]))
+    seen = []
+    def classify(jv, *args):
+        seen.append(jv)
+        return "BUY", []
+    monkeypatch.setattr(engine, "_classify", classify)
+    engine.signal_history(engine._HistorySnapshot(kb), "노원구")
+    assert pd.isna(seen[0]) and seen[1:] == [155.,155.,177.]
