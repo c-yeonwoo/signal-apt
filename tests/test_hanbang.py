@@ -384,3 +384,31 @@ def test_unreadable_source_is_not_an_empty_or_complete_region(monkeypatch):
     monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {}})
     rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 2}, max_pages=6, page_size=1)
     assert not rows and status["ok"] and status["complete"]
+
+
+def test_full_regions_reach_beyond_legacy_cap_and_stop_at_first_short_page(monkeypatch):
+    calls = []
+    def get(path, payload=None):
+        if not payload:
+            return {"data": {"locInfo": {"ctpvCdPk": 1, "sggCdPk": 2}}}
+        size, page = payload["page"]["size"], payload["page"]["page"]
+        calls.append((size, page))
+        start = (page - 1) * size + 1
+        return {"data": {"apt": [_raw(i) for i in range(start, min(start + size, 641))]}}
+    monkeypatch.setattr(hanbang, "_request", get)
+    monkeypatch.setattr(hanbang.time, "sleep", lambda _: None)
+    rows, status = hanbang.fetch_region_with_status(37.6, 127.1)
+    assert len(rows) == 640 and status["complete"] and calls[-1] == (90, 8)
+    assert len(set(r["hanbang_id"] for r in rows)) == 640
+
+
+def test_withdrawn_id_never_revives_when_last_page_is_limited(monkeypatch, tmp_path):
+    monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {"apt": [_raw(7, delYn="Y"), _raw(8)]}})
+    rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 2}, max_pages=1, page_size=2)
+    monkeypatch.setattr(api, "HANBANG_FILE", tmp_path / "general.json")
+    api.HANBANG_FILE.write_text(json.dumps({"_scan_ver":api._HANBANG_SCAN_VER,
+        "listings":[{"hanbang_id":"7","지역":"노원구"},{"hanbang_id":"9","지역":"노원구"}]}))
+    kept = api._hanbang_preserve_unscanned(rows, {"regions":["노원구"],"complete_regions":[]},
+                                           withdrawn=status["withdrawn"])
+    assert status["capped"] and [r["hanbang_id"] for r in kept] == ["8", "9"]
+    assert kept[-1]["stale"]

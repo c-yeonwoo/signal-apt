@@ -17,8 +17,8 @@ BASE = "https://m.karhanbang.com"
 SOURCE_URL = f"{BASE}/mptl/main2"
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; SignalAPT/1.0; personal-listing-watch)",
             "Accept": "application/json", "Referer": SOURCE_URL}
-PAGE_SIZE = 30
-MAX_PAGES = 6
+PAGE_SIZE = 90
+MAX_PAGES = 12
 _SOURCE_SIDO = {
     "서울": "서울특별시", "부산": "부산광역시", "대구": "대구광역시",
     "인천": "인천광역시", "광주": "광주광역시", "대전": "대전광역시",
@@ -117,6 +117,7 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
         raise ValueError("시도·시군구 코드가 없습니다")
     code = {"ctpv": location["ctpvCdPk"], "sgg": location["sggCdPk"], "emd": 0}
     seen, listings = set(), []
+    withdrawn = set()
     complete = False
     for page in range(1, max_pages + 1):
         if page > 1:
@@ -142,6 +143,8 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                 item = normalize(raw)
                 if item is None:
                     if raw.get("delYn") == "Y" or raw.get("useYn") == "N":
+                        if raw.get("atlfslBscInfoPk"):
+                            withdrawn.add(str(raw["atlfslBscInfoPk"]))
                         continue
                     if not raw.get("atlfslKndCd") or not raw.get("dlngSeCd") or (
                             raw.get("atlfslKndCd") == "01" and raw.get("dlngSeCd") == "A1"):
@@ -149,13 +152,16 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                     continue
                 if item["hanbang_id"] not in seen:
                     fresh[item["hanbang_id"]] = item
-            if page > 1 and raw_count and not fresh:
+            if page > 1 and raw_count and not fresh and any(
+                r.get("delYn") != "Y" and r.get("useYn") != "N" for r in batch
+            ):
                 raise ValueError("다음 페이지의 새 매물을 확인하지 못했습니다")
         except Exception:
             if not listings:
                 raise
             # Never publish a broken page as a completed region.
-            return listings, {"ok": True, "pages": page - 1, "complete": False,
+            return [r for r in listings if r["hanbang_id"] not in withdrawn], {
+                              "withdrawn": sorted(withdrawn), "ok": True, "pages": page - 1, "complete": False,
                               "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
                               "capped": False, "interrupted": True}
         listings.extend(fresh.values())
@@ -163,7 +169,8 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
         if raw_count < page_size:
             complete = True
             break
-    return listings, {"ok": True, "pages": page, "complete": complete,
+    return [r for r in listings if r["hanbang_id"] not in withdrawn], {
+                      "withdrawn": sorted(withdrawn), "ok": True, "pages": page, "complete": complete,
                       "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
                       "capped": not complete}
 

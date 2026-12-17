@@ -105,7 +105,15 @@ def _listing_refresh_summary(path) -> dict:
 
     from realty_signal.services.source_health import summary
     import time
-    return summary(app_api._radar_refresh_status(path), time.time())
+    refresh = app_api._radar_refresh_status(path)
+    result = summary(refresh, time.time())
+    if path == app_api.HANBANG_FILE:
+        for field in ("page_size", "max_pages"):
+            value = refresh.get(field)
+            if type(value) is int and 0 < value <= 1000:
+                result[field] = value
+        result["complete_regions"] = len(refresh.get("complete_regions") or [])
+    return result
 
 
 @router.post("/api/refresh")
@@ -188,7 +196,7 @@ def freshness(request: Request):
         {"key": "certified", "label": "찐매물 스캔", "ts": _file_mtime(cert),
          "cycle": "하루 1회 자동", "note": "바로이집에 등록된 인증 매물의 호가입니다."},
         {"key": "hanbang", "label": "일반 아파트 매매", "ts": _file_mtime(hanbang),
-         "cycle": "하루 1회 · 지역별 최신 6페이지",
+         "cycle": "하루 1회 · 지역별 최신순",
          "note": "관심지역과 관심단지 소재지 최대 16곳의 한방 매매 호가입니다. 현재 판매 여부는 중개사에게 확인하세요."},
         {"key": "auction", "label": "경매 물건 · 행크옥션", **auction,
          "cycle": "12시간", "note": "서울·경기 진행 아파트 중 유찰 1회 이하 목록입니다. 직접 등록한 물건은 제외합니다."},
