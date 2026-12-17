@@ -11086,15 +11086,20 @@ function alertLine(title,change,description,action,unread=false){
 function regionAlert(ev,previous){
   const p=ev.payload||{},date=p.asof;
   const day=previous && previous.payload?.asof===date?'':`<h4 class="alert-date">${date?'KB '+esc(date).replaceAll('-','.')+' 기준':'KB 기준일 미확인'}</h4>`;
-  const names={jeonse_pressure:'전세수급지수',buyer_interest:'매수우위지수',sale_momentum:'4주 평균 가격 변동률',buyer_balance:'매수우위지수'};
-  const reasons=[...new Set((p.changed_reasons||[]).map(r=>{
-    const label=names[r.id]||r.label;
-    if(!label) return '';
-    if(!Number.isFinite(r.old)||!Number.isFinite(r.new)||r.old===r.new) return label+' 변화';
-    return label+(r.new>r.old?' 상승':' 하락');
-  }).filter(Boolean))];
+  const names={jeonse_pressure:['전세수급지수','전세수급'],buyer_interest:['매수우위지수','매수우위'],
+    sale_momentum:['4주 평균 가격 변동률','4주 평균 변동률']};
+  const reasons=new Map();
+  for(const r of p.changed_reasons||[]){
+    const id=r.id==='buyer_balance'?'buyer_interest':r.id;
+    const [label,short]=Object.hasOwn(names,id)?names[id]:[r.label,r.label];
+    if(!label || reasons.has(label)) continue;
+    const known=Number.isFinite(r.old)&&Number.isFinite(r.new)&&r.old!==r.new;
+    const [word,arrow]=!known?['변화','변화']:r.new>r.old?['상승','↑']:['하락','↓'];
+    const text=esc(label+' '+word);
+    reasons.set(label,`<span class="alert-metric" title="${text}"><span class="metric-long">${text}</span><span class="metric-short" aria-hidden="true">${esc(short)} ${arrow}</span></span>`);
+  }
   const grade=p.new_grade?((p.old_grade&&p.old_grade!==p.new_grade?esc(p.old_grade)+' → ':'')+alertGrade(p.new_grade)):'';
-  const why=reasons.length?reasons.map(esc).join(' · '):'판정 또는 자료 상태 변경';
+  const why=reasons.size?'<span class="alert-metrics">'+[...reasons.values()].join(' ')+'</span>':'판정 또는 자료 상태 변경';
   return day+alertLine(p.region||'관심지역',grade,why+
     (p.method_changed?'<span class="alert-warning">계산 기준이 바뀌어 이전 등급과 직접 비교하기 어려워요.</span>':''),
     `data-alert-region="${esc(p.region)}" data-alert-region-id="${esc(p.region_id)}" onclick="openAlertRegion(this)" aria-description="현재 판정과 근거 보기"`,!ev.seen);
