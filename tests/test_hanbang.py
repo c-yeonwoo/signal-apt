@@ -427,3 +427,25 @@ def test_mixed_quality_page_keeps_following_pages_and_marks_incomplete(monkeypat
     rows, status = hanbang._fetch_pages({"ctpvCdPk":1,"sggCdPk":2}, max_pages=3, page_size=2)
     assert calls == [1,1,2] and [r["hanbang_id"] for r in rows] == ["1","3"]
     assert status["interrupted"] and not status["complete"] and status["skipped"] == 1
+
+
+def test_identical_looking_ads_are_not_the_same_unit_or_a_reason_to_save_private_fields(monkeypatch):
+    common = dict(hsmpInfoPk=11, flrCnt=4, trdeAmt=56000, prvuseArea=59.4, hoNm=None,
+                  hsmpDtlInfoPk=222, dongInnb="same", drcNm="남향")
+    a = _raw(111, atlfslTrsmDt="2026-12-17", lreaOfficeInfoPk=7, **common)
+    b = _raw(112, atlfslTrsmDt="2026-11-13", lreaOfficeInfoPk=8, **common)
+    monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {"apt": [a, b, a]}})
+    rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 2}, max_pages=1, page_size=90)
+    assert status["complete"] and [r["hanbang_id"] for r in rows] == ["111", "112"]
+    assert not any(k in r for r in rows for k in ("lreaOfficeInfoPk", "hoNm", "dongInnb", "hsmpDtlInfoPk"))
+    assert not any(hanbang.normalize(_raw(v)) for v in ("0", False, True, "null", " "))
+
+
+def test_conflicting_hanbang_page_repeat_cannot_be_used_as_one_ad(monkeypatch):
+    monkeypatch.setattr(hanbang.time, "sleep", lambda _: None)
+    pages = iter([[_raw(1), _raw(2)], [_raw(1, flrCnt=14)]])
+    monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {"apt": next(pages)}})
+    rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 2}, max_pages=2, page_size=2)
+    assert status["interrupted"]
+    assert {r["층"] for r in rows if r.get("source_conflict")} == {10, 14}
+    assert len(rows) == 3 and not rows[1].get("source_conflict")

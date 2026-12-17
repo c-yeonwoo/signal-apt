@@ -208,6 +208,7 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #view-all #laList .la-price b { color:var(--txt); font-size:17px; }
 #view-all #laList .la-price { gap:8px; align-items:baseline; }
 #view-all #laList .la-address { display:inline-block; margin-bottom:3px; }
+#view-all #laList .la-ad-note { display:block; color:var(--accent); font-size:13px; font-weight:600; line-height:1.5; font-variant-numeric:tabular-nums; }
 #view-all #laList .r1 { row-gap:5px; }
 #view-all #laList .sub { line-height:1.55; overflow-wrap:anywhere; }
 #view-all #laList .ms-row.sel { border-left-color:transparent; }

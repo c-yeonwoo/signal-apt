@@ -607,6 +607,8 @@ def listing_compare(request: Request, keys: list[str] = Body(embed=True)):
             raise HTTPException(403, "개인용 외부 매물은 소유 계정에서만 비교할 수 있습니다.") from exc
         except LookupError as exc:
             raise HTTPException(404, "현재 수집 범위에서 매물을 찾지 못했습니다.") from exc
+    if len({row.get("ad_token") or row["key"] for row in rows}) != len(rows):
+        raise HTTPException(422, "같은 광고가 두 번 선택됐어요. 다른 매물을 선택해 주세요.")
     if any(row.get("유형") not in analysis.PRIVATE for row in rows):
         raise HTTPException(422, "매매 후보끼리만 호가·예산을 비교할 수 있습니다. 경매는 입찰 상한을 따로 계산하세요.")
     profile = db.profile_get(deps.uid(request)) or {}
@@ -751,6 +753,9 @@ def listing_watch_add(request: Request, data: dict = Body(...)):
     if kind in watch.PRIVATE and not deps.personal_listings_allowed(request):
         raise HTTPException(403, "개인용 외부 매물은 소유 계정에서만 저장할 수 있습니다.")
     current = app_api._build_listings({kind}, include_private=deps.personal_listings_allowed(request))
+    if kind in watch.PRIVATE:
+        from realty_signal.services.listing_inventory import collapse
+        current = collapse(current)
     row = next((r for r in current if r["key"] == key), None)
     if row is None:
         raise HTTPException(404, "현재 수집 범위에서 매물을 찾지 못했습니다. 새로고침 후 다시 시도해 주세요.")

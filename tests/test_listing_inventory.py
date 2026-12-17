@@ -105,3 +105,79 @@ def test_price_alert_keeps_original_saved_key_after_supplier_category_changes():
     assert alerts.materialize(7, saved, [current], private_allowed=True) == 0
     assert db.listing_watch_list(7)[0]["key"] == "급매:123"
     assert alerts.list_events(7, private_allowed=True)["unread"] == 1
+
+
+def test_equal_offers_keep_separate_ad_labels_and_comparison_tokens():
+    import time
+    from realty_signal.services.property_analysis import district_asks, complex_asks
+
+    def ad(number, published):
+        return row("일반매물", key=f"일반매물:{number}", source="hanbang",
+                   지역식별상태="matched", price_kind="asking", fetched_at=time.time(),
+                   ref={"hanbang_id": number, "hanbang_complex_id": "abc",
+                        "전용면적": 59.4, "층": 4, "등록일": published})
+
+    rows = [ad("private-older", "2026-11-13"), ad("private-newer", "2026-12-17")]
+    cards = collapse(rows)
+    assert cards == list(reversed(collapse(rows[::-1])))
+    assert [r["ad_label"] for r in cards] == ["광고 2 · 26.11.13 등록", "광고 1 · 26.12.17 등록"]
+    assert len({r["ad_token"] for r in cards}) == 2
+    assert all("ad_token" not in r for r in rows)
+    identity = {"name": "노원구", "code": "1135000000"}
+    district = district_asks(cards, identity, 59, 86400)
+    complex_items = complex_asks(cards, "11350", "비교단지", 86400)
+    for items in (district, complex_items, [snapshot(r) for r in cards]):
+        assert {(x["ad_token"], x["ad_label"]) for x in items} == {
+            (r["ad_token"], r["ad_label"]) for r in cards}
+    assert "private-" not in json.dumps([district, complex_items])
+    assert not collapse([rows[0]])[0].get("ad_label")
+    assert collapse([rows[0]])[0]["ad_token"] == cards[0]["ad_token"]
+
+
+def test_same_ad_tokens_survive_price_or_category_changes_but_not_provider_changes():
+    a, = collapse([row()])
+    b, = collapse([row("찐매물", 총액=60000)])
+    same, = collapse([row(), row("찐매물", fetched_at=200, 총액=60000)])
+    c, = collapse([row("일반매물", source="hanbang", ref={"hanbang_id": "123"})])
+    assert a["ad_token"] == b["ad_token"] == same["ad_token"] != c["ad_token"]
+    assert same["source_record_count"] == snapshot(same)["source_record_count"] == 2
+    assert a["source_record_count"] == 1 and len(a["listing_aliases"]) == 2
+    assert collapse([same])[0]["source_record_count"] == 2
+
+
+@pytest.mark.parametrize("bad", [None, 0, "0", False, -1, " ", "null", "N/A", "-", [], 2.5, "undefined"])
+def test_invalid_ids_cannot_merge_or_open_someone_elses_listing(bad):
+    ref = {"naver_id": bad, "층": 8, "전용면적": 59}
+    assert not api._listing_key("급매", {}, ref, "단지", "노원구")
+    separate = collapse([row(key="", ref=ref), row(key="", ref=ref)])
+    assert len(separate) == 2
+    assert all(not r.get("ad_token") and not r["listing_aliases"] for r in separate)
+
+
+@pytest.mark.parametrize("change", [{"동": "다른동"}, {"지역": "다른구"}, {"총액": 51000},
+                                     {"source_conflict": True}])
+def test_ambiguous_repeated_ad_never_opens_the_first_result(change, monkeypatch):
+    from realty_signal.services.listing_inventory import index_by_key
+    rows = [row(동="상계동"), {**row(동="상계동"), **change}]
+    cards = collapse(rows)
+    assert len(cards) == 2
+    assert all(r["source_conflict"] and not r["key"] and not r.get("ad_token") for r in cards)
+    assert not index_by_key(cards)
+    monkeypatch.setattr(api, "_build_listings", lambda *a, **kw: rows)
+    with pytest.raises(LookupError):
+        resolve("급매:123", private_allowed=True)
+
+
+def test_conflicting_observations_dont_trigger_price_alerts():
+    from realty_signal import db
+    from realty_signal.services import watch_alerts_v2 as alerts
+
+    original = row(price_kind="asking")
+    db.listing_watch_add(7, original)
+    saved = db.listing_watch_list(7)
+    assert alerts.materialize(7, saved, [original], private_allowed=True) == 0
+    lower = row(총액=45000, price_kind="asking")
+    changed = row("찐매물", price_kind="asking")
+    changed["ref"]["층"] = 10
+    assert alerts.materialize(7, saved, [lower, changed], private_allowed=True) == 0
+    assert alerts.materialize(7, saved, [lower], private_allowed=True) == 1

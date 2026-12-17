@@ -247,3 +247,32 @@ def test_radar_response_marks_unverified_legacy_cache(tmp_path):
     path.write_text(json.dumps({"ready": True, "listings": [], "regions": [],
                                 "_scan_ver": api._QUICKSALE_SCAN_VER}), encoding="utf-8")
     assert api._radar_cached_response(path, api._QUICKSALE_SCAN_VER)["state"] == "unverified"
+
+
+def test_radar_overlap_requires_an_actual_ad_id_and_compatible_facts(monkeypatch):
+    from realty_signal.ingest import baroezip
+
+    monkeypatch.setattr(api, "_signal_map", lambda: {})
+    monkeypatch.setattr(api, "_bundled_centroids", lambda: {"노원구": [37.6, 127.1]})
+    monkeypatch.setattr(api, "_region_centroid", lambda *_: (37.6, 127.1))
+    monkeypatch.setattr(api, "_sigungu_identity_at", lambda *_: ("노원구", "서울", "11350"))
+    monkeypatch.setattr(api, "_listing_region_matches_kb", lambda *_: True)
+    base = {"단지명": "예시", "complex_no": "1", "평형": "25", "층": 4,
+            "전용면적": 59.4, "호가": 56000, "급매": True, "찐매물": True}
+    def offers(*args, **kwargs):
+        return ([dict(base, naver_id=ad) for ad in (101, "101", 102, None, None)]
+                + [dict(base, naver_id=101, 전용면적=59.8)], None)
+    monkeypatch.setattr(baroezip, "fetch_market_with_status", offers)
+    for kind in ("급매", "찐매물"):
+        rows, _ = api._radar_scan_with_status(["노원구"], kind=kind)
+        assert len(rows) == 5 and sum(r["naver_id"] is None for r in rows) == 2
+        assert [(r["naver_id"], r["전용면적"]) for r in rows if r["naver_id"]] == [
+            (101, 59.4), (101, 59.8), (102, 59.4)]
+
+
+def test_unscanned_idless_observation_is_not_replaced_by_an_equal_floor(tmp_path):
+    path = tmp_path / "quicksale.json"
+    m = {"지역": "B", "complex_no": "1", "평형": "25", "층": 4}
+    path.write_text(json.dumps({"listings": [m, dict(m, naver_id=123)]}))
+    rows = api._preserve_unscanned(path, [m, dict(m, naver_id="123")], {"successful_regions": ["A"]})
+    assert len(rows) == 3 and rows[-1]["stale"] and "naver_id" not in rows[-1]

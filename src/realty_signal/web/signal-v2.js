@@ -592,7 +592,7 @@
         <h2>${esc(item.name || '매물')}</h2><p class="lr-address">${esc([item.region_sido, item.region].filter(Boolean).join(' ') || '지역 확인 필요')}</p>
         <div class="lr-heading-price"><div><span>${isAuction ? '최저매각가' : item.stale ? '지난 수집 호가' : item.source_conflict ? '확인 필요한 수집 호가' : '매매 호가'}</span><p class="v2-report-price">${money(item.asking_manwon)}</p></div>
           <div class="lr-property-facts">${item.exclusive_m2 ? `<b>전용 ${esc(item.exclusive_m2)}㎡</b><span>약 ${esc((Number(item.exclusive_m2) / 3.3058).toFixed(1))}평 · 전용 기준</span>` : ''}${item.floor != null ? `<span>${esc(item.floor)}층</span>` : ''}</div></div>
-        <p class="lr-updated">${isAuction ? '자료 수집' : '호가 수집'} ${esc(item.collected_at || '날짜 확인 필요')}</p>
+        <p class="lr-updated">${isAuction ? '자료 수집' : '호가 수집'} ${esc(item.collected_at || '날짜 확인 필요')}${item.ad_label?' · '+esc(item.ad_label):''}${item.source_record_count>1&&!item.source_conflict?' · 같은 광고 '+esc(item.source_record_count)+'건 통합':''}</p>
         <div class="lr-actions">${watchAction(item)}${isAuction
           ? '<button type="button" class="btn" id="v2AuctionCalc">내 입찰 상한 계산</button>'
           : fundsAvailable ? '<button type="button" id="v2Funds" class="btn primary">이 호가로 자금 비교</button>' : ''}</div>
@@ -681,6 +681,7 @@
           region_id: 'kb:' + item.region_code + '00000',
           asking: item.asking_manwon, exclusive_m2: Number(item.exclusive_m2),
           floor: Number.isInteger(floor) && floor >= 1 && floor <= 200 ? floor : null,
+          adToken: item.ad_token, adLabel: item.ad_label,
           priceLabel: '매물 호가 · ' + item.collected_at
         }, body.querySelector('#v2FundsStatus'));
         if (added) dialog.close();
