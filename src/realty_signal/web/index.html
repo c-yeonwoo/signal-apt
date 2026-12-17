@@ -3665,13 +3665,13 @@ async function showDistrictAsks(row,area,version){
       button.type='button';
       const provider=item.source==='hanbang'?'한방':'바로이집';
       info.textContent=[item.name,item.dong].filter(Boolean).join(' · ');
-      meta.textContent=['전용 '+item.exclusive_m2+'㎡',item.floor?item.floor+'층':'',provider+' '+item.collected_at.slice(5).replace('-','.')].filter(Boolean).join(' · ');
+      meta.textContent=['전용 '+item.exclusive_m2+'㎡',item.floor?item.floor+'층':'',provider+' '+item.collected_at.slice(5).replace('-','.'),item.ad_label].filter(Boolean).join(' · ');
       amount.textContent=formatManwon(item.asking);
       caption.textContent='비교함에 담기';
       amount.append(caption);info.append(meta);button.append(info,amount);
       button.onclick=()=>addManualHome({name:item.name,region:row.region,region_id:ref,
         exclusive_m2:item.exclusive_m2,floor:item.floor,asking:item.asking,
-        priceLabel:provider+' 호가 · '+item.collected_at},status,{row,area});
+        adToken:item.ad_token,adLabel:item.ad_label,priceLabel:provider+' 호가 · '+item.collected_at},status,{row,area});
       host.append(button);
     }
     host.append(status);host.hidden=false;
@@ -5501,6 +5501,11 @@ function _laSourceLabel(x){
     certified?'공급사 인증 표시':'',urgent?'공급사 급매 표시':'',
     x.source_conflict?'원천 정보 불일치':''].filter(Boolean).join(' · ');
 }
+function _laAdNote(x){
+  if(!_SALE_TYPES.includes(x['유형'])) return '';
+  if(x.source_conflict) return '광고 정보 불일치';
+  return [x.ad_label, x.source_record_count>1 ? '같은 광고 '+x.source_record_count+'건 통합' : ''].filter(Boolean).join(' · ');
+}
 function _laAddress(x){
   if(x['유형']==='청약'&&x.ref?.['주소'])return x.ref['주소'];
   const parts=[x['시도'],x['지역'],x['동']].filter(v=>typeof v==='string'&&v.trim());
@@ -5704,7 +5709,7 @@ function renderAllListings(){
     sectionOf:_laCategory,
     summary:x=>({nm:`${esc(x['단지명']||'–')} ${rowBadge(x)}`,
       right:_laRowPrice(x),
-      sub:`<span class="la-address">${esc(_laAddress(x))}</span>${x['유형']==='경매'&&(x['확인할것']||[])[0]?'<br>'+esc(x['확인할것'][0]):''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison,true)):''}`,
+      sub:`<span class="la-address">${esc(_laAddress(x))}</span>${_laAdNote(x)?'<span class="la-ad-note">'+esc(_laAdNote(x))+'</span>':''}${x['유형']==='경매'&&(x['확인할것']||[])[0]?'<br>'+esc(x['확인할것'][0]):''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison,true)):''}`,
       action:watchBtn(x['key'],x.listing_aliases)}),
     detail:x=>{
       const report=reportBtn(x['key'],'매물 리포트 보기');
@@ -5742,7 +5747,7 @@ function renderAllListings(){
     pinAction:x=>reportBtn(x.key,'매물 리포트 보기'),
     groupKey:x=>{ const id=x['유형']==='일반매물'?x.ref?.hanbang_complex_id:
       ['급매','찐매물'].includes(x['유형'])?x.ref?.complex_no:null;
-      return id&&x['지역코드']&&x['단지명']?
+      return id&&!x.source_conflict&&x['지역코드']&&x['단지명']?
         `${x.source||x['유형']}|${x['지역코드']}|${id}|${x['단지명'].trim()}`:null; },
     groupLabel:group=>`${group[0]['단지명']} · ${group.length}개 매물 · ${[...new Set(group.map(x=>x['평형']).filter(Boolean))].slice(0,3).join(' / ')||'면적 확인 필요'}${group.some(x=>x['평형'])?'평':''}`,
     groupSummary:group=>{
@@ -5756,12 +5761,12 @@ function renderAllListings(){
         .filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b).map(_laAreaNumber))];
       const area=areas.length===1?`전용 ${areas[0]}㎡`:areas.length>1?`전용 ${areas[0]}~${areas.at(-1)}㎡`:'전용면적 확인 필요';
       const sameSignal=group.every(x=>x['시그널']===first['시그널']);
-      return {nm:`${esc(first['단지명']||'–')} <span class="ms-group-count">${group.length}건 묶음</span> ${sameSignal&&first['시그널']&&first['시그널']!=='HELD'?regionSignalBadge(first['시그널']):''}`,
+      return {nm:`${esc(first['단지명']||'–')} <span class="ms-group-count">단지 내 광고 ${group.length}건</span> ${sameSignal&&first['시그널']&&first['시그널']!=='HELD'?regionSignalBadge(first['시그널']):''}`,
         right:`<span class="la-price"><b>${amount}</b><span>${area}${coverage}</span></span>`,
-        sub:`<span class="la-address">${esc(_laAddress(first))}</span>`};
+        sub:`<span class="la-address">${esc(_laAddress(first))}</span>${group.some(x=>x.ad_label)?'<span class="la-ad-note">층·면적·호가 일치 · 동일 호실 미확인</span>':''}`};
     },
     label:x=>x['유형']==='청약'?'<b>'+esc(x['단지명'])+'</b><br>청약 · '+esc(x['지표값']||'공고 확인'):
-      `<b>${esc(x['단지명'])}</b><br>${_SALE_TYPES.includes(x['유형'])?qsAreaLabel(x.ref||{}):x['유형']} · ${_eok(x['총액'])}<br>${esc(_laSourceLabel(x))}`,
+      `<b>${esc(x['단지명'])}</b><br>${_SALE_TYPES.includes(x['유형'])?qsAreaLabel(x.ref||{}):x['유형']} · ${_eok(x['총액'])}<br>${esc(_laSourceLabel(x))}${_laAdNote(x)?'<br>'+esc(_laAdNote(x)):''}`,
   });
 }
 // ===== 재사용 좌우 분할 지도 컴포넌트 (Leaflet + CartoDB dark) =====
@@ -8878,10 +8883,13 @@ function _sparkMini(vals){
 const manualHomes=[];
 let hcGeneration=0, hcSearchGeneration=0;
 function addManualHome(candidate,status,districtSearch=null){
-  if(manualHomes.some(x=>x.name===candidate.name && x.region===candidate.region &&
-      x.region_id===candidate.region_id && x.asking===candidate.asking &&
-      x.exclusive_m2===candidate.exclusive_m2 && x.floor===candidate.floor && !!x.reference===!!candidate.reference)){
-    status.textContent='이미 담은 집입니다.'; return;
+  const sameAd=candidate.adToken && manualHomes.some(x=>x.adToken===candidate.adToken);
+  if(sameAd){status.textContent='이미 담은 광고입니다.';return;}
+  if((candidate.manual||candidate.reference||candidate.entered) && manualHomes.some(x=>
+      (x.manual||x.reference||x.entered) && !!x.reference===!!candidate.reference &&
+      x.name===candidate.name && x.region===candidate.region && x.region_id===candidate.region_id &&
+      x.asking===candidate.asking && x.exclusive_m2===candidate.exclusive_m2 && x.floor===candidate.floor)){
+    status.textContent='이미 담은 조건입니다.';return;
   }
   if(manualHomes.length>=2){status.textContent='비교함에서 한 집을 뺀 뒤 추가해 주세요.';return;}
   if(districtSearch)setDistrictSearch(districtSearch.row,districtSearch.area);
@@ -8945,7 +8953,7 @@ function renderHomeComparison(){
     addr.textContent=(home.sido||'')+' '+home.region+' · 전용 '+home.exclusive_m2+'㎡'+(home.floor?' · '+home.floor+'층':'');
     if(home.priceLabel){
       const source=document.createElement('small');
-      source.textContent=home.priceLabel;title.append(source);
+      source.textContent=[home.priceLabel,home.adLabel].filter(Boolean).join(' · ');title.append(source);
     }
     title.append(addr,evidence);
     remove.className='btn'; remove.type='button'; remove.textContent='×'; remove.title='비교에서 빼기';
@@ -8986,7 +8994,7 @@ async function calculateHomeComparison(){
     const note=rows.map(r=>[r.needs_income?'소득 확인':'',r.over_monthly&&!r.monthly_limit?'월 한도 초과':'',r.shortfall?'현금 부족':''].filter(Boolean).join(' · ')||'은행 확인');
     const table='<table aria-label="같은 자금 조건으로 본 집별 예상 비용"><thead><tr><th scope="col">구분</th>'+
       manualHomes.map((h,i)=>'<th scope="col">'+(i?'B':'A')+' · '+esc(h.name)+
-        '<small>전용 '+esc(h.exclusive_m2)+'㎡'+(h.floor?' · '+esc(h.floor)+'층':'')+'</small></th>').join('')+'</tr></thead><tbody>'+
+        '<small>전용 '+esc(h.exclusive_m2)+'㎡'+(h.floor?' · '+esc(h.floor)+'층':'')+(h.adLabel?'<br>'+esc(h.adLabel):'')+'</small></th>').join('')+'</tr></thead><tbody>'+
       line(manualHomes.some(h=>h.reference)?'비교 가격':'호가',homes.map(h=>formatManwon(h.price)))+line('필요 현금',amount('cash'),true)+
       line('비상금 제외',rows.map(r=>formatManwon(Math.abs(r.remaining))+(r.remaining<0?' 부족':' 남음')))+
       line('예상 대출',amount('loan'))+line('적용 만기',rows.map(r=>(r.years??d.years)+'년'))+line('월 상환액',amount('monthly'),true)+
@@ -9439,8 +9447,8 @@ function setupComplexPrices(current,data,feed,preferredArea,quote){
     };
     for(const item of items){
       const label=item.source==='hanbang'?'한방':'바로이집';
-      const caption=[label+' 호가',item.exclusive_m2+'㎡',item.floor?item.floor+'층':'',item.collected_at].filter(Boolean).join(' · ');
-      choice(item.asking,caption,'호가로 비교',{exclusive_m2:item.exclusive_m2,floor:item.floor,priceLabel:caption});
+      const caption=[label+' 호가',item.exclusive_m2+'㎡',item.floor?item.floor+'층':'',item.collected_at,item.ad_label].filter(Boolean).join(' · ');
+      choice(item.asking,caption,'호가로 비교',{exclusive_m2:item.exclusive_m2,floor:item.floor,adToken:item.ad_token,adLabel:item.ad_label,priceLabel:label+' 호가 · '+item.collected_at});
     }
     if(offers&&credible(p)){
       const caption='실거래 중앙값 · '+c.건수+'건 · '+(c.거래월범위||'최근 6개월');
@@ -9594,7 +9602,7 @@ ${d.degraded?'<p style="color:var(--warn)">수집이 지연되어 이전 자료�
     if(floor!==null&&(!Number.isInteger(floor)||floor<1||floor>200)){
       status.textContent='층은 1~200 사이의 정수로 입력해 주세요.';return;
     }
-    const candidate={name,region,asking,exclusive_m2:area,floor,region_id:current.regionId||null};
+    const candidate={name,region,asking,exclusive_m2:area,floor,region_id:current.regionId||null,entered:true};
     addManualHome(candidate,status);
   };
   body.querySelector('#cxQuoteBtn').onclick=async()=>{

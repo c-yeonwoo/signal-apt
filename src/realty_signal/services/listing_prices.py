@@ -7,7 +7,7 @@ from realty_signal import db
 from realty_signal.ingest.complex import current_summary
 from realty_signal.services import quote_check, property_analysis
 from realty_signal.services import listing_price_history
-from realty_signal.services.listing_inventory import SALE_KINDS
+from realty_signal.services.listing_inventory import SALE_KINDS, ad_identity
 
 
 _SOURCE_COMPLEX_FIELDS = {"baroezip": "complex_no", "hanbang": "hanbang_complex_id"}
@@ -34,13 +34,6 @@ def _asking_group(row):
     return (source, code, str(complex_id), area)
 
 
-def _asking_identity(row):
-    ref = row.get("ref") or {}
-    field = {"baroezip": "naver_id", "hanbang": "hanbang_id"}.get(row.get("source"))
-    value = ref.get(field) if field else None
-    return (row.get("source"), str(value)) if type(value) in (str, int) and value else None
-
-
 def _asking_price(row):
     value = row.get("총액") or (row.get("ref") or {}).get("호가")
     try:
@@ -54,7 +47,7 @@ def _attach_asking_comparison(rows: list[dict], cohort_rows: list[dict]) -> list
     cohorts = {}
     for row in cohort_rows:
         group = _asking_group(row)
-        identity = _asking_identity(row)
+        identity = ad_identity(row)
         price = _asking_price(row)
         if group and identity and price is not None:
             # collapse() has already selected one current record for each proven source ID.
@@ -62,7 +55,7 @@ def _attach_asking_comparison(rows: list[dict], cohort_rows: list[dict]) -> list
     ordered_cohorts = {group: sorted(prices.values()) for group, prices in cohorts.items()}
     result = []
     for row in rows:
-        group, identity, price = _asking_group(row), _asking_identity(row), _asking_price(row)
+        group, identity, price = _asking_group(row), ad_identity(row), _asking_price(row)
         evidence = {"상태": "보류", "표본수": 0, "중앙값": None, "호가차이율": None,
                     "price_kind": "source_asking_sample", "scope": "same_provider_complex_area",
                     "공급사": row.get("source")}

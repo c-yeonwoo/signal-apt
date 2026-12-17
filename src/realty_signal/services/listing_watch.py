@@ -72,9 +72,13 @@ def _same_complex(a: dict, b: dict) -> bool:
 
 
 def _same_source_listing(a: dict, b: dict) -> bool:
+    from realty_signal.services.listing_inventory import source_id
+
+    if a.get("source") and b.get("source") and a["source"] != b["source"]:
+        return False
     ar, br = a.get("ref") or {}, b.get("ref") or {}
     for key in ("naver_id", "hanbang_id"):
-        if ar.get(key) and br.get(key) and str(ar[key]) == str(br[key]):
+        if (identifier := source_id(ar.get(key))) and identifier == source_id(br.get(key)):
             return True
     return False
 

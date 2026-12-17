@@ -326,7 +326,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         data.partial_failures=['trade_cache_unavailable'];
       if(url.pathname==='/api/v2/listings/report') {
         const key=url.searchParams.get('key');
-        if(key==='일반매물:floor-12')data.subject.floor=12;
+        if(key==='일반매물:floor-12'||key==='일반매물:same-12'){
+          data.subject.floor=12;
+          data.subject.ad_token=key==='일반매물:floor-12'?'token-A':'token-B';
+          data.subject.ad_label=key==='일반매물:floor-12'?'광고 1 · 26.12.17 등록':'광고 2 · 26.11.13 등록';
+        }
         if(key==='일반매물:stale-report') data.subject.stale=true;
         if(key==='일반매물:conflict-report') data.subject.source_conflict=true;
         if(key==='일반매물:thin-report') data.price.표본수=2;
@@ -1020,6 +1024,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const base={유형:'일반매물',단지명:'한방테스트단지',지역:'테스트구',시도:'서울',지역코드:'11140',총액:50000};
       const listings=[4,12,18].map(floor=>({...base,key:'일반매물:floor-'+floor,
         ref:{전용면적:floor===18?84.79:59,층:floor,hanbang_complex_id:'test'}}));
+      listings[1].ad_label='광고 1 · 26.12.17 등록';
+      listings.push({...listings[1],key:'일반매물:same-12',ad_label:'광고 2 · 26.11.13 등록'});
       _laCache.set(_SALE_TYPES.join(','),{at:Date.now(),data:{listings,meta:{private_access:true}}});
       _laSel=new Set(['경매']); _laSaleFilter='urgent';
       _mtRegionChoice.laMtFilter=[JSON.stringify(['서울','옆구'])];
@@ -1037,9 +1043,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#laUrgentQuick').getAttribute('aria-pressed'),'false');
     await page.locator('#laList .ms-group-head').click();
     const offers=page.locator('#laList .ms-row:visible');
-    assert.equal(await offers.count(),2);
+    assert.equal(await offers.count(),3);
+    assert.match(await page.locator('#laList .ms-group-head').textContent(),/단지 내 광고 3건.*동일 호실 미확인/);
     await page.setViewportSize({width:360,height:640});
-    await offers.filter({hasText:/12층/}).click();
+    await offers.filter({hasText:/12층.*광고 1/}).click();
     const revealedReport=page.locator('#laList .ms-detail:visible [data-report-key]');
     assert(await revealedReport.evaluate(el=>{
       const box=el.getBoundingClientRect(), list=el.closest('.ms-list').getBoundingClientRect();
@@ -1053,9 +1060,28 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(homeInputs.at(-1).homes[0].price,50000);
     await page.locator('#hcSale').click();
     assert.match(await page.locator('#listingFocus').textContent(),/서울 테스트구.*59㎡/);
-    assert.equal(await page.evaluate(()=>_ms.laMap.items.length),2);
-    await page.locator('#listingFocus').getByRole('button',{name:'매매 면적 필터 해제'}).click();
     assert.equal(await page.evaluate(()=>_ms.laMap.items.length),3);
+    const openAd=async n=>{
+      const head=page.locator('#laList .ms-group-head');
+      if(await head.getAttribute('aria-expanded')==='false')await head.click();
+      const ad=offers.filter({hasText:'광고 '+n});
+      if(await ad.getAttribute('aria-expanded')!=='true')await ad.click();
+      await revealedReport.click();
+      await page.locator('#v2ReportBody .lr-updated').filter({hasText:'광고 '+n}).waitFor();
+      await page.locator('#v2Funds').click();
+    };
+    await openAd(1);
+    await page.locator('#v2FundsStatus').filter({hasText:'이미 담은 광고입니다.'}).waitFor();
+    await page.locator('#v2ReportDlg').getByRole('button',{name:'리포트 닫기'}).click();
+    await openAd(2);
+    await page.locator('#hcResult table').first().waitFor();
+    assert.match(await page.locator('#hcResult thead').first().textContent(),/광고 1.*광고 2/);
+    assert.deepEqual(homeInputs.at(-1).homes.map(h=>h.price),[50000,50000]);
+    assert(!JSON.stringify(homeInputs.at(-1)).includes('token-'));
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.locator('#hcSale').click();
+    await page.locator('#listingFocus').getByRole('button',{name:'매매 면적 필터 해제'}).click();
+    assert.equal(await page.evaluate(()=>_ms.laMap.items.length),4);
     assert.match(await page.locator('#listingFocus').textContent(),/서울 테스트구/);
     await page.locator('.tabs [data-group="home"]').click();
     await page.locator('#districtDetail [data-area="84"]').click();
@@ -1572,11 +1598,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         ref:{전용면적:59,층:8},price_kind:'asking',budget_fit:{status:'unknown',reason:'가정 확인'}};
       _laApplyResponse(_SALE_TYPES.join(','),{asof:'2026-09-28',meta:{private_access:true,duplicate_records_collapsed:1},listings:[
         {...base,key:'급매:merged-1',유형:'급매',단지명:'통합인증단지',source:'baroezip',
-          listing_aliases:['급매:merged-1','찐매물:merged-1'],supplier_flags:['urgent','certified']},
+          listing_aliases:['급매:merged-1','찐매물:merged-1'],source_record_count:2,supplier_flags:['urgent','certified']},
         {...base,key:'일반매물:normal-1',유형:'일반매물',단지명:'통합일반단지',동:'상계동',source:'hanbang',supplier_flags:[]},
       ]});
     });
     assert.equal(await page.locator('#laList .ms-row').count(),2);
+    assert.equal(await page.locator('#laList .la-ad-note').filter({hasText:'같은 광고 2건 통합'}).count(),1);
     assert.equal(await page.locator('#laList .ms-row .badge').count(),0,
       '보류된 지역 신호를 매물마다 반복 표시하지 않는다');
     assert.match(await page.locator('#laHoldSummary').textContent(),/지역 신호 확인 전 2건/);
@@ -1899,7 +1926,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     const singleSale=page.locator('#laList > .ms-row');
     assert.equal(await groupedSale.count(),1);
     assert.equal(await singleSale.count(),1);
-    assert.match(await groupedSale.textContent(),/통합인증단지.*2건 묶음.*호가 5억원~8억원.*전용 59~84㎡.*서울 테스트구/);
+    assert.match(await groupedSale.textContent(),/통합인증단지.*단지 내 광고 2건.*호가 5억원~8억원.*전용 59~84㎡.*서울 테스트구/);
     assert.match(await singleSale.textContent(),/통합일반단지.*호가 5억원.*전용 59㎡.*서울 테스트구 상계동/);
     assert.match(await page.locator('#laList .ms-viewport-hint').textContent(),/3건 · 1개 묶음/);
     const partialGroup=await page.evaluate(()=>{

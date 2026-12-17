@@ -54,11 +54,11 @@ def materialize(uid: int, saved: list[dict], current: list[dict], *,
             row = current_by_key.get(key)
             # Auction minimum bids and presale notices are not sale asking prices.
             # They need their own source-specific freshness and D-day contracts.
-            if row is None or row.get("stale") or row.get("price_kind") != "asking":
+            if row is None or row.get("stale") or row.get("source_conflict") or row.get("price_kind") != "asking":
                 continue
             observed_price = _price(row.get("총액"))
             alternatives = [alt for alt in view["alternatives"]
-                            if alt.get("key") and not alt.get("stale")]
+                            if alt.get("key") and not alt.get("stale") and not alt.get("source_conflict")]
             alt_keys = sorted({alt["key"] for alt in alternatives})
             state = c.execute("SELECT last_price,alternative_keys,revision FROM listing_watch_state_v2 "
                               "WHERE uid=? AND key=?", (uid, key)).fetchone()

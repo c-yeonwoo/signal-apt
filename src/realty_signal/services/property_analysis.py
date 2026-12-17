@@ -91,13 +91,14 @@ def _current_ask(row: dict, now: float, max_age: int) -> dict | None:
     floor = _number(item["floor"])
     return {"asking": int(amount), "exclusive_m2": area, "area_group": round(area, 1),
             "floor": int(floor) if floor and 1 <= floor <= 200 and int(floor) == floor else None,
-            "source": item["source"], "collected_at": _date(fetched)}
+            "source": item["source"], "collected_at": _date(fetched),
+            "ad_token": item["ad_token"], "ad_label": item["ad_label"]}
 
 
 def district_asks(rows: list[dict], identity: dict, area: int, max_age: int) -> list[dict]:
     """Current individual listings only. Never infer a match to a trade by name."""
     import time
-    from realty_signal.services.listing_prices import _asking_identity
+    from realty_signal.services.listing_inventory import ad_identity
 
     now = time.time()
     offers = []
@@ -107,7 +108,7 @@ def district_asks(rows: list[dict], identity: dict, area: int, max_age: int) -> 
                 or row.get("지역코드") != identity["code"][:5] or row.get("지역") != identity["name"]
                 or row.get("price_kind") != "asking" or not isinstance(name, str) or not name.strip()
                 or row.get("source_conflict") or row.get("stale") or row.get("degraded")
-                or not _asking_identity(row)):
+                or not ad_identity(row)):
             continue
         item = _current_ask(row, now, max_age)
         if item and abs(item["exclusive_m2"] - area) <= 5:
@@ -160,6 +161,8 @@ def snapshot(row: dict) -> dict:
         "key": row.get("key"), "kind": kind, "name": row.get("단지명"),
         "listing_aliases": row.get("listing_aliases") or [row.get("key")],
         "source_labels": row.get("source_labels") or [kind],
+        "ad_token": row.get("ad_token"), "ad_label": row.get("ad_label"),
+        "source_record_count": row.get("source_record_count", 1),
         "supplier_flags": row.get("supplier_flags") or [],
         "source_conflict": bool(row.get("source_conflict")),
         "region_identity_status": row.get("지역식별상태"),

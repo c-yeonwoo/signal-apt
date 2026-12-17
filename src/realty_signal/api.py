@@ -33,6 +33,7 @@ _OPEN_PATHS = ("/api/backtest", "/api/client-version")
 
 from realty_signal.routes import deps
 from realty_signal.services import market_data as md
+from realty_signal.services.listing_inventory import source_id as listing_source_id
 from realty_signal.ingest.complex import SCHEMA_VERSION as COMPLEX_SCHEMA_VERSION, current_summary
 from realty_signal.services.quote_check import MAX_SOURCE_AGE_DAYS
 
@@ -3516,10 +3517,15 @@ def _radar_scan_with_status(regions: list[str], *, kind: str = "급매") -> tupl
                 continue
             location = _sigungu_identity_at(m.get("lat"), m.get("lng"))
             actual, source_sido, source_code = location if location else (region, None, None)
-            key = (source_code, actual, m.get("complex_no"), m.get("평형"), m.get("층"), m.get("호가"))
-            if key in seen:
-                continue
-            seen.add(key)
+            # Overlapping search boxes can repeat an ad. Equal prices and floors
+            # cannot identify it. Keep inconsistent observations for review.
+            ad_id = listing_source_id(m.get("naver_id"))
+            if ad_id:
+                key = (ad_id, source_code, source_sido, actual, *(str(m.get(k)) for k in
+                       ("complex_no", "단지명", "전용면적", "층", "방향", "호가")))
+                if key in seen:
+                    continue
+                seen.add(key)
             m["지역"] = actual
             m["시도"] = source_sido
             m["지역코드"] = source_code
@@ -3652,8 +3658,11 @@ def _listing_key(kind: str, raw: dict, ref: dict, name: str | None, region: str 
     ref = ref or {}
     if kind == "청약" and raw.get("관리번호") and raw.get("공고번호"):
         return f"청약:{raw['관리번호']}:{raw['공고번호']}"
-    for cand in (raw.get("naver_id"), ref.get("naver_id"), raw.get("hanbang_id"),
-                 ref.get("hanbang_id"), ref.get("id"), ref.get("관리번호")):
+    if kind in {"일반매물", "급매", "찐매물"}:
+        field = "hanbang_id" if kind == "일반매물" else "naver_id"
+        ad_id = listing_source_id(ref.get(field)) or listing_source_id(raw.get(field))
+        return f"{kind}:{ad_id}" if ad_id else ""
+    for cand in (ref.get("id"), ref.get("관리번호")):
         if cand:
             return f"{kind}:{cand}"
     parts = [kind, region or "", name or "", str(ref.get("평형") or raw.get("평형") or ""),
@@ -3729,7 +3738,6 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                "총액": total, "평형": _listing_pyeong(kind, raw, ref),
                "lat": lat, "lng": lng, "ref": ref,
                # 주간 비교("예산 안에 새로 들어온 매물")를 하려면 **호가와 무관한** 식별자가 필요하다.
-               # 급매·찐매물은 naver_id 가 2,127건 전부 고유해서 그대로 쓴다.
                "key": _listing_key(kind, raw, ref, name, region)}
         if kind == "경매":
             row.update(입찰상태=raw.get("입찰상태"), 확인할것=raw.get("확인할것") or [],
@@ -3741,6 +3749,8 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
         if kind == "경매" and raw.get("source"):
             row["source"] = raw.get("source")
         if kind in {"일반매물", "급매", "찐매물"}:
+            if raw.get("source_conflict"):
+                row.update(source_conflict=True, key="")
             row["supplier_flags"] = (["urgent"] if raw.get("급매") or raw.get("급매표시") else []) + (
                 ["certified"] if raw.get("찐매물") or raw.get("검증표시") else [])
         if kind in ("급매", "찐매물"):
@@ -3796,14 +3806,16 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
             add("급매", m.get("단지명"), m.get("지역"), m.get("시그널"),
                 "가격 비교", None, "", m, m.get("lat"), m.get("lng"),
                 {"평형": m.get("평형"), "호가": m.get("호가"), "complex_no": m.get("complex_no"),
-                 "전용면적": m.get("전용면적"), "층": m.get("층"), "naver_id": m.get("naver_id")},
+                 "전용면적": m.get("전용면적"), "층": m.get("층"), "naver_id": m.get("naver_id"),
+                 "방향": m.get("방향")},
                 total=m.get("호가"))
     if "찐매물" in want:
         for m in _radar_verified_rows(CERTIFIED_FILE, _CERTIFIED_SCAN_VER):
             add("찐매물", m.get("단지명"), m.get("지역"), m.get("시그널"),
                 "가격 비교", None, "", m, m.get("lat"), m.get("lng"),
                 {"평형": m.get("평형"), "호가": m.get("호가"), "complex_no": m.get("complex_no"),
-                 "전용면적": m.get("전용면적"), "층": m.get("층"), "naver_id": m.get("naver_id"), "찐매물": True},
+                 "전용면적": m.get("전용면적"), "층": m.get("층"), "naver_id": m.get("naver_id"),
+                 "방향": m.get("방향"), "찐매물": True},
                 total=m.get("호가"))
     if "일반매물" in want and HANBANG_FILE.exists():
         source_failed = _radar_refresh_status(HANBANG_FILE).get("ok") is False
@@ -4254,9 +4266,10 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         for item in rows:
             if allowed is not None and not _complex_name_allowed(item.get("단지명") or "", allowed):
                 continue
-            if item["hanbang_id"] in seen:
+            location_key = (item["hanbang_id"], expected_sido, region)
+            if location_key in seen and not item.get("source_conflict"):
                 continue
-            seen.add(item["hanbang_id"])
+            seen.add(location_key)
             locality_sido = item.pop("_동표기시도", None)
             if locality_sido and not source_sido.startswith(locality_sido):
                 item["동"] = None
@@ -4313,11 +4326,9 @@ def _preserve_unscanned(path, listings, scan):
     except Exception:
         return listings
     successful = set(scan["successful_regions"])
-    def identity(row):
-        return row.get("naver_id") or (row.get("complex_no"), row.get("지역"), row.get("평형"), row.get("층"))
-    current = {identity(row) for row in listings}
+    current = {listing_source_id(row.get("naver_id")) for row in listings} - {None}
     old = [{**row, "stale": True, "fetched_at": row.get("fetched_at") or path.stat().st_mtime}
-           for row in previous if row.get("지역") not in successful and identity(row) not in current]
+           for row in previous if row.get("지역") not in successful and listing_source_id(row.get("naver_id")) not in current]
     return listings + old
 
 

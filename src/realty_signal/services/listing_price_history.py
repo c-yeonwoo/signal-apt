@@ -15,18 +15,17 @@ import time
 
 from realty_signal import db
 from realty_signal.time_kst import KST
-from realty_signal.services.listing_inventory import SALE_KINDS
+from realty_signal.services.listing_inventory import SALE_KINDS, source_id
 
 RETENTION_SECONDS = 90 * 86400
-_ID_FIELDS = {"baroezip": ("naver_id",), "hanbang": ("hanbang_id",)}
+_ID_FIELDS = {"baroezip": "naver_id", "hanbang": "hanbang_id"}
 
 
 def _listing_hash(source: object, ref: object) -> str | None:
-    fields = _ID_FIELDS.get(source) if isinstance(source, str) else None
-    if not fields or not isinstance(ref, dict):
+    field = _ID_FIELDS.get(source) if isinstance(source, str) else None
+    if not field or not isinstance(ref, dict):
         return None
-    value = next((ref.get(field) for field in fields
-                  if type(ref.get(field)) in (str, int) and str(ref.get(field)).strip() not in ("", "0")), None)
+    value = source_id(ref.get(field))
     if value is None:
         return None
     canonical = json.dumps([source, str(value)], ensure_ascii=False, separators=(",", ":"))

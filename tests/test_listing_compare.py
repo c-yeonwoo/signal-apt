@@ -89,6 +89,12 @@ def test_compare_endpoint_denies_other_users_and_duplicate_keys(tmp_path, monkey
     assert response.headers["cache-control"] == "private, no-store"
     assert owner.post(path, json={"keys": ["일반매물:a", "일반매물:a"]}).status_code == 422
     assert owner.post(path, json={"keys": ["일반매물:a", "일반매물:missing"]}).status_code == 404
+    ad = {**rows[0], "source": "baroezip", "유형": "급매", "key": "급매:abc",
+          "ref": {**rows[0]["ref"], "naver_id": "abc"}}
+    monkeypatch.setattr(api, "_build_listings", lambda *_args, **_kwargs: [ad])
+    aliases = {"keys": ["급매:abc", "찐매물:abc"]}
+    assert owner.post(path, json=aliases).status_code == 422
+    assert guest.post(path, json=aliases).status_code == 403
     monkeypatch.setattr(api, "_build_listings", lambda *_args, **_kwargs: [
         rows[0], {**_row("경매:case-1", 40000, 84), "유형": "경매"}])
     assert owner.post(path, json={"keys": ["일반매물:a", "경매:case-1"]}).status_code == 422

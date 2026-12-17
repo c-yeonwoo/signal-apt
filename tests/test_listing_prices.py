@@ -186,7 +186,7 @@ def asking_row(source_id, price, *, source="hanbang", area=59, complex_id="c-1",
 
 def test_current_asking_comparison_is_same_provider_verified_complex_and_exact_area_only():
     target = asking_row("target", 48000)
-    peers = [asking_row(str(i), price) for i, price in enumerate([50000, 52000, 55000, 60000])]
+    peers = [asking_row(f"peer-{i}", price) for i, price in enumerate([50000, 52000, 55000, 60000])]
     peers += [asking_row("other-area", 30000, area=84),
               asking_row("other-complex", 10000, complex_id="c-2"),
               asking_row("other-source", 10000, source="baroezip")]
@@ -216,7 +216,7 @@ def test_asking_comparison_excludes_exact_source_identity_when_prices_repeat():
 ])
 def test_unverified_or_stale_listing_is_not_compared_to_asking_sample(target_update):
     target = asking_row("target", 48000, **target_update)
-    peers = [asking_row(str(i), price) for i, price in enumerate([50000, 52000, 55000])]
+    peers = [asking_row(f"peer-{i}", price) for i, price in enumerate([50000, 52000, 55000])]
     evidence = listing_prices._attach_asking_comparison([target], [target, *peers])[0]["asking_comparison"]
     assert evidence["상태"] == "보류" and evidence["중앙값"] is None
 
@@ -301,7 +301,7 @@ def _priced_home():
     data["평형별"][0]["비교거래"].update(건수=5, 층별표본=samples)
     home = asking_row("target", 47500, fetched_at=time.time())
     home["ref"]["층"] = 8
-    peers = [asking_row(str(i), 50000, fetched_at=time.time()) for i in range(3)]
+    peers = [asking_row(f"peer-{i}", 50000, fetched_at=time.time()) for i in range(3)]
     return data, home, peers
 
 

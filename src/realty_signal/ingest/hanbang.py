@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 from realty_signal import jsonx
+from realty_signal.services.listing_inventory import source_id as listing_source_id
 
 BASE = "https://m.karhanbang.com"
 SOURCE_URL = f"{BASE}/mptl/main2"
@@ -78,7 +79,7 @@ def normalize(row: dict) -> dict | None:
         return None
     if row.get("useYn") not in (None, "Y") or row.get("delYn") == "Y":
         return None
-    source_id = row.get("atlfslBscInfoPk")
+    source_id = listing_source_id(row.get("atlfslBscInfoPk"))
     price = _positive(row.get("trdeAmt"))
     if not source_id or price is None:
         return None
@@ -117,7 +118,7 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
     ):
         raise ValueError("시도·시군구 코드가 없습니다")
     code = {"ctpv": location["ctpvCdPk"], "sgg": location["sggCdPk"], "emd": 0}
-    seen, listings = set(), []
+    seen, listings = {}, []
     withdrawn = set()
     complete = False
     skipped = 0
@@ -144,7 +145,7 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                 raise ValueError("매물 목록 형식이 예상과 다릅니다")
             batch = [raw for group in groups.values() for raw in group]
             raw_count = len(batch)
-            fresh = {}
+            fresh, conflicts = {}, []
             for raw in batch:
                 if not isinstance(raw, dict):
                     raise ValueError("매물 행 형식 오류")
@@ -159,8 +160,18 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                         # Do not lose the rest of the district to one incomplete listing.
                         skipped += 1
                     continue
-                if item["hanbang_id"] not in seen:
-                    fresh[item["hanbang_id"]] = item
+                ad_id = item["hanbang_id"]
+                previous = seen.get(ad_id) or fresh.get(ad_id)
+                if previous is None:
+                    fresh[ad_id] = item
+                elif any(previous.get(k) != item.get(k) for k in
+                         ("hanbang_complex_id", "단지명", "지역", "동", "전용면적", "층", "방수", "호가")):
+                    # A contradictory repeat cannot replace an observation or
+                    # point to a single report. Quarantine both under the same ID.
+                    previous["source_conflict"] = True
+                    item["source_conflict"] = True
+                    conflicts.append(item)
+            listings.extend(conflicts)
             if page > 1 and raw_count and not fresh and any(
                 r.get("delYn") != "Y" and r.get("useYn") != "N" for r in batch
             ):
