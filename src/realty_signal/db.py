@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS building(k TEXT PRIMARY KEY, vlrat REAL, bcrat REAL,
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT UNIQUE, pwhash TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid INTEGER, ts INTEGER);
+CREATE TABLE IF NOT EXISTS job_runs(
+    owner TEXT PRIMARY KEY, name TEXT NOT NULL, started REAL NOT NULL, finished REAL, outcome TEXT NOT NULL, reason TEXT);
+CREATE INDEX IF NOT EXISTS ix_job_runs_started ON job_runs(started);
+CREATE INDEX IF NOT EXISTS ix_job_runs_active ON job_runs(name) WHERE outcome='running';
+CREATE TABLE IF NOT EXISTS auth_budget(k BLOB PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_auth_budget_expiry ON auth_budget(expires);
 CREATE TABLE IF NOT EXISTS profile(uid INTEGER PRIMARY KEY, data TEXT);
 CREATE TABLE IF NOT EXISTS favorites(uid INTEGER, kind TEXT, key TEXT, label TEXT, ts INTEGER,
     PRIMARY KEY(uid, kind, key));
@@ -144,6 +150,8 @@ _migrated = [False]
 _schema_lock = threading.Lock()
 _schema_db = None
 SESSION_MAX_AGE = 30 * 86400
+SESSION_IDLE_AGE = 7 * 86400
+_SESSION_TOUCH = 300
 
 
 def conn() -> sqlite3.Connection:
@@ -174,6 +182,14 @@ def _empty(c: sqlite3.Connection, table: str) -> bool:
 def _migrate(c: sqlite3.Connection) -> None:
     if _migrated[0]:
         return
+    # Legacy cookies keep their original absolute expiry. Start idle tracking
+    # on first use rather than inventing a last activity date for old sessions.
+    if "last_used" not in {r[1] for r in c.execute("PRAGMA table_info(sessions)")}:
+        try:
+            c.execute("ALTER TABLE sessions ADD COLUMN last_used INTEGER")
+        except sqlite3.OperationalError:
+            if "last_used" not in {r[1] for r in c.execute("PRAGMA table_info(sessions)")}:
+                raise
     # koczip 제거(2026-09-06) — 운영자가 저장·재배포를 명시적으로 금지했으므로
     # 남은 테이블도 지운다. 수집이 403 으로 막히면서 이미 0건이었다.
     c.executescript("DROP TABLE IF EXISTS koczip_article;"
@@ -391,11 +407,19 @@ def consume_reset(key: str, uid: int, digest: str, new_hash: str) -> bool:
         c.close()
 
 
-def session_create(token: str, uid: int) -> None:
+def session_create(token: str, uid: int, *, expected_hash=None) -> bool:
+    now = int(time.time())
     c = conn()
-    c.execute("INSERT OR REPLACE INTO sessions(token,uid,ts) VALUES(?,?,?)", (token, uid, int(time.time())))
-    c.commit()
-    c.close()
+    try:
+        with c:
+            # Password resets must also win against a login that already checked
+            # the previous hash but hasn't yet issued its cookie.
+            return bool(c.execute(
+                """INSERT INTO sessions(token,uid,ts,last_used)
+                   SELECT ?,id,?,? FROM users WHERE id=? AND (? IS NULL OR pwhash=?)""",
+                (token, now, now, uid, expected_hash, expected_hash)).rowcount)
+    finally:
+        c.close()
 
 
 def session_user(token: str):
@@ -403,11 +427,21 @@ def session_user(token: str):
         return None
     c = conn()
     now = int(time.time())
-    row = c.execute("SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.uid "
-                    "WHERE s.token=? AND s.ts>? AND s.ts<=?",
-                    (token, now - SESSION_MAX_AGE, now)).fetchone()
-    c.close()
-    return {"id": row[0], "email": row[1]} if row else None
+    try:
+        row = c.execute("SELECT u.id,u.email,s.last_used FROM sessions s JOIN users u ON u.id=s.uid "
+                        "WHERE s.token=? AND s.ts>? AND s.ts<=? "
+                        "AND (s.last_used IS NULL OR (s.last_used>? AND s.last_used<=?))",
+                        (token, now - SESSION_MAX_AGE, now, now - SESSION_IDLE_AGE, now)).fetchone()
+        if not row:
+            return None
+        if row[2] is None or row[2] <= now - _SESSION_TOUCH:
+            with c:
+                if not c.execute("UPDATE sessions SET last_used=? WHERE token=? AND uid=?",
+                                 (now, token, row[0])).rowcount:
+                    return None
+        return {"id": row[0], "email": row[1]}
+    finally:
+        c.close()
 
 
 def session_delete(token: str) -> None:

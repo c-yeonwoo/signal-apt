@@ -476,6 +476,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#forgotDlg[open]').waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'authForgot');
+    await page.route('**/api/operations',route=>route.fulfill({json:{
+      recent_jobs:{since:1234567890,items:[{name:'kb',last_attempt:1234567899,
+        last_outcome:'complete',complete:2,failed:1,interrupted:0,busy:1}]},
+      backup:{configured:false}
+    }}));
+    await page.evaluate(()=>loadAdminOperations());
+    assert.match(await page.locator('#opsSummary').textContent(),/작업 1개.*원격 백업 미설정/);
+    assert.match(await page.locator('#opsRows').textContent(),/KB 주간.*완료 2회.*실패 1회.*DB 잠금 실패 1회/);
+    await page.unroute('**/api/operations');
     await page.evaluate(()=>{
       hideAuthGate(); _profile={'가용자본':30000,'연소득':8000};
       _userEmail='synthetic@example.test'; switchTab('dashboard',true);

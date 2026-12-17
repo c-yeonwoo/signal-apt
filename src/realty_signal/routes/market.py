@@ -66,7 +66,7 @@ def operations(request: Request):
     coverage = db.kv_get("health:complex_prefetch", max_age=2*3600) or {}
     if not isinstance(coverage, dict) or coverage.get("through_month") != transaction_months(1)[0]:
         coverage = {}
-    return {"jobs": job_status,
+    return {"jobs": job_status, "recent_jobs": jobs.recent(),
             "trade_coverage": {k: coverage.get(k) for k in ("checked_at", "through_month",
                                "targeted", "completed", "pending")} if coverage else None,
             "backup": {"configured": backup.enabled(),
