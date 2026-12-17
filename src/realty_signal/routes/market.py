@@ -361,19 +361,29 @@ def series(region: str):
     kb = md.kb()
     if region not in kb.regions:
         raise HTTPException(404, f"unknown region: {region}")
+    from realty_signal.signals.engine import price_index_from, supply_parent
+
+    # Match the assessment's source for unobserved demand, never for local prices.
+    source = region
+    if kb.identity_verified and kb.series(region, "jeonse_supply").empty:
+        parent = supply_parent(kb, region, set(kb.regions))
+        if parent and not kb.series(parent, "jeonse_supply").empty:
+            source = parent
     out = {"region": region, "metrics": {}}
     for m in kb.metrics:
-        s = kb.series(region, m)
+        origin = source if m in {"jeonse_supply", "buyer_superiority", "buyer_demand"} else region
+        s = kb.series(origin, m)
         out["metrics"][m] = {
             "label": _METRIC_LABEL.get(m, m),
+            "source_region": origin,
             "dates": [str(d.date()) for d in s.index],
             "values": [round(float(v), 3) for v in s.values],
         }
-    from realty_signal.signals.engine import price_index_from
     pidx = price_index_from(kb.series(region, "sale_change"))
     if not pidx.empty:
         out["metrics"]["price_index"] = {
             "label": "매매가격지수",
+            "source_region": region,
             "dates": [str(d.date()) for d in pidx.index],
             "values": [round(float(v), 1) for v in pidx.values],
         }

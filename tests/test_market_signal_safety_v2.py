@@ -255,3 +255,32 @@ def test_integrated_listing_does_not_borrow_same_named_other_province_signal(mon
     assert row["원시시그널"] == "STRONG_BUY"
     assert row["시도"] == "인천" and row["시그널"] == "HELD"
     assert row["지역신호보류사유"] == "region_identity_unverified"
+
+
+def test_chart_shares_demand_only_with_verified_supply_parent(monkeypatch):
+    from realty_signal.ingest.kb_weekly import KBWeekly
+
+    day = pd.Timestamp("2026-10-05")
+    rows = [
+        ("노원구", "sale_change", .12), ("노원구", "jeonse_change", -.03),
+        ("강북14개구", "sale_change", .9), ("강북14개구", "jeonse_change", .7),
+        ("강북14개구", "jeonse_supply", 171), ("강북14개구", "buyer_superiority", 72),
+        ("강남11개구", "jeonse_supply", 130),
+    ]
+    frame = pd.DataFrame(rows, columns=["region", "metric", "value"]).assign(date=day)
+    monkeypatch.setattr(market.store, "load_volumes", lambda: {})
+    codes = {"노원구": "1135000000"}
+    monkeypatch.setattr(md, "kb", lambda: KBWeekly(frame, codes, True))
+    metrics = market.series("노원구")["metrics"]
+    assert metrics["jeonse_supply"]["source_region"] == "강북14개구"
+    assert metrics["jeonse_supply"]["values"] == [171]
+    assert metrics["buyer_superiority"]["values"] == [72]
+    assert metrics["sale_change"]["values"] == [.12]
+    assert metrics["jeonse_change"]["values"] == [-.03]
+    assert metrics["price_index"]["source_region"] == "노원구"
+    monkeypatch.setattr(md, "kb", lambda: KBWeekly(frame, codes, False))
+    assert not market.series("노원구")["metrics"]["jeonse_supply"]["values"]
+    local = pd.concat([frame, pd.DataFrame([dict(region="노원구", metric="jeonse_supply",
+                                                  value=123, date=day)])])
+    monkeypatch.setattr(md, "kb", lambda: KBWeekly(local, codes, True))
+    assert market.series("노원구")["metrics"]["jeonse_supply"]["values"] == [123]

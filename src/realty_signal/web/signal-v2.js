@@ -282,6 +282,7 @@
       legacyPanel.style.display = 'none';
     }
     const dialog = document.getElementById('v2ReportDlg');
+    document.getElementById('v2ReportBody').onscroll = null;
     if (!dialog.open) {
       const active = origin?.isConnected ? origin : document.activeElement;
       reportReturnFocus = !discoveryReturn && active !== document.body ? active : null;
@@ -377,6 +378,9 @@
     const generation = ++regionGeneration;
     const target = document.getElementById('haesolPanel');
     if (!target) return;
+    const summary = document.getElementById('signalSummary');
+    summary?.replaceChildren();
+    target.classList.remove('after-chart');
     target.dataset.reportRegion = region;
     if (!enabled('report_v2_enabled')) {
       target.innerHTML = '<p class="v2-row v2-caution">독립 근거 리포트가 일시 중지됐습니다. 위 지역 배지와 출처 기준일만 참고하고, 재개 후 근거·반대 근거를 확인해 주세요.</p>';
@@ -413,12 +417,12 @@
       const ruleText=['BUY','STRONG_BUY'].includes(a.raw_grade)
         &&Number(rule.total)===3&&Number(rule.strong_buy_min)===3&&Number(rule.buy_min)===2
         ? '세 조건 중 3개를 충족하면 강력매수, 2개를 충족하면 매수로 계산합니다. 자료 안전성 검증을 통과해야 현재 판정으로 표시합니다.' : '';
-      const inherited=drivers.find(item=>item.reason_id==='jeonse_pressure')?.inherited;
+      const supply=drivers.find(item=>item.reason_id==='jeonse_pressure');
       const priceDriver=drivers.find(item=>item.reason_id==='sale_momentum');
       const commonMet=drivers.filter(item=>item.reason_id!=='sale_momentum').every(item=>item.passing);
       const why=gradedBuy
-        ? inherited&&commonMet
-          ? `${drivers[0].source_region}의 전세수급·매수심리는 해당 권역 지역들이 공유합니다. ${region} 자체의 최근 4주 매매 흐름이 ${priceDriver?.passing?'상승 조건을 충족해 강력매수':'상승 조건에 못 미쳐 매수'}로 갈랐습니다.`
+        ? supply?.inherited&&supply.source_region&&commonMet&&priceDriver
+          ? `${supply.source_region} 공통 지표인 전세수급과 매수심리는 기준을 충족했어요. ${region} 자체의 최근 4주 매매 흐름은 상승 기준에 ${priceDriver.passing?'도달했어요.':'못 미쳤어요.'}`
           : `전세수급·매수심리·최근 4주 매매 흐름 중 ${met}개가 앱의 강세 관찰선을 넘었습니다.`
         : '';
       const limits=(report.cautions||[]).filter(item=>item.role!=='driver');
@@ -426,7 +430,7 @@
         <div class="signal-assessment-heading">
           <div><p class="v2-report-lead">${gradedBuy?`${esc(a.display_grade)} · 세 조건 중 ${met}개 충족`:esc(a.summary)}</p>
             ${why?`<p class="signal-assessment-why">${esc(why)}</p>`:''}</div>
-          <p class="v2-muted">KB ${esc(report.asof)} 기준 · 지역 시장 신호</p>
+          ${document.getElementById('sigsub')?.textContent.includes('KB '+report.asof+' 기준')?'':'<p class="v2-muted">판정 기준일 '+esc(report.asof)+'</p>'}
         </div>
         <div class="signal-assessment-highlights">
           <section class="signal-assessment-highlight"><h3>${held ? '판단 보류 이유' : '판정에 쓴 세 조건'}</h3>
@@ -459,6 +463,10 @@
         <details class="signal-issued-details" id="v2IssuedHistory"><summary>과거 발행 기록 보기</summary>
           <div id="v2IssuedHistoryBody"></div></details>
       </section>`;
+      if (!held && summary) {
+        summary.append(target.querySelector('.signal-assessment-heading'));
+        target.classList.add('after-chart');
+      }
       const history = target.querySelector('#v2IssuedHistory');
       history.addEventListener('toggle', async () => {
         if (!history.open || history.dataset.loaded === 'true' || history.dataset.loading === 'true') return;
@@ -552,7 +560,7 @@
           <div class="v2-answer"><span class="v2-answer-label">02 · 권리·현금</span><h4>확인 전 판단 보류</h4>
             <p class="v2-muted">법원 서류와 점유·인수 권리, 잔금 자금 확인 전에는 권리 안전성·필요 현금·입찰가를 판단할 수 없습니다.</p></div></div></section>`
         : `<section id="lrPrice" class="v2-report-section lr-price-section" aria-label="가격 비교" tabindex="-1">
-          <p class="lr-kicker">01 · 가격</p><h3>호가, 최근 거래와 비교하면?</h3>
+          <h3>호가, 최근 거래와 비교하면?</h3>
           <div class="lr-verdict">${item.source_conflict
             ? '<b>원천별 호가가 달라 확인이 필요해요</b><p class="v2-muted">현재 판매 가격을 확인하기 전에는 가격 차이를 계산하지 않습니다.</p>'
             : listingPriceSummary(price, report.partial_failures, item.stale)}</div>
@@ -585,18 +593,16 @@
         <div class="lr-heading-price"><div><span>${isAuction ? '최저매각가' : item.stale ? '지난 수집 호가' : item.source_conflict ? '확인 필요한 수집 호가' : '매매 호가'}</span><p class="v2-report-price">${money(item.asking_manwon)}</p></div>
           <div class="lr-property-facts">${item.exclusive_m2 ? `<b>전용 ${esc(item.exclusive_m2)}㎡</b><span>약 ${esc((Number(item.exclusive_m2) / 3.3058).toFixed(1))}평 · 전용 기준</span>` : ''}${item.floor != null ? `<span>${esc(item.floor)}층</span>` : ''}</div></div>
         <p class="lr-updated">${isAuction ? '자료 수집' : '호가 수집'} ${esc(item.collected_at || '날짜 확인 필요')}</p>
-        ${!isAuction?listingFinance(report):''}
         <div class="lr-actions">${watchAction(item)}${isAuction
           ? '<button type="button" class="btn" id="v2AuctionCalc">내 입찰 상한 계산</button>'
-          : '<button type="button" class="btn primary" id="v2ListingCompare">비교함에 담기</button><button type="button" class="btn" id="v2OpenCompare">비교함 열기</button>'}</div></header>
+          : fundsAvailable ? '<button type="button" id="v2Funds" class="btn primary">이 호가로 자금 비교</button>' : ''}</div>
+        ${fundsAvailable ? '<div role="status" id="v2FundsStatus"></div>' : ''}</header>
         ${!isAuction ? `<nav class="lr-nav" aria-label="리포트 항목 바로가기">
           <button type="button" data-report-section="lrPrice">가격 비교</button><button type="button" data-report-section="lrBudget">내 예산</button>
           <button type="button" data-report-section="lrLocation">입지</button><button type="button" data-report-section="lrChecklist">체크리스트</button></nav>` : ''}
         ${summary}
-        ${!isAuction ? listingHighlights(report) : ''}
-        ${evidenceSection}
         ${!isAuction ? `<section id="lrBudget" class="v2-report-section lr-budget-section" aria-label="내 예산과 부대비용" tabindex="-1">
-          <p class="lr-kicker">02 · 자금</p><h3>내 예산에 맞나요?</h3>
+          <h3>내 예산에 맞나요?</h3>
           <div class="lr-budget-answer">${listingBudgetSummary(item.source_conflict
             ? {status:'unknown',reason_code:'source_conflict',reason:'원천 매물 정보가 충돌해 호가와 예산 비교를 보류합니다.'}
             : item.stale ? {status:'unknown',reason_code:'asking_stale',reason:'지난 수집 호가입니다. 현재 호가를 확인한 뒤 비교해 주세요.'}
@@ -605,14 +611,17 @@
             ? '세금·중개비·이사·수리비까지 펼쳐서 계산해 보세요.'
             : '현재 호가·면적·지역을 먼저 확인해야 해 비용 추정을 보류합니다.'}</p>
           ` : ''}
-          ${fundsAvailable ? '<button type="button" id="v2Funds" class="btn primary">이 호가로 자금 비교</button><div role="status" id="v2FundsStatus"></div>' : ''}
+          ${listingFinance(report)}
           ${costSlot}</section>` : ''}
-        <section id="lrLocation" class="v2-report-section v2-report-location" aria-label="교통 학교 생활권" tabindex="-1"><p class="lr-kicker">${isAuction ? '주변 환경' : '03 · 입지'}</p><h3>교통·학교·생활권</h3>
+        ${!isAuction ? listingHighlights(report) : ''}
+        ${evidenceSection}
+        ${!isAuction ? '<div class="lr-alternatives"><button type="button" class="btn" id="v2ListingCompare">매물 조건 비교에 담기</button><button type="button" class="btn" id="v2OpenCompare">조건 비교 열기</button></div>' : ''}
+        <section id="lrLocation" class="v2-report-section v2-report-location" aria-label="교통 학교 생활권" tabindex="-1"><h3>교통·학교·생활권</h3>
         <p class="v2-muted">매물 표시 좌표 기준입니다. 실제 출입구·통학 배정은 확인하세요.</p>
         <div id="v2LocationResult" aria-live="polite">가까운 역과 주변 시설을 확인하고 있습니다…</div>
         <button type="button" class="btn" id="v2ListingLocation">입지 다시 확인</button>
         ${listingFieldLinks(item)}</section>
-        <section id="lrChecklist" class="v2-report-section v2-report-checklist" aria-label="${isAuction ? '경매 입찰 전 확인 사항' : '중개사 확인 사항'}" tabindex="-1"><p class="lr-kicker">${isAuction ? '입찰 준비' : '04 · 계약 전'}</p><h3>${isAuction ? '입찰 전에 직접 확인할 것' : '중개사에게 확인할 것'}</h3>
+        <section id="lrChecklist" class="v2-report-section v2-report-checklist" aria-label="${isAuction ? '경매 입찰 전 확인 사항' : '중개사 확인 사항'}" tabindex="-1"><h3>${isAuction ? '입찰 전에 직접 확인할 것' : '중개사에게 확인할 것'}</h3>
           <ol>${actionItems.map(x => `<li>${esc(x)}</li>`).join('')}</ol>${isAuction ? '<p class="v2-muted">이 목록만으로 권리 안전성이나 입찰 적정성을 판단할 수 없습니다.</p>' : ''}</section>
         <details class="v2-report-more"><summary>관심 기록${isAuction ? '' : '·비교'}·리포트 저장</summary>
         <button type="button" class="btn" id="v2ListingNote">관심 이유 기록</button>
@@ -639,7 +648,19 @@
       body.querySelectorAll('[data-v2-explain]').forEach(button => button.onclick = () =>
         askExplanation(report, {type:'listing',key,mode:button.dataset.v2Explain},
           explanationTarget, currentExplanation));
-      body.querySelectorAll('[data-report-section]').forEach(button => button.onclick = () => {
+      const tabs = [...body.querySelectorAll('[data-report-section]')];
+      const sections = tabs.map(tab => body.querySelector('#' + tab.dataset.reportSection));
+      const markSection = () => {
+        const nav = body.querySelector('.lr-nav');
+        if (!nav) return;
+        const top = nav.getBoundingClientRect().bottom + 24;
+        const last = body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
+        const active = last ? tabs.length - 1 : Math.max(0, sections.findLastIndex(el => el.getBoundingClientRect().top <= top));
+        tabs.forEach((tab,i) => i === active ? tab.setAttribute('aria-current','location') : tab.removeAttribute('aria-current'));
+      };
+      body.onscroll = tabs.length ? markSection : null;
+      if (tabs.length) markSection();
+      tabs.forEach(button => button.onclick = () => {
         const section = body.querySelector(`#${button.dataset.reportSection}`);
         if (!section) return;
         const navHeight = body.querySelector('.lr-nav').getBoundingClientRect().height;
@@ -937,6 +958,7 @@
   }
 
   document.getElementById('v2ReportDlg')?.addEventListener('close', () => {
+    document.getElementById('v2ReportBody').onscroll = null;
     window.clearV2StationRoute?.();
     const returnFocus = reportReturnFocus;
     reportReturnFocus = null;
