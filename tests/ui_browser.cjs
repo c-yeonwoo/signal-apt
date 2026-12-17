@@ -757,7 +757,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           asof:i<5?'2026-12-07':'2026-11-30',old_grade:'판정 보류',new_grade:i===1?'관망':'매수',
           changed_reasons:i===0?[
             {id:'jeonse_pressure',old:170.7,new:160.3},{id:'buyer_interest',old:52.8,new:46.1},
-            {id:'buyer_balance',old:52.8,new:46.1}
+            {id:'buyer_balance',old:52.8,new:46.1},{id:'sale_momentum',old:0.08,new:0.12}
           ]:[{id:'jeonse_pressure',label:'전세수급 압력'},{id:'buyer_interest',label:'매수심리의 자체 관찰선'}],
           method_changed:i===5}
       })),watch_events:[{kind:'listing_price',subject_type:'listing',subject_key:'synthetic',
@@ -773,12 +773,16 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await inbox.locator('[data-alert-region]:visible').count(),5);
     assert.equal(await inbox.locator('[data-alert-region] .alert-new').count(),2);
     const notes=inbox.locator('[data-alert-region] .alert-note');
-    assert.equal(await notes.first().textContent(),'전세수급지수 하락 · 매수우위지수 하락');
-    assert.equal(await notes.nth(1).textContent(),'전세수급지수 변화 · 매수우위지수 변화');
+    assert.deepEqual(await notes.first().locator('.metric-long').allTextContents(),
+      ['전세수급지수 하락','매수우위지수 하락','4주 평균 가격 변동률 상승']);
+    assert.deepEqual(await notes.nth(1).locator('.metric-long').allTextContents(),['전세수급지수 변화','매수우위지수 변화']);
     assert.equal(await inbox.locator('.alert-group').first().locator('button.btn').count(),0);
     assert.equal(await inbox.locator('#alertFeed').getByText(/발행 당시 신호입니다/).count(),1);
     for(const width of [1280,549,390,320,180]){
       await page.setViewportSize({width,height:width===549?676:800});
+      assert.equal(await inbox.getByRole('button',{name:/중랑구.*전세수급지수 하락.*매수우위지수 하락.*4주 평균 가격 변동률 상승/}).count(),1);
+      if(width>=320) assert.equal(await notes.first().locator('.alert-metric').evaluateAll(items=>
+        new Set(items.map(el=>el.getBoundingClientRect().top)).size),1,'one line of indicators at '+width);
       const metrics=await inbox.evaluate(dialog=>{
         const body=dialog.querySelector('#alertsBody'),head=dialog.querySelector('.alerts-head');
         const row=body.querySelector('[data-alert-region]');
