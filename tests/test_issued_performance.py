@@ -61,3 +61,28 @@ def test_matching_cells_exclude_different_size_age_floor_and_direct_deal(monkeyp
     items = [deal(50000),deal(60000),deal(70000),deal(100,area=83.9),deal(100,floor=2),
              deal(100,year=1997),deal(100,kind="직거래"),deal(100,area=59)]
     assert region_trade_prices("11200","test",84,items=items)["peer_cells"] == {"0:201:1":[3,60000]}
+
+
+def test_early_observation_is_separate_and_later_corrections_cannot_rescue_bad_first_issue(monkeypatch):
+    from realty_signal.services import issued_performance
+    kb, issue = sample()
+    first = issue(0)
+    rows = [(*first[:-1], "{"), first, issue(2, 12), issue(20), issue(24)]
+    monkeypatch.setattr(issued_performance, "_issued", lambda: iter(rows))
+    result = issued_performance.report(kb)
+    assert result["invalid_detail"] == {"malformed": 1, "issue_date": 1}
+    assert result["excluded"]["revision"] == 1
+    assert result["groups"][1]["waiting"] == 2
+    assert result["groups"][1]["first_due"] == "2026-08-24"
+    assert result["early"]["groups"][1]["evaluated"] == 1
+    assert result["early"]["groups"][1]["waiting"] == 1
+    assert result["early"]["groups"][1]["hit_pct"] is None
+
+
+def test_never_pool_hit_rates_across_different_signal_methods():
+    kb, issue = sample()
+    rows = [issue(i) for i in range(10)]
+    rows[0] = (*rows[0][:-1], json.dumps({**json.loads(rows[0][-1]), "config_hash": "older"}))
+    buy = evaluate(kb, rows)["groups"][1]
+    assert buy["evaluated"] == 10 and buy["method_count"] == 2
+    assert buy["hit_pct"] is buy["peer_pct"] is buy["mean_change_pct"] is None

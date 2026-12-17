@@ -142,8 +142,8 @@ def refresh(request: Request):
 
 @router.get("/api/issued-performance")
 def issued_performance():
-    from realty_signal.services.issued_performance import evaluate
-    return evaluate(md.kb())
+    from realty_signal.services.issued_performance import report
+    return report(md.kb())
 
 
 @router.get("/api/backtest")

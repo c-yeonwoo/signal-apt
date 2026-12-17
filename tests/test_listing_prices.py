@@ -352,3 +352,18 @@ def test_price_screen_rejects_weak_evidence(case):
     item = listing_prices.attach([home], cohort_rows=peers)[0]
     assert not item.get("price_screen")
     assert not property_analysis.build(item, data)["listing"]["price_screen"]
+
+
+def test_recent_three_months_only_with_sufficient_floor_matches():
+    data, _, _ = _priced_home()
+    rows = data["평형별"][0]["비교거래"]["층별표본"]
+    older = (today_kst().replace(day=1) - timedelta(days=100)).strftime("%Y-%m")
+    rows[0]["거래월"] = rows[1]["거래월"] = older
+    price = quote_check.assess(data, asking=47500, exclusive_m2=59, floor=8)
+    assert (price["비교개월"], price["표본수"], price["중앙값"]) == (3, 3, 52000)
+    assert price["가격대"] is None
+    rows[2]["거래월"] = older
+    price = quote_check.assess(data, asking=47500, exclusive_m2=59, floor=8)
+    assert (price["비교개월"], price["표본수"], price["중앙값"]) == (6, 5, 50000)
+    rows[2]["거래월"] = "2099-01"
+    assert quote_check.assess(data, asking=47500, exclusive_m2=59, floor=8)["상태"] == "보류"

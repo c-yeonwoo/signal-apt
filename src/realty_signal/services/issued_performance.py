@@ -20,8 +20,10 @@ def _issued():
                              "ORDER BY issued_at,id")
 
 
-def evaluate(kb, records=None):
+def evaluate(kb, records=None, *, horizon=12):
     """First public decision per district/observation. Anchor at the next Monday after issuance."""
+    if horizon not in (4, 12):
+        raise ValueError("unsupported horizon")
     codes = kb.codes if kb.identity_verified else {}
     counts = Counter(codes.values())
     eligible = {name: code for name, code in codes.items()
@@ -33,6 +35,8 @@ def evaluate(kb, records=None):
     samples = defaultdict(list)
     weeks = defaultdict(set)
     awaiting = Counter()
+    due, reasons = {}, Counter()
+    methods = defaultdict(set)
     observations = {}
     prices = kb.long[kb.long.metric == "sale_change"]
     for day, region, value in prices[["date", "region", "value"]].itertuples(index=False, name=None):
@@ -44,34 +48,46 @@ def evaluate(kb, records=None):
     def change(region, base):
         key = (region, base)
         if key not in cache:
-            values = [observations.get((region, base + timedelta(weeks=i))) for i in range(13)]
+            values = [observations.get((region, base + timedelta(weeks=i))) for i in range(horizon + 1)]
             good = all(isinstance(x, (int,float)) and isfinite(x) and x > -100 for x in values)
             cache[key] = (prod(1 + x / 100 for x in values[1:]) - 1) * 100 if good else None
         return cache[key]
 
     for ref, name, asof, ts, raw in (_issued() if records is None else records):
+        if (ref, asof) in seen:
+            omitted["revision"] += 1
+            continue
+        # Do not promote a correction even when the first record was unusable.
+        seen.add((ref, asof))
+        reason = "malformed"
         try:
             row = json.loads(raw)
             issued = datetime.fromtimestamp(ts / 1e9, KST).date()
             observed = date.fromisoformat(asof)
-            if (not isinstance(row, dict) or name not in eligible or ref != "kb:" + eligible[name]
-                    or row.get("region_id") != ref or row.get("asof") != asof or row.get("region") != name
-                    or not 0 <= (issued - observed).days <= 8):
-                raise ValueError
+            if name not in eligible:
+                reason = "outside_eligible_districts"
+            elif (not isinstance(row, dict) or ref != "kb:" + eligible[name]
+                  or row.get("region_id") != ref or row.get("asof") != asof or row.get("region") != name):
+                reason = "identity"
+            elif not 0 <= (issued - observed).days <= 8:
+                reason = "issue_date"
+            else:
+                reason = None
         except (ValueError, OverflowError, TypeError, OSError):
+            pass
+        if reason:
+            reasons[reason] += 1
             omitted["invalid"] += 1
             continue
-        if (ref, asof) in seen:
-            omitted["revision"] += 1
-            continue
-        seen.add((ref, asof))
         grade = row.get("raw_grade")
         if (row.get("assessment_status") != "ready" or row.get("risk_flags")
                 or not isinstance(grade, str) or grade not in DIRECTION or row.get("display_grade") != LABELS[grade]):
             omitted["non_directional"] += 1
             continue
         base = issued + timedelta(days=7 - issued.weekday())
-        if base + timedelta(weeks=12) > latest:
+        target = base + timedelta(weeks=horizon)
+        if target > latest:
+            due[grade] = min(due.get(grade, target), target)
             awaiting[grade] += 1
             continue
         value = change(name, base)
@@ -84,15 +100,26 @@ def evaluate(kb, records=None):
         samples[grade].append((value, value * direction > 0,
                                sum(p * direction > 0 for p in peers) / len(peers)))
         weeks[grade].add(base)
+        methods[grade].add(tuple(str(row.get(k) or "") for k in ("version", "config_hash", "guard_version")))
     groups = []
     for grade in DIRECTION:
         values = samples[grade]
         n = len(values)
-        show = n >= 10 and len(weeks[grade]) >= 3
+        show = n >= 10 and len(weeks[grade]) >= 3 and len(methods[grade]) == 1
         groups.append({"grade": LABELS[grade], "evaluated": n, "waiting": awaiting[grade],
-                       "weeks": len(weeks[grade]),
+                       "weeks": len(weeks[grade]), "method_count": len(methods[grade]),
+                       "first_due": due[grade].isoformat() if grade in due else None,
                        "hit_pct": round(100 * sum(x[1] for x in values) / n, 1) if show else None,
                        "peer_pct": round(100 * sum(x[2] for x in values) / n, 1) if show else None,
                        "mean_change_pct": round(sum(x[0] for x in values) / n, 2) if show else None})
     return {"groups": groups, "asof": latest.isoformat(), "excluded": dict(omitted),
-            "protocol": "first-issue-next-monday-12w-v1"}
+            "invalid_detail": dict(reasons), "horizon": horizon,
+            "protocol": f"first-issue-next-monday-{horizon}w-v2"}
+
+
+def report(kb):
+    """Use the same ordered issue snapshot for the primary and early observations."""
+    records = list(_issued())
+    primary = evaluate(kb, records)
+    primary["early"] = evaluate(kb, records, horizon=4)
+    return primary

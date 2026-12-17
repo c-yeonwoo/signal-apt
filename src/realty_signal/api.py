@@ -365,9 +365,11 @@ def _release_inventory():
         counts.update(surface)
     log.warning("region audit asof=%s verified=%s totals=%s", report["kb_asof"],
                 report["kb_identity_verified"], dict(counts))
-    result = issued_performance.evaluate(kb)
-    log.warning("issued audit asof=%s groups=%s excluded=%s", result["asof"],
-                json.dumps(result["groups"], ensure_ascii=False), result["excluded"])
+    primary = issued_performance.report(kb)
+    for result in (primary, primary["early"]):
+        log.warning("issued audit asof=%s horizon=%s groups=%s excluded=%s invalid_detail=%s",
+                    result["asof"], result["horizon"], json.dumps(result["groups"], ensure_ascii=False),
+                    result["excluded"], result["invalid_detail"])
 
 
 async def _deployment_checks():

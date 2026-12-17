@@ -12,7 +12,7 @@ from statistics import median as median_of, quantiles
 
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v3"
+VERSION = "same-area-brokered-v4"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -37,6 +37,19 @@ def validate_floor(value: object) -> int | None:
     if not isfinite(floor) or floor != int(floor) or not 1 <= floor <= 200:
         raise ValueError("층은 1~200 사이의 정수로 입력해 주세요")
     return int(floor)
+
+
+def select_window(rows: list[dict], asof: date) -> tuple[list[dict], int]:
+    """Use the latest three calendar months only with three comparable trades."""
+    pairs = []
+    for row in rows:
+        month = date.fromisoformat(row["거래월"] + "-01")
+        age = (asof.year - month.year) * 12 + asof.month - month.month
+        if age < 0 or age >= 6:
+            raise ValueError("comparison_month_outside_window")
+        pairs.append((row, age))
+    recent = [row for row, age in pairs if age < 3]
+    return (recent, 3) if len(recent) >= 3 else (rows, 6)
 
 
 def _price_band(rows: list[dict], asof: date) -> dict | None:
@@ -139,6 +152,13 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         if len(years) > 1:
             return hold("준공연도가 다른 거래가 섞여 있어 같은 연식의 가격을 확인해야 합니다.")
         if detail.get("exact_name") is True:
+            try:
+                rows, window = select_window(rows, asof)
+            except (KeyError, TypeError, ValueError):
+                return hold("거래월을 확인한 뒤 다시 비교해 주세요.")
+            base["비교개월"] = window
+            base["비교기준"] = (f"같은 단지·전용면적(0.1㎡) · {floor}층 기준 위아래 2층 · "
+                            f"최근 {window}개월 중개거래")
             band = _price_band(rows, asof)
         prices = [t["가격"] for t in rows]
         observed = {"중앙값": median_of(prices), "최저": min(prices), "최고": max(prices),
