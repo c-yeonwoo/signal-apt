@@ -130,7 +130,7 @@ def test_default_redevelopment_warm_uses_only_ready_buy_regions(monkeypatch):
     monkeypatch.setattr(api, "_display_signal_map", lambda: {"보류구": "HELD", "확인구": "BUY"})
     monkeypatch.setattr(api, "_redev_zones", lambda: None)
     monkeypatch.setattr(api.db, "kv_get", lambda *_a, **_k: None)
-    monkeypatch.setattr(api, "_redev_candidates", lambda region: seen.append(region))
+    monkeypatch.setattr(api, "_redev_candidates", lambda region: seen.append(region) or [])
     result = api.redev_warm({})
     assert seen == ["확인구"] and result["warmed"] == ["확인구"]
 

@@ -1809,10 +1809,8 @@
 
   <div class="sec" id="rsec-stages" style="display:none">
     <h3>정비사업 단계 현황 <span class="pill">서울 정보몽땅</span></h3>
-    <p class="page-sub">선택한 지역의 사업을 진행 단계별로 보여줍니다. 지역을 선택하지 않으면 서울 전체를 봅니다.</p>
-    <div id="rdStageDist" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
-    <div style="font-size:var(--type-meta);color:var(--dim);margin-bottom:4px">단계 평균 소요기간 (학습 인사이트)</div>
-    <div id="rdStageDur" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+    <p class="page-sub">서울시가 추진 경과 API를 종료했습니다. 최신 단계와 고시일은 사업명으로 확인하세요.</p>
+    <a class="btn" href="https://cleanup.seoul.go.kr/cleanup/bsnssttus/lscrMainIndx.do" target="_blank" rel="noopener noreferrer">서울시 사업장 검색 ↗</a>
   </div>
 
   <div class="sec" id="rsec-calc" style="display:none">
@@ -4414,12 +4412,21 @@ async function loadRedevCands(){
   const region=document.getElementById('rdRegion').value; _rdRegion=region;
   const st=document.getElementById('rdCandStatus');
   if(!region){ st.textContent='지역을 선택하세요.'; return; }
-  loadRedevStages();   // 단계 현황은 빠르므로(캐시) 먼저 독립 로드
-  st.textContent='분석 중… (국토부+건축물대장 조회, 수십초)';
-  document.getElementById('rdCandList').innerHTML='';
-  const d=await (await fetch('/api/redev/candidates/'+encodeURIComponent(region))).json();
-  st.innerHTML=`${region} ${badge(safeMarketSignal(region))} · 구축 ${d.candidates.length}개 단지`;
-  document.getElementById('rdCandEmpty').textContent = d.candidates.length?'':'구축 단지 데이터가 없습니다.';
+  st.textContent='최근 6개월 실거래와 건축물대장을 확인하고 있어요.';
+  document.getElementById('rdCandList').replaceChildren();
+  document.getElementById('rdCandEmpty').textContent='';
+  let d;
+  try{
+    const response=await fetch('/api/redev/candidates/'+encodeURIComponent(region));
+    if(response.ok)d=await response.json();
+  }catch{}
+  if(region!==_rdRegion)return;
+  if(!Array.isArray(d?.candidates)||d.status==='unavailable'){
+    st.textContent='거래 자료를 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.';
+    return;
+  }
+  st.textContent=region+' · 구축 '+d.candidates.length+'개 단지'+redevDate(d);
+  document.getElementById('rdCandEmpty').textContent = d.candidates.length?'':'조회 기간에 조건을 충족한 단지가 없습니다.';
   const gcol=c=>c['잠재력']>=65?'#16a34a':c['잠재력']>=50?'#d97706':'#94a3b8';
   mapSplit('rdCandList','rdCandMap',d.candidates.slice(0,40),{
     summary:c=>({nm:c['단지명'], right:`<b style="color:${gcol(c)}">${c['잠재력']}</b>`,
@@ -4433,19 +4440,6 @@ async function loadRedevCands(){
     color:c=>gcol(c),
     label:c=>`<b>${c['단지명']}</b><br>재건축 잠재력 ${c['잠재력']} · ${c['연식년']}년`,
   });
-}
-async function loadRedevStages(){
-  const region=document.getElementById('rdRegion').value;
-  const dist=document.getElementById('rdStageDist'), dur=document.getElementById('rdStageDur');
-  dist.innerHTML='<span style="color:var(--dim);font-size:12px">불러오는 중…</span>'; dur.innerHTML='';
-  const d=await (await fetch('/api/redev/stages'+(region?'?region='+encodeURIComponent(region):''))).json();
-  const late=['관리처분인가','이주','철거신고','착공신고','일반분양승인','준공인가','이전고시','조합해산'];
-  dist.innerHTML=`<span style="color:var(--dim);font-size:12px;align-self:center">${d.region} ${d['사업수']}개 사업 →</span>`+
-    (d['단계분포']||[]).map(s=>{const c=late.includes(s['단계'])?'#16a34a':'var(--accent)';
-      return `<span style="background:${c}22;color:${c};border:1px solid ${c}55;border-radius:10px;padding:2px 9px;font-size:11px;font-weight:600">${s['단계']} ${s['사업수']}</span>`;}).join('');
-  dur.innerHTML=(d['평균소요']||[]).slice(0,7).map(t=>
-    `<span style="background:#eef2f7;border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:11px">${t['전이']} <b style="color:var(--accent)">${t['평균개월']}개월</b></span>`).join('')
-    || '<span style="color:var(--dim);font-size:12px">소요기간 데이터 부족</span>';
 }
 function calcRedevValue(){
   const q=`current_price=${+rv_cur.value}&pyeong=${+rv_py.value}&presale_pyeong_price=${+rv_ps.value}&contribution=${+rv_con.value}&hold_months=${+rv_mon.value}`;
@@ -4463,6 +4457,9 @@ function calcRedevValue(){
   });
 }
 let _rdZoneGeneration=0;
+function redevDate(data){
+  return data.collected_at?' · '+new Date(data.collected_at*1000).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'})+' 조회':'';
+}
 async function loadRedevZones(){
   const generation=++_rdZoneGeneration;
   const type=document.getElementById('rdZoneType').value, q=document.getElementById('rdZoneQ').value;
@@ -4480,7 +4477,7 @@ async function loadRedevZones(){
     st.textContent='정비구역 목록을 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.';
     return;
   }
-  st.textContent=`검색 결과 ${d.total}건`+(d.total>d.zones.length?` · ${d.zones.length}건 표시`:'');
+  st.textContent=`검색 결과 ${d.total}건`+redevDate(d)+(d.total>d.zones.length?` · ${d.zones.length}건 표시`:'');
   const tcol={'재건축':'#16a34a','재개발':'var(--accent)','도시환경':'#7c3aed','주거환경':'#ea580c'};
   d.zones.forEach(z=>{
     const tr=document.createElement('tr');
@@ -8710,7 +8707,7 @@ function openSources(){
     ['주택담보대출금리','KB부동산 데이터허브 (주택구매력 통계의 금리)','월간'],
     ['입주물량 (공급압력)','KB 데이터허브 공급 통계','월·연'],
     ['입지 모형 가격 차이·대리점수·지역 가격대','자체 산출 (제한된 회귀모형 + 국토부 실거래; 적정가 아님)','실거래 갱신 시'],
-    ['정비구역·재건축 단계','서울 열린데이터광장 (정비사업 현황·추진경과)','부정기 (지자체 고시)'],
+    ['서울 정비구역','서울 열린데이터광장 (구역명·위치·면적)','매주 확인'],
     ['단지 전세가율·갭','국토부 실거래 (매매+전세)','수시'],
   ];
   const asof=(document.getElementById('dateTxt')?.textContent||'').trim();
