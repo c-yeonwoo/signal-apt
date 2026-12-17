@@ -26,6 +26,8 @@
         "SUBSCRPT_AREA_CODE_NM": "경기"
       },
       {
+        "CNTRCT_CNCLS_BGNDE": "2027-01-09",
+        "CNTRCT_CNCLS_ENDDE": "2027-01-11",
         "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-21",
         "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-21",
         "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-21",
@@ -40,12 +42,16 @@
         "HOUSE_SECD_NM": "APT",
         "HSSPLY_ADRES": "경기도 시흥시 은행동 289-31번지 일원",
         "PBLANC_NO": "2026000635",
+        "PRZWNER_PRESNATN_DE": "2026-12-29",
         "RCEPT_BGNDE": "2026-12-21",
         "RCEPT_ENDDE": "2026-12-22",
         "RCRIT_PBLANC_DE": "2026-12-11",
-        "SUBSCRPT_AREA_CODE_NM": "경기"
+        "SUBSCRPT_AREA_CODE_NM": "경기",
+        "TOT_SUPLY_HSHLDCO": 3
       },
       {
+        "CNTRCT_CNCLS_BGNDE": "2027-01-12",
+        "CNTRCT_CNCLS_ENDDE": "2027-01-14",
         "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-22",
         "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-12-22",
         "GNRL_RNK1_ETC_AREA_ENDDE": "2026-12-23",
@@ -60,12 +66,14 @@
         "HOUSE_SECD_NM": "APT",
         "HSSPLY_ADRES": "경기도 성남시 중원구 금광동 4071번지 일원",
         "PBLANC_NO": "2026000610",
+        "PRZWNER_PRESNATN_DE": "2026-12-31",
         "RCEPT_BGNDE": "2026-12-21",
         "RCEPT_ENDDE": "2026-12-24",
         "RCRIT_PBLANC_DE": "2026-12-11",
         "SPSPLY_RCEPT_BGNDE": "2026-12-21",
         "SPSPLY_RCEPT_ENDDE": "2026-12-21",
-        "SUBSCRPT_AREA_CODE_NM": "경기"
+        "SUBSCRPT_AREA_CODE_NM": "경기",
+        "TOT_SUPLY_HSHLDCO": 140
       },
       {
         "GNRL_RNK1_CRSPAREA_ENDDE": "2026-12-16",
@@ -275,6 +283,7 @@
           "LTTOT_TOP_AMOUNT": "19540",
           "MODEL_NO": "01",
           "PBLANC_NO": "2026000610",
+          "SPSPLY_HSHLDCO": 0,
           "SUPLY_AR": "22.5000",
           "SUPLY_HSHLDCO": 1
         },
@@ -285,6 +294,7 @@
           "LTTOT_TOP_AMOUNT": "116310",
           "MODEL_NO": "02",
           "PBLANC_NO": "2026000610",
+          "SPSPLY_HSHLDCO": 10,
           "SUPLY_AR": "82.5000",
           "SUPLY_HSHLDCO": 11
         },
@@ -295,6 +305,7 @@
           "LTTOT_TOP_AMOUNT": "129270",
           "MODEL_NO": "03",
           "PBLANC_NO": "2026000610",
+          "SPSPLY_HSHLDCO": 9,
           "SUPLY_AR": "102.7000",
           "SUPLY_HSHLDCO": 8
         },
@@ -305,6 +316,7 @@
           "LTTOT_TOP_AMOUNT": "126700",
           "MODEL_NO": "04",
           "PBLANC_NO": "2026000610",
+          "SPSPLY_HSHLDCO": 22,
           "SUPLY_AR": "102.1900",
           "SUPLY_HSHLDCO": 18
         },
@@ -315,6 +327,7 @@
           "LTTOT_TOP_AMOUNT": "138360",
           "MODEL_NO": "05",
           "PBLANC_NO": "2026000610",
+          "SPSPLY_HSHLDCO": 5,
           "SUPLY_AR": "114.5000",
           "SUPLY_HSHLDCO": 2
         },
@@ -325,6 +338,7 @@
           "LTTOT_TOP_AMOUNT": "140380",
           "MODEL_NO": "06",
           "PBLANC_NO": "2026000610",
+          "SPSPLY_HSHLDCO": 20,
           "SUPLY_AR": "113.8000",
           "SUPLY_HSHLDCO": 18
         },
@@ -335,6 +349,7 @@
           "LTTOT_TOP_AMOUNT": "149330",
           "MODEL_NO": "07",
           "PBLANC_NO": "2026000610",
+          "SPSPLY_HSHLDCO": 2,
           "SUPLY_AR": "140.3900",
           "SUPLY_HSHLDCO": 14
         }
@@ -473,6 +488,7 @@
           "LTTOT_TOP_AMOUNT": "30977",
           "MODEL_NO": "01",
           "PBLANC_NO": "2026000635",
+          "SPSPLY_HSHLDCO": 0,
           "SUPLY_AR": "54.8990",
           "SUPLY_HSHLDCO": 1
         },
@@ -483,6 +499,7 @@
           "LTTOT_TOP_AMOUNT": "36500",
           "MODEL_NO": "02",
           "PBLANC_NO": "2026000635",
+          "SPSPLY_HSHLDCO": 0,
           "SUPLY_AR": "68.7140",
           "SUPLY_HSHLDCO": 1
         },
@@ -493,6 +510,7 @@
           "LTTOT_TOP_AMOUNT": "44600",
           "MODEL_NO": "03",
           "PBLANC_NO": "2026000635",
+          "SPSPLY_HSHLDCO": 0,
           "SUPLY_AR": "83.5460",
           "SUPLY_HSHLDCO": 1
         }

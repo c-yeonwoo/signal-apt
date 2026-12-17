@@ -18,7 +18,15 @@ def valid_day(value):
 
 def ranked_days(row: dict) -> dict[str, str]:
     """Do not infer a rank or area from a generic reception period."""
-    return {label: day for label, day in (row.get("순위별접수") or {}).items() if valid_day(day)}
+    return {label: day for label, day in (row.get("순위별접수") or {}).items()
+            if valid_day(day) and "일반 " + label not in (row.get("마감경로") or ())}
+
+
+def open_rank_windows(row: dict) -> dict:
+    """Keep the source dates intact for audit, but suppress explicitly closed routes."""
+    closed = row.get("마감경로") or ()
+    return {name: period for name, period in (row.get("순위별기간") or {}).items()
+            if "일반 " + name not in closed}
 
 
 def milestones(row: dict) -> list[dict]:
@@ -30,7 +38,7 @@ def milestones(row: dict) -> list[dict]:
         if not area or window:
             continue
         by_rank_day.setdefault((rank, day), []).append(area)
-    for name, window in (row.get("순위별기간") or {}).items():
+    for name, window in open_rank_windows(row).items():
         rank, _, area = name.partition(" ")
         a, b = valid_day(window.get("시작")), valid_day(window.get("종료"))
         if a:
@@ -44,7 +52,7 @@ def milestones(row: dict) -> list[dict]:
         if first and last and first > last:
             continue
         if label == "청약 접수":
-            if row.get("순위별기간"):
+            if row.get("순위별기간") or row.get("마감경로"):
                 continue
             # Generic bounds can coincide with the special or rank-specific dates.
             known = {e["date"] for e in events}

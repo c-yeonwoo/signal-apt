@@ -97,7 +97,7 @@ def test_startup_gate_checks_session_schema_and_web_but_not_kb(monkeypatch, tmp_
     monkeypatch.setattr(api, "WEB_DIR", tmp_path)
     assert client.get("/startup").status_code == 503
     assert client.get("/live").status_code == 200
-    for name in ("index.html","signal-v2.js"):
+    for name in api.CLIENT_ASSETS:
         (tmp_path / name).write_text("ok")
     monkeypatch.setattr(db, "conn", lambda: (_ for _ in ()).throw(RuntimeError("unavailable")))
     assert client.get("/startup").status_code == 503

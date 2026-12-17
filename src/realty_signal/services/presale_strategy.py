@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from realty_signal.ingest.applyhome import parse_notices, parse_types
-from realty_signal.services.presale_evidence import reviewed_price
+from realty_signal.services.presale_evidence import notice_analysis, reviewed_price, route_state
 from realty_signal.services.presale_schedule import identify, valid_day
 
 
@@ -157,13 +157,14 @@ def personal_checks(plan, row, route):
     return checks
 
 
-def screen(row, model, plan, today, *, with_evidence=False):
+def screen(row, model, plan, today, *, with_evidence=False, instant=None):
     name = str(model.get("주택형") or "").strip()
     m = re.fullmatch(r"([0-9]{1,3})(?:[.][0-9]+)?(?:[A-Za-z -][A-Za-z0-9 -]*)?", name)
     if not m or int(m[1]) != plan.area:
         return []
     price = model.get("분양가")
-    evidence = reviewed_price(row, model, today) if with_evidence else None
+    analysis = notice_analysis(row, model, today) if with_evidence else {"status": "unreviewed"}
+    evidence = reviewed_price(analysis)
     if not price or price <= 0:
         band = "가격 확인"
     elif evidence and evidence["최저가"] > plan.ceiling:
@@ -175,6 +176,10 @@ def screen(row, model, plan, today, *, with_evidence=False):
     else:
         band = "상한 이내"
     checks = ["정정공고·접수 시각", "층별 가격·계약금·잔금 기한"]
+    if evidence:
+        checks = ["접수 전 최신 정정·잔여 물량 확인", "선택품목·세금·등기비 별도 확인"]
+    elif analysis["status"] == "conflict":
+        checks.insert(0, "공고 정보가 검토본과 달라 기존 납부표를 제외했습니다")
     paths = []
     if row["원천유형"] == "APT":
         w = row["순위별기간"].get(plan.rank, {})
@@ -226,6 +231,13 @@ def screen(row, model, plan, today, *, with_evidence=False):
             state = "종료"
         if start and start > today and int(start[:4]) > plan.year:
             continue
+        state = route_state(row, route, start, today, state, analysis, instant)
+        if state == "취소":
+            continue
+        if evidence and route.startswith("일반 1순위"):
+            extra = [analysis["rank_one"], "해당지역 조기 마감 여부 확인"]
+        if evidence and route.startswith("일반 2순위"):
+            extra = ["1순위 마감 여부·청약통장 가입 확인"]
         review = (
             state == "일정 확인"
             or not start
@@ -253,6 +265,7 @@ def screen(row, model, plan, today, *, with_evidence=False):
                     )
                 },
                 "가격근거": evidence,
+                "원문분석": analysis,
                 "모델번호": model["모델번호"],
                 "주택형": name,
                 "경로": route,
@@ -272,7 +285,7 @@ def screen(row, model, plan, today, *, with_evidence=False):
     return result
 
 
-def evaluate(rows, models, plan, today, *, with_evidence=False):
+def evaluate(rows, models, plan, today, *, with_evidence=False, instant=None):
     if not valid_day(today):
         raise ValueError("invalid comparison date")
     matches, missing, seen = [], [], set()
@@ -288,7 +301,7 @@ def evaluate(rows, models, plan, today, *, with_evidence=False):
             missing.append(row["공고번호"])
             continue
         for item in items:
-            matches.extend(screen(row, item, plan, today, with_evidence=with_evidence))
+            matches.extend(screen(row, item, plan, today, with_evidence=with_evidence, instant=instant))
     matches.sort(
         key=lambda r: (
             ("검토 후보", "확인 필요", "예산 초과", "종료").index(r["구분"]),
@@ -300,7 +313,7 @@ def evaluate(rows, models, plan, today, *, with_evidence=False):
     return {"today": today, "matches": matches, "missing_models": missing}
 
 
-def compare_strategy(payload, strategy, today, *, with_evidence=False):
+def compare_strategy(payload, strategy, today, *, with_evidence=False, instant=None):
     """Offline public snapshot + private settings -> review queue, without DB/network."""
     plan = Strategy.model_validate(strategy)
     models, rows = {}, []
@@ -317,4 +330,4 @@ def compare_strategy(payload, strategy, today, *, with_evidence=False):
                     raise ValueError("conflicting model revisions")
                 unique[key] = m
             models[(kind, h, n)] = parse_types(unique.values(), h, n)
-    return evaluate(rows, models, plan, today, with_evidence=with_evidence)
+    return evaluate(rows, models, plan, today, with_evidence=with_evidence, instant=instant)
