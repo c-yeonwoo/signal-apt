@@ -19,6 +19,13 @@ _WAIT_SECONDS = 8
 
 def _load(key, fetch, args):
     try:
+        # A prior worker can finish between the caller's cache read and job
+        # registration. Recheck outside the lock before starting another fetch.
+        cached = db.kv_get(key, max_age=3600)
+        if cached:
+            return cached
+        if db.kv_get("failure:" + key, max_age=300):
+            return None
         data = fetch(*args)
         if not data:
             raise ValueError("unconfirmed data")
@@ -33,7 +40,7 @@ def _load(key, fetch, args):
             _pending.pop(key, None)
 
 
-def _batch(requests):
+def _batch(requests, *, pending_result=None):
     values, jobs = {}, {}
     for identity, (key, fetch, args) in requests.items():
         cached = db.kv_get(key, max_age=3600)
@@ -51,7 +58,9 @@ def _batch(requests):
     if jobs:
         done, _ = wait(jobs.values(), timeout=_WAIT_SECONDS)
         for identity, job in jobs.items():
-            if job in done and not job.exception() and job.result():
+            if job not in done and pending_result is not None:
+                values[identity] = pending_result
+            elif job in done and not job.exception() and job.result():
                 values[identity] = job.result()
     return values
 

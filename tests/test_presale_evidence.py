@@ -174,3 +174,41 @@ def test_peers_validate_public_location_and_cache(monkeypatch):
     ):
         db.kv_set("presale_snapshot_v2", {"items": [{**row, **change}]})
         assert peers.compare("01", "02", 59)["status"] == "location"
+
+
+def test_slow_peers_reuse_inflight_job_and_keep_provider_failure_distinct(monkeypatch):
+    from threading import Event
+    from realty_signal.services import presale_discovery as discovery, presale_peers as peers
+
+    entered, release = Event(), Event()
+    calls = []
+
+    def collect(code, dong, area, months):
+        calls.append(area)
+        if area == 84:
+            raise ValueError("provider unavailable")
+        entered.set()
+        assert release.wait(5)
+        return {"status": "ready", "items": [{"name": "비교단지"}]}
+
+    monkeypatch.setattr(peers, "_collect", collect)
+    monkeypatch.setattr(
+        api, "_address_region_identity", lambda _: {"sido": "경기", "code": "4139000000", "name": "시흥시"}
+    )
+    db.kv_set("presale_fetch_status", {"ok": True})
+    row = dict(관리번호="11", 공고번호="22", 시도="경기", 지역="시흥시", 주소="경기도 시흥시 은행동 11")
+    db.kv_set("presale_snapshot_v2", {"items": [row]})
+    monkeypatch.setattr(discovery, "_WAIT_SECONDS", 0.02)
+    try:
+        assert peers.compare("11", "22", 59) == {"status": "pending"}
+        assert entered.wait(2)
+        assert peers.compare("11", "22", 59) == {"status": "pending"}
+        assert calls == [59]
+    finally:
+        release.set()
+    monkeypatch.setattr(discovery, "_WAIT_SECONDS", 3)
+    assert peers.compare("11", "22", 59)["status"] == "ready"
+    assert peers.compare("11", "22", 59)["status"] == "ready"
+    assert peers.compare("11", "22", 84)["status"] == "unavailable"
+    assert peers.compare("11", "22", 84)["status"] == "unavailable"
+    assert calls == [59, 84]

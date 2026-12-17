@@ -262,14 +262,26 @@
       btn.className='btn';btn.type='button';btn.textContent='같은 동 전용 '+area+'㎡형 실거래 비교';
       const info=document.createElement('div'); info.setAttribute('role','status');
       market.append(btn,info);
+      const controller=new AbortController();
+      dlg.addEventListener('close',()=>controller.abort(),{once:true});
       btn.onclick=async()=>{
         btn.disabled=true;info.textContent='국토부 실거래를 확인하고 있습니다…';
         try{
           const params=new URLSearchParams({house:row.관리번호,notice:row.공고번호,area});
-          const response=await fetch('/api/presale/peers?'+params);
-          if(!response.ok)throw Error();
-          const data=await response.json();
-          if(!dlg.open)return;
+          // Each pending response has already waited up to 8s on the shared job.
+          let data;
+          for(let attempt=0;attempt<3;attempt++){
+            const response=await fetch('/api/presale/peers?'+params,{signal:controller.signal,cache:'no-store'});
+            if(!response.ok)throw Error();
+            data=await response.json();
+            if(!dlg.open)return;
+            if(data.status!=='pending')break;
+            info.textContent='최근 6개월 거래를 모으고 있습니다. 준비되면 여기에 표시됩니다.';
+          }
+          if(data.status==='pending'){
+            info.textContent='실거래 수집이 길어지고 있습니다. 잠시 후 다시 확인하세요.';
+            return;
+          }
           if(data.status==='location')info.textContent='법정동이 분명하지 않아 주변 가격을 비교하지 않았습니다.';
           else if(data.status==='insufficient')info.textContent=data.dong+' 전용 '+data.area+'㎡형 · '+data.since+' ~ '+data.through+' 중개거래가 단지별 3건 미만입니다.';
           else if(data.status==='ready'){
@@ -277,7 +289,7 @@
               ' 국토부 중개거래 중앙값 · 연식과 층 차이는 반영하지 않았습니다.</p>'+
               data.items.map(item=>'<div class="pf-total"><span>'+esc(item.name)+' · '+item.count+'건 · 최근 '+esc(item.through)+'</span><b>'+formatManwon(item.median)+'</b></div>').join('');
           }else throw Error();
-        }catch{info.textContent='실거래를 확인하지 못했습니다. 잠시 후 다시 시도하세요.';}
+        }catch{if(dlg.open)info.textContent='실거래를 확인하지 못했습니다. 잠시 후 다시 시도하세요.';}
         finally{btn.disabled=false;}
       };
     }
