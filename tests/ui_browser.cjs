@@ -1038,8 +1038,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#laList .ms-group-head').click();
     const offers=page.locator('#laList .ms-row:visible');
     assert.equal(await offers.count(),2);
+    await page.setViewportSize({width:360,height:640});
     await offers.filter({hasText:/12층/}).click();
-    await page.locator('#laList .ms-detail:visible [data-report-key]').click();
+    const revealedReport=page.locator('#laList .ms-detail:visible [data-report-key]');
+    assert(await revealedReport.evaluate(el=>{
+      const box=el.getBoundingClientRect(), list=el.closest('.ms-list').getBoundingClientRect();
+      return box.top>=Math.max(0,list.top)&&box.bottom<=Math.min(innerHeight,list.bottom);
+    }),'expanding a sale must reveal the report action without another swipe');
+    await revealedReport.click();
+    await page.setViewportSize({width:360,height:800});
     await page.locator('#v2Funds').click();
     await page.locator('#hcResult table').first().waitFor();
     assert.match(await page.locator('#hcHomes').textContent(),/5억원.*전용 59㎡ · 12층/);
@@ -1147,10 +1154,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.deepEqual(await page.evaluate(()=>window.__budgetItems.map(x=>x.key)),['1','2']);
     assert.equal(await page.locator('#laMoreFilters').isVisible(),false);
     assert.equal(await page.locator('#laPriceQuick').isVisible(),true);
-    assert.match(await page.locator('#laPriceQuickLabel').textContent(),/매매 예산 ±10% · 6억 3,000만원 ~ 7억 7,000만원/);
+    assert.equal(await page.locator('#laPriceKind').textContent(),'매매 예산 ±10%');
+    assert.equal(await page.locator('#laPriceRange').textContent(),'6억\u00a03,000만원 ~ 7억\u00a07,000만원');
     for(const width of [180,360,620,1280]){
       await page.setViewportSize({width,height:800});
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`budget chip must fit ${width}px`);
+      if(width>=360)assert(await page.locator('#laPriceRange').evaluate(el=>{
+        const line=document.createRange(); line.selectNodeContents(el);
+        return line.getClientRects().length===1;
+      }),'keep both budget endpoints together at mobile width');
     }
     await page.setViewportSize({width:360,height:800});
     await page.locator('#laPriceQuick').getByRole('button',{name:'가격 필터 해제',exact:true}).click();
