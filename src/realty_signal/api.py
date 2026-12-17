@@ -135,6 +135,11 @@ def _snapshot_signals(asof: str) -> list[dict]:
         return []
     changes = snap.advance(cur, asof)
     try:
+        from realty_signal.services import flow_observations
+        flow_observations.record(md.kb())
+    except Exception as exc:
+        log.warning("market flow observation skip: %s", type(exc).__name__)
+    try:
         from realty_signal.brain import outcomes
         recs = json.loads(_signals_df().to_json(orient="records", force_ascii=False))
         outcomes.append_region_snapshot(asof, recs)
@@ -260,9 +265,10 @@ async def _auto_refresh_loop():
         from realty_signal.ingest import external
         return external.hank_due()
 
-    from realty_signal.services import complex_prefetch, presale_documents
+    from realty_signal.services import complex_prefetch, flow_observations, presale_documents
     specs = [
         ("complex_prefetch", complex_prefetch.run, 3600),
+        ("cycle_seoul", flow_observations.refresh, 86400),
         ("redev_zones", _refresh_zones_job, 86400),
         ("redev_candidates", _refresh_redev_job, 3600),
         ("kb", _refresh_kb_if_due, 6*3600),
@@ -2473,10 +2479,26 @@ def news_summary(topic: str | None = None, days: int = 30):
 
 
 def cycle(region: str = "서울"):
-    """부동산 경기 사이클 국면(벌집순환 4국면) + 근거. 광역(기본 서울) 주간 시리즈 기반."""
+    """현재 가격 흐름과 거래량을 반영한 조기 변화. 과거 밴드나 매수 등급과 독립적이다."""
+    from realty_signal.services.cycle_volume import monthly_for
+    from realty_signal.services.signal_assessment import INCHEON_RETIRED_CODES
     from realty_signal.signals import cycle as cyc
-    return cyc.current_phase(_kb(), region) or {"phase": None, "status": "unavailable",
-                                                "reason": "국면을 계산할 주간 매매 자료가 부족합니다."}
+    kb, today = _kb(), today_kst()
+    code = str(kb.codes.get(region) or "")
+    if ((today >= date(2026, 7, 1) and code[:5] in INCHEON_RETIRED_CODES)
+            or (region in ("중구", "인천 중구") and (not kb.identity_verified or
+                not code.startswith("11" if region == "중구" else "28")))):
+        return {"region": region, "phase": None, "status": "unavailable",
+                "reason": "현재 행정구역에 맞는 가격 자료를 확인할 수 없습니다."}
+    try:
+        monthly = monthly_for(kb, region, today)
+    except sqlite3.Error:
+        monthly = None
+    result = cyc.current_phase(kb, region, today=today, monthly=monthly)
+    if not result:
+        return {"region": region, "phase": None, "status": "unavailable",
+                "reason": "국면을 계산할 주간 매매 자료가 부족합니다."}
+    return {**result, "region_id": "kb:" + code if code and kb.identity_verified else None}
 
 
 

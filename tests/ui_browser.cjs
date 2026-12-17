@@ -83,8 +83,19 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         const region=url.searchParams.get('region');
         const weekly=[-.045,-.02,.012,.035,.02,.04,.06,.08,.055,.043,.084,.096].map((change,i)=>({
           date:new Date(Date.UTC(2026,6,6+7*i)).toISOString().slice(0,10),change}));
+        const market={span:12,phase:'회복기',candidate:'회복기',count:6,required:4,confirmed_on:'2026-09-07',
+          confirmed_after:4,previous:-.096,recent:-.04};
+        const early={span:8,phase:'상승기',candidate:'상승기',count:2,required:2,confirmed_on:'2026-09-21',
+          confirmed_after:2,previous:-.025,recent:.06};
+        const volume={activity:'활발',ratio:1.25,start:'202606',end:'202608',total:375,baseline_total:1200,
+          checked_on:'2026-10-10',source:'서울부동산정보광장'};
+        if(region==='테스트구'){
+          return route.fulfill({json:{region,region_id:'kb:1114000000',status:'ready',asof:'2026-09-28',
+            phase:market.phase,market:{...market,candidate:'상승기',count:2},early,volume,price:{weekly}}});
+        }
         return route.fulfill({json:region==='서울'?
-          {region,status:'ready',phase:'침체기',latest_price_phase:{phase:'회복기',count:6,since:'2026-08-17'},asof:'2026-09-21',phase_basis:{recent:-.04,previous:-.096,previous_count:26},price:{mom:.06,accel:.034,weekly},
+          {region,status:'ready',phase:market.phase,market,early,volume,asof:'2026-09-21',
+            phase_basis:{recent:-.04,previous:-.096,previous_count:26},price:{mom:.06,accel:.034,weekly},
             demand:{now:82,dir:'회복'}}:{region,status:'held',phase:null,asof:'2026-05-10'}});
       }
       if(decoded==='/api/district-atlas'){
@@ -635,7 +646,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#briefCycle rect').count(),12);
     assert.match(await page.locator('#briefCycle h3').innerText(),/서울.*가격 하락폭 축소/);
     assert.match(await page.locator('#briefCycle figcaption').innerText(),/아파트 매매가격지수.*전주 대비/s);
-    assert.match(await page.locator('#briefCycle .brief-lead').textContent(),/6회 연속.*장기 국면은 침체기/);
+    assert.match(await page.locator('#briefCycle .brief-lead').textContent(),/현재 시장 · 최근 12회.*조기 변화상승.*거래량활발.*1.25배/);
     // Exercise matched, held and out-of-scope areas using the shipped district boundaries.
     await page.evaluate(geo=>{
       window.__atlasSaved={allSignals,_uvGeo};
@@ -703,9 +714,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#cycleGraph svg').waitFor();
     assert.equal(await page.locator('#cycleGraph rect').count(),12);
     assert.match(await page.locator('#cycleNow').textContent(),/-0.096%.*-0.040%/);
-    assert.match(await page.locator('#cycleNow').textContent(),/2026-08-17부터 6회 연속 회복기.*아직 침체기/);
-    assert.match(await page.locator('#cyclePhases').textContent(),/거래 건수는 국면 계산에 쓰지 않습니다/);
-    assert.match(await page.locator('#cyclePhases').textContent(),/8주 평균.*최근 26회/);
+    assert.match(await page.locator('#cycleNow').textContent(),/현재 시장하락폭 축소.*조기 변화상승.*거래량활발.*375건/);
+    assert.match(await page.locator('#cyclePhases').textContent(),/거래가 위축.*2회부터.*35일/);
+    assert.match(await page.locator('#cyclePhases').textContent(),/8회씩.*26회 평균.*20회 미만/);
     await page.keyboard.press('Escape');
     const homeOrder=await page.evaluate(()=>Object.fromEntries(
       ['dashPlanWrap','dashWeeklyWrap','dashCxWrap','dashFavRegionWrap']
@@ -2417,6 +2428,37 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       allSignals=[{region:'테스트구',region_id:'kb:1114000000',group:'서울',signal:'BUY',display_signal:'BUY',assessment_status:'ready',급지:'B',전세수급:180,매수우위지수:68}];
       switchTab('signal'); renderList(); selectRegion('테스트구');
     });
+    await page.locator('#signalFlow .flow-rows').waitFor();
+    assert.match(await page.locator('#signalFlow').textContent(),/현재 시장하락폭 축소.*상승 확인 중 · 2\/4회.*조기 변화상승.*1.25배/);
+    await page.locator('#signalFlow button').click();
+    await page.locator('#cycleNow').getByText(/테스트구 · 가격 하락폭 축소/).waitFor();
+    assert.equal(await page.locator('#cycleRegion').inputValue(),'테스트구');
+    await page.keyboard.press('Escape');
+    await page.evaluate(async()=>{
+      const host=document.getElementById('signalFlow');
+      await showRegionFlow(host,{region:'테스트구',region_id:'kb:1111000000'});
+    });
+    assert.doesNotMatch(await page.locator('#signalFlow').textContent(),/하락폭 축소|1.25배/);
+    await page.evaluate(async()=>{
+      const host=document.getElementById('signalFlow');
+      const saved=requestFlow;
+      let resolve;
+      try {
+        requestFlow=r=>r==='지연구'?new Promise(done=>resolve=done):saved(r);
+        const delayed=showRegionFlow(host,{region:'지연구',region_id:'kb:1111000000'});
+        await showRegionFlow(host,allSignals[0]);
+        resolve({region:'지연구',status:'held'});
+        await delayed;
+      }finally{requestFlow=saved;}
+    });
+    assert.match(await page.locator('#signalFlow').textContent(),/조기 변화상승/);
+    const noVolume=await page.evaluate(async()=>{
+      const host=document.createElement('div');
+      host.innerHTML=flowRows({...await requestFlow('테스트구'),volume:null});
+      return host.textContent;
+    });
+    assert.match(noVolume,/거래량미확인가격만으로 4회 확인/);
+    assert.doesNotMatch(noVolume,/배|위축|활발/);
     await page.locator('#signalSummary').getByText(/세 조건 중 2개 충족/).waitFor();
     assert.equal(await page.locator('.signal-evidence-details').getAttribute('open'),null);
     assert.equal(await page.locator('#v2IssuedHistory').getAttribute('open'),null);

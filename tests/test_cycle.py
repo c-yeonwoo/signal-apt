@@ -1,4 +1,4 @@
-"""현재 사이클 배지와 과거 밴드의 일관성 회귀 테스트."""
+"""현재 시장과 과거 밴드가 독립적으로 동작하는지 검증한다."""
 
 from datetime import timedelta
 
@@ -55,13 +55,15 @@ def test_positive_but_slowing_weekly_prices_are_visible_before_long_band_changes
     assert "latest_price_phase" not in current_phase(kb, today=today + timedelta(days=15))
 
 
-def test_band_changes_after_twenty_observations_without_recalculating_prior_labels():
+def test_only_chart_merges_short_bands_while_current_tracks_four_matching_observations():
     for count in (19, 20):
         kb = WeeklyKB([0.2] * 80 + [0.1] * (count + 5))
         result = current_phase(kb, today=kb.sale.index[-1].date())
         assert result["latest_price_phase"]["count"] == count
         assert result["latest_price_phase"]["phase"] == "후퇴기"
-        assert result["phase"] == ("상승기" if count == 19 else "후퇴기")
+        assert cycle_history(kb)[-1]["phase"] == ("상승기" if count == 19 else "후퇴기")
+        assert result["market"]["count"] == count - 16
+        assert result["phase"] == ("후퇴기" if count == 19 else "상승기")
 
 
 def test_insufficient_history_does_not_guess_phase():
