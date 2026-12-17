@@ -140,6 +140,12 @@ def refresh(request: Request):
     return app_api._do_refresh()
 
 
+@router.get("/api/issued-performance")
+def issued_performance():
+    from realty_signal.services.issued_performance import evaluate
+    return evaluate(md.kb())
+
+
 @router.get("/api/backtest")
 def backtest():
     return {**md.backtest(), "data_age_days": round(md.data_age_days() or 0, 1)}

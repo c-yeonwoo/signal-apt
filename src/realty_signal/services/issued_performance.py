@@ -1,0 +1,96 @@
+"""Audit actual published district grades against subsequent KB changes, never backfills."""
+from collections import Counter, defaultdict
+from contextlib import closing
+from datetime import date, datetime, timedelta
+import json
+from math import isfinite, prod
+
+from realty_signal import db
+from realty_signal.services.signal_assessment import INCHEON_RETIRED_CODES, LABELS
+from realty_signal.time_kst import KST
+
+DIRECTION = {"STRONG_BUY": 1, "BUY": 1, "SELL_RISK": -1}
+
+
+def _issued():
+    with closing(db.conn()) as c:
+        yield from c.execute("SELECT region_id,region,asof,issued_at,data FROM signal_assessments "
+                             "ORDER BY issued_at,id")
+
+
+def evaluate(kb, records=None):
+    """First public decision per district/observation. Anchor at the next Monday after issuance."""
+    codes = kb.codes if kb.identity_verified else {}
+    counts = Counter(codes.values())
+    eligible = {name: code for name, code in codes.items()
+                if isinstance(code, str) and len(code) == 10 and code.isdigit()
+                and code[2:5] != "000" and code[5:] == "00000" and counts[code] == 1
+                and code[:5] not in INCHEON_RETIRED_CODES}
+    latest = kb.last_date.date()
+    seen, omitted = set(), Counter()
+    samples = defaultdict(list)
+    weeks = defaultdict(set)
+    awaiting = Counter()
+    observations = {}
+    prices = kb.long[kb.long.metric == "sale_change"]
+    for day, region, value in prices[["date", "region", "value"]].itertuples(index=False, name=None):
+        if region in eligible:
+            key = (region, day.date())
+            observations[key] = None if key in observations else value
+    cache = {}
+
+    def change(region, base):
+        key = (region, base)
+        if key not in cache:
+            values = [observations.get((region, base + timedelta(weeks=i))) for i in range(13)]
+            good = all(isinstance(x, (int,float)) and isfinite(x) and x > -100 for x in values)
+            cache[key] = (prod(1 + x / 100 for x in values[1:]) - 1) * 100 if good else None
+        return cache[key]
+
+    for ref, name, asof, ts, raw in (_issued() if records is None else records):
+        try:
+            row = json.loads(raw)
+            issued = datetime.fromtimestamp(ts / 1e9, KST).date()
+            observed = date.fromisoformat(asof)
+            if (not isinstance(row, dict) or name not in eligible or ref != "kb:" + eligible[name]
+                    or row.get("region_id") != ref or row.get("asof") != asof or row.get("region") != name
+                    or not 0 <= (issued - observed).days <= 8):
+                raise ValueError
+        except (ValueError, OverflowError, TypeError, OSError):
+            omitted["invalid"] += 1
+            continue
+        if (ref, asof) in seen:
+            omitted["revision"] += 1
+            continue
+        seen.add((ref, asof))
+        grade = row.get("raw_grade")
+        if (row.get("assessment_status") != "ready" or row.get("risk_flags")
+                or not isinstance(grade, str) or grade not in DIRECTION or row.get("display_grade") != LABELS[grade]):
+            omitted["non_directional"] += 1
+            continue
+        base = issued + timedelta(days=7 - issued.weekday())
+        if base + timedelta(weeks=12) > latest:
+            awaiting[grade] += 1
+            continue
+        value = change(name, base)
+        peers = [v for r,code in eligible.items() if r != name and code[:2] == eligible[name][:2]
+                 and (v := change(r, base)) is not None]
+        if value is None or len(peers) < 3:
+            omitted["incomplete"] += 1
+            continue
+        direction = DIRECTION[grade]
+        samples[grade].append((value, value * direction > 0,
+                               sum(p * direction > 0 for p in peers) / len(peers)))
+        weeks[grade].add(base)
+    groups = []
+    for grade in DIRECTION:
+        values = samples[grade]
+        n = len(values)
+        show = n >= 10 and len(weeks[grade]) >= 3
+        groups.append({"grade": LABELS[grade], "evaluated": n, "waiting": awaiting[grade],
+                       "weeks": len(weeks[grade]),
+                       "hit_pct": round(100 * sum(x[1] for x in values) / n, 1) if show else None,
+                       "peer_pct": round(100 * sum(x[2] for x in values) / n, 1) if show else None,
+                       "mean_change_pct": round(sum(x[0] for x in values) / n, 2) if show else None})
+    return {"groups": groups, "asof": latest.isoformat(), "excluded": dict(omitted),
+            "protocol": "first-issue-next-monday-12w-v1"}

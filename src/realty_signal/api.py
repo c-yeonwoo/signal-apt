@@ -1161,7 +1161,7 @@ def region_trade_prices(region_ref: str, area: int = 84):
     from realty_signal.services.complex_prefetch import prices_key, prices_result
     cache_key = prices_key(code, area, transaction_months(1)[0])
     cached = db.kv_get(cache_key, max_age=6 * 3600)
-    if cached is not None:
+    if cached is not None and "peer_cells" in cached:
         return cached
     config.load_env()
     try:
@@ -1170,7 +1170,7 @@ def region_trade_prices(region_ref: str, area: int = 84):
         old = db.kv_get(cache_key)
         return {**old, "status": "stale"} if old is not None else {
             "status": "source_unavailable", "region": identity["name"], "area": area}
-    result = prices_result(identity, area, sample)
+    result = prices_result(identity, area, {"peer_cells": {}, **sample})
     db.kv_set(cache_key, result)
     if sample.get("complexes"):
         from realty_signal.services.complex_prefetch import schedule

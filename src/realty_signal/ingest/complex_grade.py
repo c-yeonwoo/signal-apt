@@ -93,6 +93,7 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
     from realty_signal.time_kst import transaction_months
 
     requested = transaction_months(months)
+    strata = {}
     prices: list[int] = []
     observed: list[str] = []
     identities: dict[str, set] = {}
@@ -121,6 +122,20 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
         if not (abs(area - target_area) <= 5 and amount > 0):
             continue
         prices.append(amount)
+        # Match transaction timing, exact area type, building vintage and floor band.
+        # Only aggregate brokered trades. No address or unit-level data leaves this module.
+        if int(area) == target_area and (it.findtext("dealingGbn") or "").strip() == "중개거래":
+            try:
+                built = int(it.findtext("buildYear"))
+                floor = int(it.findtext("floor"))
+                year, month = int(it.findtext("dealYear")), int(it.findtext("dealMonth"))
+                block = requested.index(f"{year:04d}{month:02d}") // 3
+            except (ValueError, TypeError):
+                pass
+            else:
+                if 1900 <= built <= year and 0 < floor <= 150:
+                    band = 0 if floor <= 3 else 1 if floor <= 10 else 2
+                    strata.setdefault(f"{block}:{built // 10}:{band}", []).append(amount)
         if (normalized and (seq or (dong and land))
                 and (it.findtext("dealingGbn") or "").strip() == "중개거래"):
             samples.setdefault(normalized, []).append(amount)
@@ -140,6 +155,8 @@ def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6,
         "status": "ready" if count >= 5 else "insufficient_sample",
         "count": count,
         "median_manwon": round(statistics.median(prices)) if count >= 5 else None,
+        "peer_cells": {key: [len(vals), round(statistics.median(vals))]
+                       for key, vals in strata.items() if len(vals) >= 3},
         "area_band_m2": [target_area - 5, target_area + 5],
         "through_month": requested[0][:4] + "-" + requested[0][4:],
         "requested_months": [requested[-1], requested[0]],

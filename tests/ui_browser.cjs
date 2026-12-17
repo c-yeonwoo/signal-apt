@@ -95,6 +95,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         return route.fulfill({json:area===59
           ? {status:'insufficient_sample',region,area,region_id:decoded.split('/').at(-1),count:2,median_manwon:null,observed_months:['2026-08','2026-09'],computed_at:'2026-10-05'}
           : {status:'ready',region,area,region_id:decoded.split('/').at(-1),count:8,
+            peer_cells:{'0:201:1':[5,region==='옆구'?62000:65000],'1:200:0':[5,region==='옆구'?53000:56000]},
             complexes:[{name:'테스트단지',dong:'예시동',count:4,median_manwon:50000}],median_manwon:region==='옆구'?70000:80000,
             observed_months:['2026-05','2026-10'],through_month:'2026-10',computed_at:'2026-10-05'}});
       }
@@ -787,6 +788,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#rpcRegionB').selectOption('kb:1115000000');
     await page.locator('#rpcCards').getByText('7억원').waitFor();
     assert.match(await page.locator('#rpcCompare').textContent(),/중앙값 차이 1억원.*저평가됐다는 뜻은 아닙니다/);
+    await page.locator('#rpcCompare').getByText(/조건을 맞춘 84㎡형.*2개 공통 구간/).waitFor();
     await page.locator('#rpcArea').selectOption('59');
     await page.locator('#rpcCards').getByText('중앙값 보류').first().waitFor();
     assert.equal(await page.locator('#rpcCards .rpc-median').count(),2);
@@ -2814,6 +2816,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.evaluate(()=>manualHomes[0].asking),50000);
     await page.locator('#hcHomes button').click();
     serverClientVersion='synthetic-v2';
+    await page.route('**/api/issued-performance',route=>route.fulfill({json:{asof:'2026-11-16',groups:[
+      {grade:'매수',evaluated:2,waiting:7,weeks:2,hit_pct:null}],excluded:{}}}));
+    await page.route('**/api/backtest',route=>route.fulfill({json:{by_signal:[],주의:[]}}));
+    await page.evaluate(()=>{window._signalAppReady=true; return openScoreboard();});
+    await page.locator('#issuedResults').getByText(/평가 2건.*대기 7건/).waitFor();
+    assert.doesNotMatch(await page.locator('#issuedResults').textContent(),/방향 일치/);
+    await page.getByRole('button',{name:'비교 닫기'}).click();
     await page.evaluate(()=>{window._signalAppReady=true; return checkClientVersion(true);});
     assert.equal(await page.locator('#clientUpdateBanner').isVisible(),true);
     assert.equal(await page.getByRole('button',{name:'새 화면으로 갱신'}).isVisible(),true);
