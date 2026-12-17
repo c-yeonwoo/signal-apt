@@ -114,6 +114,8 @@ def rank_windows(d):
 
 def parse_notices(rows, source="APT"):
     """Pure provider adapter. Never reconstruct a missing rank from the overall window."""
+    from realty_signal.services.presale_evidence import closed_routes, explicit_cancellation
+
     out = []
     for d in rows:
         if not str(d.get("HOUSE_MANAGE_NO") or "").isdigit() or not str(d.get("PBLANC_NO") or "").isdigit():
@@ -131,6 +133,8 @@ def parse_notices(rows, source="APT"):
             "주소": addr,
             "시도": d.get("SUBSCRPT_AREA_CODE_NM"),
             "시군구": _sigungu(addr),
+            "마감경로": closed_routes(d.get("HOUSE_NM")),
+            "공고취소": explicit_cancellation(d.get("HOUSE_NM")) or d.get("cancelled") is True,
             "정정대상": str(d.get("previous_notice") or ""),
             "원천유형": source, "공급유형": group, "주택상세": detail,
             "주택구분": detail or group,
@@ -179,8 +183,8 @@ def parse_notices(rows, source="APT"):
         key = revision_key(row)
         if key[1] and key[2] and key[2] != row["단지명"].strip() and row["모집공고일"]:
             revised[key] = max(revised.get(key, ""), row["모집공고일"])
-    return [r for r in unique.values() if not r["모집공고일"]
-            or r["모집공고일"] >= revised.get(revision_key(r), "")]
+    return [r for r in unique.values() if not r["공고취소"] and
+            (not r["모집공고일"] or r["모집공고일"] >= revised.get(revision_key(r), ""))]
 
 
 _SPEC = [("생애최초", "LFE_FRST_HSHLDCO"), ("신혼부부", "NWWDS_HSHLDCO"),

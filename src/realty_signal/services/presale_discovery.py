@@ -7,7 +7,7 @@ from realty_signal import config, db
 from realty_signal.ingest import applyhome
 from realty_signal.services.presale_schedule import identify
 from realty_signal.services.presale_strategy import evaluate, relevant
-from realty_signal.time_kst import today_kst
+from realty_signal.time_kst import now_kst, today_kst
 
 # One process-wide limit for all accounts. A slow provider may keep filling the
 # public cache after the page returns, but duplicate requests share the same job.
@@ -107,7 +107,8 @@ def discover(plan):
         code, h, n = row["원천유형"], row["관리번호"], row["공고번호"]
         cache_key = f"presale_models:{code}:{h}:{n}:" + (row["모집공고일"] or "")
         requests[code, h, n] = (cache_key, applyhome.fetch_types, (h, n, code))
-    result = evaluate(rows, _batch(requests), plan, today, with_evidence=True)
+    models = _batch(requests)
+    result = evaluate(rows, models, plan, today_kst().isoformat(), with_evidence=True, instant=now_kst())
     return {
         **result,
         "unavailable": [s for s in sources if s not in feeds],

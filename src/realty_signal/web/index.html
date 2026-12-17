@@ -1211,6 +1211,48 @@
   #v2ReportBody .lr-finance p { grid-column:1/-1; font-size:14px; line-height:1.5; margin:0; color:var(--dim); }
   #loanDlg input { min-height:44px; min-width:0; font-size:16px; }
   #view-presale { padding:var(--section-gap) var(--page-inset); height:calc(100dvh - var(--hh,70px) - var(--subnav-h,0px)); }
+  .ps-funding { width:min(760px,94vw); padding:0; max-height:90dvh; overscroll-behavior:contain; font-size:var(--type-body); line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; }
+  .ps-funding::backdrop { background:rgb(12 32 30 / 44%); }
+  .ps-funding .pf-head { position:sticky; inset:0 0 auto; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .ps-funding h2 { font-size:20px; margin:0; letter-spacing:-.025em; }
+  .ps-funding h3 { font-size:var(--type-section); margin:0 0 6px; }
+  .ps-funding .pf-body { padding:20px; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+  .ps-funding :is(.pf-source,p,li span),.pf-review { color:var(--dim); font-size:var(--type-small); margin:0; }
+  .ps-funding .pf-links,.ps-funding .pf-fields,.ps-funding .pf-line { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+  .ps-funding .pf-links { margin:10px 0 4px; gap:8px; }
+  .ps-funding label,.ps-funding .pf-move { display:grid; flex:1 1 200px; gap:5px; min-width:0; font-size:var(--type-small); font-weight:600; }
+  .ps-funding .pf-move[hidden] { display:none; }
+  .ps-funding .pf-line label { flex-basis:145px; }
+  .ps-funding :is(select,input,textarea) { box-sizing:border-box; width:100%; min-width:0; font:inherit; font-weight:450; font-size:16px; color:var(--txt); background:var(--panel); border:1px solid var(--control-line); border-radius:var(--r-md); padding:8px; min-height:44px; }
+  .ps-funding textarea { resize:vertical; }
+  .ps-funding input[type=date] { appearance:none; }
+  .ps-funding :is(.btn,summary),.pf-open { min-height:44px; }
+  .ps-funding summary { cursor:pointer; align-content:center; padding:8px 0; font-weight:600; color:var(--accent); }
+  .ps-funding details { border-top:1px solid var(--line); }
+  .ps-funding :is(.pf-line,.pf-manual .pf-fields,.pf-loans .pf-fields) { margin-bottom:12px; }
+  .ps-funding :is(.pf-flows p,.pf-market p) { margin-top:8px; }
+  .ps-funding .pf-output { font-variant-numeric:tabular-nums; }
+  .ps-funding .pf-total,.ps-funding li { display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; padding-block:10px; }
+  .ps-funding .pf-total strong { font-size:20px; }
+  .ps-funding .pf-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,218px),1fr)); gap:12px; padding:16px; border-radius:var(--r-md); background:var(--accent-weak); color:var(--ink-blue); font-size:var(--type-small); }
+  .ps-funding .pf-summary b { display:block; font-size:var(--type-section); margin-top:4px; }
+  .ps-funding ol { list-style:none; padding:0; margin:12px 0 0; }
+  .ps-funding li { border-top:1px solid var(--line); }
+  .ps-funding li span { display:block; }
+  .ps-funding li div:last-child { margin-left:auto; text-align:right; }
+  .ps-funding .pf-output .pf-alert { color:var(--warn); }
+  .ps-funding .pf-market:empty { display:none; }
+  .pf-review { margin-top:12px; padding:10px 12px; background:var(--bg); border-radius:var(--r-md); }
+  .pf-review b { color:var(--txt); }
+  @media(max-width:540px){
+    .ps-funding { width:100%; max-width:100%; max-height:94dvh; margin:auto 0 0; border-radius:16px 16px 0 0; }
+    .ps-funding .pf-head,.ps-funding .pf-body { padding:12px 16px; }
+    .ps-funding .pf-body { padding-bottom:calc(18px + env(safe-area-inset-bottom)); }
+    .ps-funding .pf-line { gap:8px; border-top:1px solid var(--line); padding-top:10px; }
+    .ps-funding .pf-line label { flex-basis:calc(50% - 8px); }
+    .ps-funding .pf-line .btn { margin-left:auto; }
+    .ps-funding .pf-line label:has(input[type=date]) { flex-basis:168px; }
+  }
   #psStrategy { margin:var(--space-lg) 0; line-height:1.55; font-size:var(--type-body); overflow-wrap:anywhere; }
   #psStrategy summary { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:var(--touch); font-weight:650; list-style:none; }
   #psStrategy summary::-webkit-details-marker { display:none; }
@@ -6488,7 +6530,37 @@ function psScheduleRefresh(){
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && document.body.classList.contains('tab-presale') && psToday!==psKoreaDay())loadPresale();
 });
-let psPlanRun=0, psPlanDirty=false, psPlanSaving=false;
+let psPlanRun=0, psPlanDirty=false, psPlanSaving=false, psSlotTimer;
+function psSlotBoundary(data){
+  let boundary=Infinity;
+  for(const row of [...data.matches,...(data.over_budget||[])]){
+    const doc=row.원문분석;
+    if(doc?.status!=='reviewed'||row.시작!==data.today)continue;
+    const time=row.일정==='오늘 · 시작 전'?doc.opens:row.일정==='오늘 · 온라인 접수 시간'?doc.closes:null;
+    if(time&&/^\d{2}:\d{2}$/.test(time)){
+      const at=Date.parse(data.today+'T'+time+':00+09:00');
+      if(Number.isFinite(at))boundary=Math.min(boundary,at);
+    }
+  }
+  return boundary;
+}
+function psWatchSlots(data,results,status){
+  clearTimeout(psSlotTimer);
+  const at=psSlotBoundary(data), run=psPlanRun;
+  if(!Number.isFinite(at))return;
+  // Do not automatically resend an unsaved preview or close an open cash plan.
+  function check(){
+    if(run!==psPlanRun||!results.childElementCount)return;
+    const delay=at-Date.now();
+    if(delay>0){
+      psSlotTimer=setTimeout(check,Math.min(86400000,delay));
+      return;
+    }
+    results.replaceChildren();
+    status.textContent='접수 시작 또는 마감 시각이 지났습니다. 새로고침으로 남은 신청 경로를 확인하세요.';
+  }
+  check();
+}
 function psRefreshView(){
   if(document.getElementById('psStrategy').hidden)return loadPresale();
   if(!psPlanDirty)return psPlanAction();
@@ -6584,17 +6656,32 @@ function psShowMatches(data,preview){
       '<div><span class="ps-meta">최고 분양가</span><strong>'+esc(price)+'</strong>'+esc(r['가격판정'])+'</div></div>'+
       '<div class="ps-footer"><details><summary>공고문에서 확인할 점</summary><ul>'+r['확인'].map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul></details>'+
       psNoticeLink(r)+(noticeKey?watchBtn(noticeKey,r.legacy_key?[r.legacy_key]:[]):'')+'</div>';
+    const footer=article.querySelector('.ps-footer'), doc=r['원문분석'];
+    if(window.psFunding)footer.querySelector('details').after(window.psFunding.button(r));
+    if(doc?.status==='reviewed'){
+      const info=document.createElement('div');
+      info.className='pf-review';
+      const timing=document.createElement('b');
+      timing.textContent='청약홈 '+doc.opens+'~'+doc.closes+' · 한국시간';
+      info.append(timing,document.createElement('br'),doc.priority);
+      footer.before(info);
+    }else if(doc?.status==='conflict'){
+      const conflict=document.createElement('p');
+      conflict.className='ps-review';conflict.textContent='검토본과 달라 이전 납부표를 제외했습니다. 최신 공고를 확인하세요.';
+      footer.before(conflict);
+    }
     const proof=r['가격근거'];
     if(proof){
       const note=document.createElement('div');
       note.className='ps-meta';
-      note.textContent='층별 최저가 '+formatManwon(proof['최저가'])+' · '+proof['정정일']+' 정정 · '+proof['확인일']+' 확인 ';
+      note.textContent=(doc?.options?.length===1?'분양가 ':'층별 최저가 ')+formatManwon(proof['최저가'])+' · '+
+        (proof['정정일']?proof['정정일']+' 정정 · ':'')+proof['확인일']+' 확인 ';
       try{
         const url=new URL(proof.url);
         if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port){
           const link=document.createElement('a');
           link.href=url.href;link.target='_blank';link.rel='noreferrer noopener';
-          link.textContent='정정공고 '+proof['쪽']+'쪽';
+          link.textContent=(proof['정정일']?'정정공고 ':'모집공고 ')+proof['쪽']+'쪽';
           note.append(link);
         }
       }catch{}
@@ -6603,6 +6690,7 @@ function psShowMatches(data,preview){
     (r['구분']==='예산 초과'?excluded:results).appendChild(article);
   }
   if(excluded)results.appendChild(excluded);
+  psWatchSlots(data,results,status);
 }
 async function psPlanAction(method='GET'){
   const status=document.getElementById('psPlanStatus'), edit=document.getElementById('psStrategyEdit');
@@ -6860,12 +6948,16 @@ async function loadPsTypes(no, elId, notice={}){
       if(supply>0) details.unshift('공급 '+supply+'㎡');
       if(type['일반세대']>0) details.push('일반 '+type['일반세대']+'세대');
       info.append(title,details.join(' · ')); row.append(info);
+      const actions=document.createElement('div');
+      actions.className='ps-actions';
+      if(window.psFunding)actions.append(window.psFunding.button({...notice,...type,최고가:type['분양가'],원천유형:'APT'}));
+      row.append(actions);
       if(amount>0){
         const action=document.createElement('button');
         action.type='button'; action.className='btn'; action.textContent='대출 계산';
         action.onclick=e=>{ e.stopPropagation(); openLoanCalc(amount,label,null,{
           region:notice['지역']||null,region_code:notice.region_id||null}); };
-        row.append(action);
+        actions.append(action);
       }
       el.append(row);
     }
@@ -9757,6 +9849,7 @@ async function openPlan(id,name){
 // ===== 인증 게이트 =====
 let _authMode='login', _profile={}, _userEmail='', _isAdmin=false, _resetToken='';
 function showAuthGate(){
+  document.querySelector('dialog.ps-funding[open]')?.close();
   psPlanRun++;psPlanSaving=false;psShowPlan(null);
   for(const el of psForm.elements)el.disabled=false;
   document.getElementById('psPlanResults').replaceChildren();
@@ -10977,6 +11070,7 @@ async function startApp(needOnboard){
     <div id="v2NoteList"></div>
   </div>
 </dialog>
+<script defer src="/assets/presale-funding.js"></script>
 <script defer src="/assets/signal-v2.js"></script>
 <script>
 let _advListingKey=null;

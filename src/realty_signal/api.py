@@ -551,12 +551,13 @@ def myfeed(request: Request):
 
 
 WEB_DIR = Path(__file__).parent / "web"
+CLIENT_ASSETS = ("index.html", "signal-v2.js", "presale-funding.js")
 _CLIENT_VERSION_MARKER = "__SIGNAL_APT_CLIENT_VERSION__"
 
 
 def _client_version_for(web_dir: Path) -> str:
     digest = hashlib.sha256()
-    for name in ("index.html", "signal-v2.js"):
+    for name in CLIENT_ASSETS:
         data = (web_dir / name).read_bytes()
         digest.update(name.encode("ascii"))
         digest.update(len(data).to_bytes(8, "big"))
@@ -611,6 +612,15 @@ def client_version():
     """Lightweight public check for tabs that were open across a deployment."""
     return JSONResponse({"client_version": _client_version()},
                         headers={"Cache-Control": "no-store"})
+
+
+@app.get("/assets/presale-funding.js")
+def presale_funding_script():
+    from fastapi.responses import Response
+
+    return Response((WEB_DIR / "presale-funding.js").read_text(encoding="utf-8"),
+                    media_type="text/javascript; charset=utf-8",
+                    headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/assets/signal-v2.js")
@@ -1211,18 +1221,20 @@ def _presale_since() -> str:
 
 def _presale_status(d: dict, today: str) -> tuple[str, str | None]:
     """청약 진행상태 + 다음 일정일자. 날짜 문자열 비교(YYYY-MM-DD)."""
-    from realty_signal.services.presale_schedule import ranked_days, valid_day as ok
+    from realty_signal.services.presale_schedule import open_rank_windows, ranked_days, valid_day as ok
     sp_s, sp_e = ok(d.get("특공접수시작")), ok(d.get("특공접수마감"))
     r_s, r_e = ok(d.get("청약접수시작")), ok(d.get("청약접수마감"))
     win = ok(d.get("당첨발표"))
     ct_s, ct_e = ok(d.get("계약시작")), ok(d.get("계약종료"))
     # 시작 당일도 하나의 일정이다. 다음 마감으로 건너뛰면 D-0 알림이 누락된다.
     ranked = set(ranked_days(d).values())
-    windows_by_rank = d.get("순위별기간") or {}
+    windows_by_rank = open_rank_windows(d)
     ranked.update(day for w in windows_by_rank.values() if (day := ok(w.get("종료"))))
     periods = [(sp_s, sp_e), *((day, day) for day in ranked)]
     # When the boundaries are covered by specific dates, the gaps are not open days.
-    if not windows_by_rank and (not ranked or r_s not in (ranked | {sp_s}) or r_e not in ranked):
+    if not windows_by_rank and not d.get("마감경로") and (
+        not ranked or r_s not in (ranked | {sp_s}) or r_e not in ranked
+    ):
         periods.append((r_s, r_e))
     windows = [(start, end) for start, end in periods if start and end and start <= end]
     active = [(start, end) for start, end in windows if start <= today <= end]
@@ -1406,6 +1418,15 @@ def presale_types(manage_no: str, announcement: str | None = None):
         types = applyhome.fetch_types(manage_no, announcement) if announcement else applyhome.fetch_types(manage_no)
     except Exception:
         raise HTTPException(503, "해당 공고의 주택형을 모두 확인하지 못했습니다.") from None
+    if announcement:
+        from realty_signal.services.presale_evidence import notice_analysis
+        snapshot = db.kv_get("presale_snapshot_v2", max_age=3600) or {}
+        fresh = (db.kv_get("presale_fetch_status") or {}).get("ok") is True
+        notice = next((r for r in snapshot.get("items", []) if r.get("관리번호") == manage_no
+                       and r.get("공고번호") == announcement), None)
+        for model in types:
+            model["원문분석"] = (notice_analysis(notice, model, today_kst().isoformat())
+                             if notice and fresh else {"status": "stale", "contract": None})
     return {"관리번호": manage_no, "공고번호": announcement, "types": types}
 
 

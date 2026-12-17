@@ -1378,3 +1378,54 @@ test('weekly issue timestamps and article count agree with the expanded list', a
   assert.match(wrap.innerHTML,/12분 전/);
   assert.equal(ctx._ago(new Date(now+60000).toUTCString()),'');
 });
+
+const fundingMath = require('../src/realty_signal/web/presale-funding.js');
+test('presale: won precision, contract-relative dates and unknown move-in',()=>{
+  const {simulate,won,dueDate}=fundingMath;
+  assert.equal(won('3097.7'),30977000);
+  assert.equal(won('0.0001'),1);
+  for(const v of ['','-1','1e3','0.00001','NaN','1,000'])assert.equal(won(v),null);
+  assert.equal(dueDate('계약 후 30일 이내','2027-01-09'),'2027-02-08');
+  assert.equal(dueDate('계약 후 30일 이내','2028-02-01'),'2028-03-02');
+  const payments=[{won:44600000,date:'2027-01-09'},{won:401400000,date:'',pending:true}];
+  const pending=simulate({price:446000000,cash:44600000,payments});
+  assert.equal(pending.pending,true);
+  assert.equal(pending.rows[1].gap,null);
+  assert.equal(pending.total,446000000);
+  payments[1].date='2027-02-08';
+  assert.equal(simulate({price:446000000,cash:44600000,payments}).peak,401400000);
+});
+test('presale: later sale, loan or receipt never resolves an earlier cash shortfall',()=>{
+  const {simulate}=fundingMath;
+  const payments=[{won:100,date:'2027-01-01'},{won:300,date:'2027-02-01',loan:200},
+    {won:100,date:'2027-03-01',self_pay:true},{won:500,date:'2027-04-01',loan:300}];
+  const flows=[{kind:'cash',date:'2027-03-01',won:200},{kind:'sale',date:'2027-03-31',won:300},
+    {kind:'cash',date:'2027-04-02',won:500},{kind:'expense',date:'2027-03-02',won:50}];
+  const result=simulate({price:1000,cash:90,payments,flows});
+  assert.deepEqual(result.rows.map(r=>r.gap),[10,310,210,260,760]);
+  assert.deepEqual(result.rows.map(r=>r.scenario),[10,110,10,60,160]);
+  assert.equal(result.rows[4].repay,200);
+  assert.equal(result.first.date,'2027-01-01');
+  assert.equal(result.total,1050);
+  assert.equal(result.peak,760);
+  assert.equal(result.projected,160);
+  payments[2].loan=100;
+  assert.throws(()=>simulate({price:1000,cash:90,payments,flows}),/대출/);
+});
+test('presale: no false success with malformed dates, negative cash or an unmatched payment total',()=>{
+  const {simulate}=fundingMath;
+  const base={price:1000,cash:500,payments:[{date:'2027-01-01',won:200},{date:'2027-02-02',won:800}]};
+  for(const patch of [{price:1001},{cash:-1},{price:NaN},{cash:null},{flows:[{kind:'cash',date:'2027-01-02',won:-10}]}])
+    assert.throws(()=>simulate({...base,...patch}));
+  for(const patch of [{date:'2027-02-29'},{date:'2026-12-31'},{loan:1001},{date:''}])
+    assert.throws(()=>simulate({...base,payments:[base.payments[0],{...base.payments[1],...patch}]}));
+});
+test('presale: pasted PDF row needs exact won sum and same-model maximum',()=>{
+  const {parseRow}=fundingMath;
+  assert.deepEqual(parseRow('446,000,000원\t44,600,000 401,400,000',44600),
+    {price:446000000,values:[44600000,401400000]});
+  for(const raw of ['446원000000 44600000 401400000','44,600 4,460 40,140','446,000,000 44,600,000 401,400,001',
+      '446,000,000\n44,600,000 401,400,000','446,000,000 -44,600,000 401,400,000',
+      '446,000,000 44,600,000 401,400,000만원','1,000,000,000 100,000,000 900,000,000'])
+    assert.throws(()=>parseRow(raw,44600));
+});

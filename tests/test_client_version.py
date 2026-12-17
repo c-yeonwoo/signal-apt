@@ -26,9 +26,12 @@ def test_revision_changes_for_same_length_html_or_js_edits(tmp_path):
     script = tmp_path / "signal-v2.js"
     html.write_text("<html>a</html>", encoding="utf-8")
     script.write_text("const x=1", encoding="utf-8")
+    funding = tmp_path / "presale-funding.js"
+    funding.write_text("const y=1")
     first = api._client_version_for(tmp_path)
     script.write_text("const x=2", encoding="utf-8")
     second = api._client_version_for(tmp_path)
     html.write_text("<html>b</html>", encoding="utf-8")
     third = api._client_version_for(tmp_path)
-    assert len({first, second, third}) == 3
+    funding.write_text("const y=2")
+    assert len({first, second, third, api._client_version_for(tmp_path)}) == 4

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/index.html'), 'utf8');
+const funding = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/presale-funding.js'), 'utf8');
 const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/signal-v2.js'), 'utf8');
 
 (async()=>{
@@ -27,6 +28,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         return route.fulfill({body:'',contentType:url.pathname.endsWith('.js')?'application/javascript':'text/css'});
       }
       if(url.pathname==='/') return route.fulfill({body:html.replace('__SIGNAL_APT_CLIENT_VERSION__','synthetic-v1'),contentType:'text/html'});
+      if(url.pathname==='/assets/presale-funding.js') return route.fulfill({body:funding,contentType:'application/javascript'});
       if(url.pathname==='/assets/signal-v2.js') return route.fulfill({body:signalV2,contentType:'application/javascript'});
       if(url.pathname==='/api/client-version') return route.fulfill({json:{client_version:serverClientVersion}});
       calls.push(url.pathname);
@@ -2800,6 +2802,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const original=window.fetch;
       let saved=null;
       window.fetch=async (url,opts={})=>{
+        if(typeof url==='string'&&url.startsWith('/api/presale/peers?')){
+          if(url!=='/api/presale/peers?house=77&notice=11&area=84')throw Error('unexpected query');
+          return new Response(JSON.stringify({status:'ready',dong:'테스트동',area:84,since:'2026-07',through:'2026-12-30',
+            items:[{name:'비교단지',count:3,median:32500,through:'2026-12-15'}]}));
+        }
         if(url==='/api/presale/strategy'){
           if(opts.method==='PUT')saved=JSON.parse(opts.body);
           if(opts.method==='DELETE')saved=null;
@@ -2811,6 +2818,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
             시작:'2027-01-05',종료:'2027-01-05',일정:'예정',최고가:68000,가격판정:'최저가도 예산 초과',
             가격근거:{최저가:58000,정정일:'2026-12-28',확인일:'2026-12-30',url:'https://example.com/revision',쪽:1},확인:[]}]:[],
           matches:[{단지명:'비교할 단지',구분:'검토 후보',주택형:'084A',경로:'일반 1순위 해당지역',
+            원천유형:'APT',관리번호:'77',공고번호:'11',원문분석:{status:'reviewed',page:7,info_pages:'4~5, 8',
+              published:'2026-12-20',checked:'2026-12-30T10:30:00+09:00',priority:'지역 우선 조건',rank_one:'통장 확인',
+              opens:'09:00',closes:'17:30',contract:['2027-01-09','2027-01-11'], options:[
+                {label:'1층',price:370000000,payments:[{label:'계약금',due:'계약일',won:37000000},{label:'잔금',due:'계약 후 30일 이내',won:333000000}]},
+                {label:'2층',price:380000000,payments:[{label:'계약금',due:'계약일',won:38000000},{label:'잔금',due:'계약 후 30일 이내',won:342000000}]}]},
             시작:'2027-01-02',종료:'2027-01-02',일정:'예정',최고가:38000,가격판정:'상한 이내',확인:['정정공고']}] }));
         return original(url,opts);
       };
@@ -2827,11 +2839,68 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#psPlanStatus').getByText(/미리보기 · 미저장/).waitFor();
     assert.equal(await page.locator('#psPlanClear').isVisible(),false);
     assert.match(await page.locator('#psPlanResults').textContent(),/3억 8,000만원/);
+    const fundDialog=page.locator('dialog.ps-funding');
+    await page.locator('#psPlanResults > article .pf-open').click();
+    await fundDialog.waitFor();
+    assert.match(await fundDialog.innerText(),/2027-02-08/);
+    await fundDialog.locator('[data-field=contract]').fill('2027-01-11');
+    await fundDialog.locator('[data-field=cash]').fill('3800');
+    assert.match(await fundDialog.innerText(),/2027-02-10/);
+    assert.match(await fundDialog.innerText(),/3억 4,200만원 부족/);
+    await fundDialog.locator('[data-field=variant]').selectOption('0');
+    assert.match(await fundDialog.innerText(),/3억 3,200만원 부족/);
+    await fundDialog.locator('.pf-loans summary').click();
+    await fundDialog.locator('[data-field=loan1]').fill('20000');
+    assert.match(await fundDialog.innerText(),/1억 3,200만원 부족/);
+    await fundDialog.locator('.pf-flows summary').click();
+    await fundDialog.locator('[data-add]').click();
+    await fundDialog.locator('[data-field=day]').fill('2027-02-10');
+    await fundDialog.locator('[data-field=value]').fill('1200');
+    assert.match(await fundDialog.innerText(),/1억 2,000만원 부족/);
+    await fundDialog.locator('.pf-market button').click();
+    await fundDialog.getByText('3억 2,500만원',{exact:true}).waitFor();
+    for(const width of [1280,360,320]){
+      await page.setViewportSize({width,height:800});
+      const dims=await fundDialog.evaluate(el=>[el.scrollWidth,el.clientWidth]);
+      assert(dims[0]<=dims[1]+1,'funding overflow '+width+' '+dims);
+    }
+    await page.keyboard.press('Escape');
+    await fundDialog.waitFor({state:'detached'});
+    await page.locator('#psPlanResults > article .pf-open').click();
+    assert.equal(await fundDialog.locator('[data-field=cash]').inputValue(),'');
+    await fundDialog.locator('[data-close]').click();
+    await fundDialog.waitFor({state:'detached'});
     assert.equal(await page.getByText('최저가 확인 단지',{exact:true}).isVisible(),false);
     await page.locator('#psPlanResults > details > summary').click();
     assert.equal(await page.getByText('최저가 확인 단지',{exact:true}).isVisible(),true);
     assert.match(await page.locator('#psPlanResults > details').textContent(),/5억 8,000만원/);
     assert.equal(await page.getByRole('link',{name:'정정공고 1쪽'}).getAttribute('href'),'https://example.com/revision');
+    await page.locator('#psPlanResults > details .pf-open').click();
+    await fundDialog.locator('[data-field=contract]').fill('2027-02-01');
+    await fundDialog.locator('[data-field=deposit]').fill('6000');
+    await fundDialog.locator('[data-field=balance]').fill('60000');
+    await fundDialog.locator('[data-field=balanceDay]').fill('2027-05-01');
+    assert.match(await fundDialog.innerText(),/합계와 분양가/);
+    await fundDialog.locator('[data-round]').click();
+    await fundDialog.locator('[data-field=day]').fill('2027-03-01');
+    await fundDialog.locator('[data-field=value]').fill('2000');
+    assert.match(await fundDialog.innerText(),/6억 8,000만원/);
+    await fundDialog.locator('.pf-manual summary').click();
+    await fundDialog.locator('textarea').fill('670,000,000 60,000,000 20,000,000 590,000,000');
+    await fundDialog.getByRole('button',{name:'금액 읽기'}).click();
+    assert.equal(await fundDialog.locator('[data-field=deposit]').inputValue(),'6000');
+    assert.equal(await fundDialog.locator('[data-field=balanceDay]').inputValue(),'2027-05-01');
+    await fundDialog.getByRole('button',{name:'확인한 금액 적용'}).click();
+    const roundKind=fundDialog.locator('.pf-extra [data-field=kind]');
+    assert.equal(await roundKind.inputValue(),'');
+    assert.equal(await fundDialog.locator('[data-field=balanceDay]').inputValue(),'');
+    assert.match(await fundDialog.locator('.pf-output').innerText(),/각 회차/);
+    await roundKind.selectOption('interim');
+    await fundDialog.locator('.pf-extra [data-field=day]').fill('2027-03-01');
+    await fundDialog.locator('[data-field=balanceDay]').fill('2027-05-01');
+    assert.match(await fundDialog.locator('.pf-output').innerText(),/6억 7,000만원/);
+    await fundDialog.locator('[data-close]').click();
+    await fundDialog.waitFor({state:'detached'});
     for(const width of [1280,360,320]){
       await page.setViewportSize({width,height:800});
       const dims=await page.locator('#psStrategy').evaluate(e=>[e.scrollWidth,e.clientWidth]);
@@ -2844,6 +2913,16 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#psPlanResults article').count(),1);
     await page.locator('#psPlanResults summary').click();
     assert.ok(await page.locator('#psPlanResults li').getByText('정정공고').isVisible());
+    await page.evaluate(()=>{
+      const row={시작:'2025-01-02',일정:'오늘 · 온라인 접수 시간',원문분석:{status:'reviewed',opens:'09:00',closes:'17:30'}};
+      psWatchSlots({today:row.시작,matches:[],over_budget:[row]},
+        document.getElementById('psPlanResults'),document.getElementById('psPlanStatus'));
+    });
+    assert.equal(await page.locator('#psPlanResults article').count(),0);
+    assert.match(await page.locator('#psPlanStatus').textContent(),/마감 시각이 지났습니다/);
+    assert.equal(await page.evaluate(()=>psSlotBoundary({today:'2026-12-21',matches:[{
+      시작:'2026-12-21',일정:'오늘 · 시작 전',원문분석:{status:'reviewed',opens:'09:00',closes:'17:30'}}]})),
+      Date.parse('2026-12-21T00:00:00Z'));
     await page.evaluate(()=>psPlanAction());
     assert.equal(await page.locator('#psPlan [name=regions]').inputValue(),'대전');
     assert.equal(await page.locator('#psPlanResults article').count(),1);
