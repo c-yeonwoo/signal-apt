@@ -32,7 +32,7 @@ def _canonical(address):
         "경상북도": "경북",
         "경상남도": "경남",
     }.get(province, province[:2])
-    return " ".join(parts)
+    return re.sub(r" 산 (?=\d+(?:-\d+)?$)", " 산", " ".join(parts))
 
 
 def _queries(address):
@@ -75,6 +75,14 @@ def locate(house, notice):
     address = (row or {}).get("주소") or ""
     if not address or len(address) > 300:
         return {"status": "unavailable"}
+    result = _locate(row, address)
+    current = _find("APT", house, notice)
+    if not current or current.get("주소") != address or current.get("단지명") != row.get("단지명"):
+        return {"status": "unavailable"}
+    return result
+
+
+def _locate(row, address):
     if "공공분양" in (row.get("단지명") or ""):
         doc = _cached(row)
         if not doc and not list(_queries(address)):

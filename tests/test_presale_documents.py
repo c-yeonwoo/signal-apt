@@ -390,3 +390,30 @@ def test_lh_pending_address_is_retryable_without_wrong_pin(monkeypatch):
     monkeypatch.setattr(geo, "_ensure", lambda *a, **kw: next(results))
     assert geo.locate(row["관리번호"], row["공고번호"]) == {"status": "pending"}
     assert geo.locate(row["관리번호"], row["공고번호"])["precision"] == "site"
+
+
+def test_mountain_parcel_spacing_and_cancelled_during_search(monkeypatch):
+    stub(monkeypatch)
+    address = "경기도 용인시 처인구 양지읍 양지리 산105-8번지 일원"
+    row = {**ROW, "주소": address}
+    db.kv_set("presale_snapshot_v2", {"items": [row]})
+    monkeypatch.setattr(config, "kakao_key", lambda: "test")
+    geo._CACHE.clear()
+
+    def search(*args):
+        db.kv_set("presale_snapshot_v2", {"items": []})
+        return {
+            "documents": [
+                {
+                    "address_type": "REGION_ADDR",
+                    "x": "127.23",
+                    "y": "37.21",
+                    "address_name": "경기 용인시 처인구 양지읍 양지리 산 105-8",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(kakao_places, "_get", search)
+    assert geo.locate(row["관리번호"], row["공고번호"]) == {"status": "unavailable"}
+    assert geo._resolve(address, "test")["precision"] == "address"
+    assert geo._resolve(address.replace("산", ""), "test")["status"] == "unavailable"
