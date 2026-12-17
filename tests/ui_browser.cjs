@@ -3118,11 +3118,18 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#hcHomes button').click();
     serverClientVersion='synthetic-v2';
     await page.route('**/api/issued-performance',route=>route.fulfill({json:{asof:'2026-11-16',groups:[
-      {grade:'매수',evaluated:2,waiting:7,weeks:2,hit_pct:null}],excluded:{}}}));
+      {grade:'매수',evaluated:2,waiting:7,weeks:2,hit_pct:null,first_due:'2027-01-11'}],excluded:{},
+        early:{groups:[{grade:'매수',evaluated:6,waiting:3,weeks:2,hit_pct:null}],excluded:{}}}}));
     await page.route('**/api/backtest',route=>route.fulfill({json:{by_signal:[],주의:[]}}));
     await page.evaluate(()=>{window._signalAppReady=true; return openScoreboard();});
     await page.locator('#issuedResults').getByText(/평가 2건.*대기 7건/).waitFor();
     assert.doesNotMatch(await page.locator('#issuedResults').textContent(),/방향 일치/);
+    assert.equal(await page.locator('#scoreBody').isVisible(),false);
+    await page.locator('#issuedResults').getByText(/KB 기준일 2027-01-11/).waitFor();
+    await page.locator('#issuedResults summary').filter({hasText:'4주 중간 관측'}).click();
+    await page.locator('#issuedResults').getByText(/평가 6건.*대기 3건/).waitFor();
+    await page.locator('#reconstructedScore summary').click();
+    assert.equal(await page.locator('#scoreBody').isVisible(),true);
     await page.getByRole('button',{name:'비교 닫기'}).click();
     await page.evaluate(()=>{window._signalAppReady=true; return checkClientVersion(true);});
     assert.equal(await page.locator('#clientUpdateBanner').isVisible(),true);
