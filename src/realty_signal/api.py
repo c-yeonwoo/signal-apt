@@ -272,6 +272,7 @@ async def _auto_refresh_loop():
         ("localities", locality_job, 86400),
         ("school_zones", school_zone_job, 7*86400),
         ("backup", _scheduled_backup, 86400),
+        ("credential_expiry", db.expire_credentials, 3600),
         ("watch_alerts", watch_alert_job, 900),
         ("region_alerts", region_alert_job, 900),
         ("presale_documents", presale_documents.refresh, 900),
@@ -352,6 +353,33 @@ def _seed_if_missing():
         pass
 
 
+def _release_inventory():
+    """Read-only deployment evidence. Never log account data, district names or raw rows."""
+    from collections import Counter
+    from realty_signal import region_identity_audit
+    from realty_signal.services import issued_performance
+    kb = store.load()
+    report = region_identity_audit.audit(db.DB, kb)
+    counts = Counter()
+    for surface in report["surfaces"].values():
+        counts.update(surface)
+    log.warning("region audit asof=%s verified=%s totals=%s", report["kb_asof"],
+                report["kb_identity_verified"], dict(counts))
+    result = issued_performance.evaluate(kb)
+    log.warning("issued audit asof=%s groups=%s excluded=%s", result["asof"],
+                json.dumps(result["groups"], ensure_ascii=False), result["excluded"])
+
+
+async def _deployment_checks():
+    import asyncio
+    # Read only after the startup schema check. No scheduler, alert or signal writes.
+    await asyncio.sleep(15)
+    try:
+        await asyncio.to_thread(_release_inventory)
+    except Exception as exc:
+        log.warning("release audit unavailable %s", type(exc).__name__)
+
+
 async def _startup_bg():
     """Serve immediately; each source starts independently under a durable lease."""
     await _auto_refresh_loop()
@@ -387,6 +415,7 @@ async def lifespan(app: FastAPI):
     import asyncio
     config.load_env()
     task = asyncio.create_task(_startup_bg())  # 수집·갱신은 백그라운드, 서버는 즉시 서빙
+    inventory = asyncio.create_task(_deployment_checks())
     warm = asyncio.create_task(asyncio.to_thread(_warm_sale_model))
     brief = asyncio.create_task(_briefing_loop())  # 텔레그램 폴링·데일리 브리핑
     explanation = asyncio.create_task(_explanation_loop())
@@ -395,7 +424,8 @@ async def lifespan(app: FastAPI):
     brief.cancel()
     explanation.cancel()
     warm.cancel()
-    await asyncio.gather(task, brief, explanation, warm, return_exceptions=True)
+    inventory.cancel()
+    await asyncio.gather(task, brief, explanation, warm, inventory, return_exceptions=True)
 
 
 class SafeJSONResponse(JSONResponse):

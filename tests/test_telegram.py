@@ -168,3 +168,35 @@ def test_unavailable_without_token(monkeypatch):
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     assert not telegram.available()
     assert telegram.poll_updates() == {"linked": 0, "stopped": 0, "seen": 0}
+
+
+def test_only_latest_link_and_one_account_per_chat(uid, monkeypatch):
+    _fake_calls(monkeypatch, [])
+    old = telegram.issue_link_code(uid)["code"]
+    new = telegram.issue_link_code(uid)["code"]
+    assert not telegram._consume_link(old, 121, {})
+    assert telegram._consume_link(new, 121, {})
+    other = db.user_create("other@example.test", "hash")
+    assert not telegram._consume_link(telegram.issue_link_code(other)["code"], 121, {})
+    assert telegram.chat_id_of(db.profile_get(other)) is None
+    assert not telegram._consume_link(telegram.issue_link_code(uid)["code"], 232, {})
+    assert telegram.chat_id_of(db.profile_get(uid)) == 121
+    code = telegram.issue_link_code(uid)["code"]
+    assert telegram.unlink(uid)
+    assert not telegram._consume_link(code, 232, {})
+    assert telegram._consume_link(telegram.issue_link_code(uid)["code"], 232, {})
+    assert not telegram.unlink(uid, expected_chat=121)
+    assert telegram.chat_id_of(db.profile_get(uid)) == 232
+
+
+def test_link_is_consumed_atomically_and_only_stored_as_digest(uid, monkeypatch):
+    from contextlib import closing
+    from concurrent.futures import ThreadPoolExecutor
+    _fake_calls(monkeypatch, [])
+    code = telegram.issue_link_code(uid)["code"]
+    with closing(db.conn()) as c:
+        assert code not in repr(c.execute("SELECT * FROM telegram_link_codes").fetchall())
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda cid: telegram._consume_link(code, cid, {}), range(1, 5)))
+    assert sum(results) == 1
+    assert telegram.chat_id_of(db.profile_get(uid)) == results.index(True) + 1

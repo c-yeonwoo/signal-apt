@@ -210,3 +210,57 @@ def test_strategy_uses_private_post_and_rejects_foreign_identity(monkeypatch):
     assert client.post("/api/tradeup", json=trade).json()["args"][:5] == ["노원구", 56000, 0, 7500, 0]
     assert client.post("/api/tradeup", json={**trade, "uid": 2}).status_code == 422
     assert client.post("/api/conclusion", json={"rate": 3.5}).status_code == 422
+
+
+def test_revoke_all_only_affects_the_authenticated_account(monkeypatch):
+    from realty_signal import telegram
+    monkeypatch.setattr(telegram, "bot_username", lambda: None)
+    a = db.user_create("a@example.test", "hash")
+    b = db.user_create("b@example.test", "hash")
+    db.profile_set(a, {"telegram": {"chat_id": 123}})
+    for uid, key in ((a, "a1"), (a, "a2"), (b, "b1")):
+        assert db.session_create(key, uid)
+    reset, _ = auth.request_password_reset("a@example.test")
+    first = telegram.issue_link_code(a)["code"]
+    other = telegram.issue_link_code(b)["code"]
+    client = TestClient(api.app)
+    route = "/api/account/logout-all"
+    assert client.post(route).status_code == 401
+    client.cookies.set(auth.COOKIE, "a1")
+    assert client.post(route, headers={"Sec-Fetch-Site":"cross-site"}).status_code == 403
+    assert client.post(route, json={"uid": b}).status_code == 200
+    assert not db.session_user("a1") and not db.session_user("a2")
+    assert db.session_user("b1")["id"] == b
+    assert auth.reset_password(reset, "newpassword") is not None
+    assert not telegram._consume_link(first, 123, {})
+    assert telegram._consume_link(other, 456, {})
+    assert telegram.chat_id_of(db.profile_get(a)) == 123
+
+
+def test_expired_credentials_are_destroyed_without_purging_active_records():
+    a = db.user_create("active@example.test", "hash")
+    now = int(time.time())
+    db.session_create("ok", a)
+    with closing(db.conn()) as c, c:
+        c.execute("INSERT INTO sessions VALUES('expired',?,?,?)", (a, now-800000, now-700000))
+        c.execute("INSERT INTO telegram_link_codes VALUES(?,?,?)", (a, "old", now-1))
+        c.execute("INSERT INTO kv VALUES('pwreset:v2:1','{}',?)", (now-3601,))
+        c.execute("INSERT INTO kv VALUES('pwreset:v2:2','{}',?)", (now,))
+        c.execute("INSERT INTO kv VALUES('tg_link:test','1',?)", (now,))
+    db.expire_credentials()
+    with closing(db.conn()) as c:
+        assert c.execute("SELECT token FROM sessions").fetchall() == [("ok",)]
+        assert not c.execute("SELECT * FROM telegram_link_codes").fetchall()
+    assert db.kv_get("pwreset:v2:1") is None and db.kv_get("pwreset:v2:2") == {}
+    assert db.kv_get("tg_link:test") is None
+
+
+def test_release_inventory_is_aggregate_only(monkeypatch, caplog):
+    from realty_signal.services import market_data
+    monkeypatch.setattr(api.store, "load", market_data.kb)
+    uid = db.user_create("private@example.test", "hash")
+    db.profile_set(uid, {"거주지": "private-home"})
+    db.fav_add(uid, "region", "private-district", "private-label")
+    api._release_inventory()
+    assert "region audit asof=" in caplog.text and "issued audit asof=" in caplog.text
+    assert "private" not in caplog.text

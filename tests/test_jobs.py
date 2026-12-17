@@ -50,7 +50,7 @@ def test_scheduler_launches_sources_independently(monkeypatch):
             await asyncio.wait_for(api._auto_refresh_loop(), timeout=.2)
     asyncio.run(exercise())
     assert set(calls) == {"redev_zones", "redev_candidates", "complex_prefetch", "kb", "quicksale", "certified", "hanbang", "localities",
-                          "school_zones", "telegram_updates", "backup", "watch_alerts",
+                          "school_zones", "telegram_updates", "backup", "credential_expiry", "watch_alerts",
                           "region_alerts", "presale_alerts", "presale_documents", "hank"}
 
 

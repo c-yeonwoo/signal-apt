@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS building(k TEXT PRIMARY KEY, vlrat REAL, bcrat REAL,
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT UNIQUE, pwhash TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid INTEGER, ts INTEGER);
+CREATE TABLE IF NOT EXISTS telegram_link_codes(
+    uid INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(name TEXT PRIMARY KEY, owner TEXT,
     lease_until REAL DEFAULT 0, due_at REAL DEFAULT 0, last_success REAL,
     last_attempt REAL, failures INTEGER DEFAULT 0, error TEXT);
@@ -381,7 +383,7 @@ def user_set_pwhash(uid: int, pwhash: str) -> bool:
     """비밀번호 해시 갱신. 대상 없으면 False."""
     c = conn()
     cur = c.execute("UPDATE users SET pwhash=? WHERE id=?", (pwhash, uid))
-    c.execute("DELETE FROM sessions WHERE uid=?", (uid,))
+    _revoke_access(c, uid)
     c.commit()
     n = cur.rowcount
     c.close()
@@ -403,9 +405,41 @@ def consume_reset(key: str, uid: int, digest: str, new_hash: str) -> bool:
                 return False
             if not c.execute("UPDATE users SET pwhash=? WHERE id=?", (new_hash, uid)).rowcount:
                 return False
-            c.execute("DELETE FROM sessions WHERE uid=?", (uid,))
+            _revoke_access(c, uid)
             c.execute("DELETE FROM kv WHERE k=?", (key,))
             return True
+    finally:
+        c.close()
+
+
+def _revoke_access(c, uid: int) -> None:
+    c.execute("DELETE FROM sessions WHERE uid=?", (uid,))
+    c.execute("DELETE FROM telegram_link_codes WHERE uid=?", (uid,))
+    c.execute("DELETE FROM kv WHERE k=?", (f"pwreset:v2:{uid}",))
+
+
+def revoke_access(uid: int) -> None:
+    """End sessions and pending links without touching a connected channel."""
+    c = conn()
+    try:
+        with c:
+            _revoke_access(c, uid)
+    finally:
+        c.close()
+
+
+def expire_credentials() -> None:
+    """Remove only unusable credentials. Legacy Telegram codes are no longer accepted."""
+    c = conn()
+    try:
+        now = int(time.time())
+        with c:
+            c.execute("DELETE FROM sessions WHERE ts<=? OR last_used<=?",
+                      (now - SESSION_MAX_AGE, now - SESSION_IDLE_AGE))
+            c.execute("DELETE FROM telegram_link_codes WHERE expires<=?", (now,))
+            c.execute("DELETE FROM kv WHERE k GLOB 'tg_link:*' OR (k GLOB 'pwreset:v2:*' AND ts<=?)",
+                      (now - 3600,))
+            c.execute("DELETE FROM auth_budget WHERE expires<=?", (now,))
     finally:
         c.close()
 
