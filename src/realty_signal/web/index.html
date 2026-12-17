@@ -1414,6 +1414,12 @@
     margin-top:var(--group-gap); padding:var(--group-gap) clamp(18px,3vw,32px); border-radius:var(--r-lg);
     background:var(--accent-weak); font-size:var(--type-body); line-height:1.6; }
   #briefCycle > :only-child { grid-column:1/-1; }
+  .published-flow { display:grid; min-width:0; gap:6px; }
+  .published-badge { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; color:var(--dim); font-size:var(--type-meta); }
+  .published-flow b { font-size:16px; line-height:1.4; color:var(--txt); }
+  .published-flow span,#districtAsOf { font-size:var(--type-meta); color:var(--dim); line-height:1.5; }
+  #briefCycle > .published-flow + button { justify-self:end; }
+  #districtAsOf:not(:empty) { margin-top:6px; }
   .brief-lead h3 { font-size:var(--type-price); line-height:1.2; letter-spacing:-.045em; }
   .brief-lead strong,.brief-chart b { color:var(--accent); }
   #marketBrief .brief-lead p { margin:var(--group-gap) 0 var(--text-gap); }
@@ -1619,6 +1625,7 @@
       <h3 id="districtHeading">지역별 신호</h3>
       <button type="button" class="brief-link" onclick="switchTab('undervalued')">지역 가격 비교</button>
     </div>
+    <p id="districtAsOf"></p>
     <div class="district-explorer">
       <figure id="districtAtlas" hidden>
         <div id="atlasModes" role="group" aria-label="지도에 표시할 값">
@@ -2895,6 +2902,20 @@ const regionSignalBadge = s => {
 };
 const displaySignal = r => r?.assessment_status==='ready' &&
   ['STRONG_BUY','BUY','WATCH','NEUTRAL','SELL_RISK'].includes(r?.display_signal) ? r.display_signal : 'HELD';
+// Only regional browsing may use the dated, issued grade. Listing actions still use displaySignal.
+function previousSignal(row,asof=meta?.last_date){
+  const p=row?.last_published;
+  return p && row.assessment_status==='held' && row.risk_flags?.length===1 && row.risk_flags[0]==='source_stale'
+    && p.region_id===row.region_id && p.region_id?.startsWith('kb:') && p.asof===asof && asof
+    && p.assessment_id && ['STRONG_BUY','BUY','WATCH','NEUTRAL','SELL_RISK'].includes(p.grade) ? p : null;
+}
+function regionGrade(row){return previousSignal(row)?.grade||displaySignal(row);}
+function regionBadge(row,withDate=false){
+  const p=previousSignal(row);
+  if(!p)return badge(displaySignal(row));
+  const label='<span class="badge '+p.grade+'" title="KB '+esc(p.asof)+' 기준">직전 '+SIG_KO[p.grade]+'</span>';
+  return withDate?'<span class="published-badge">'+label+' <span>KB '+esc(p.asof.slice(5).replace('-','.'))+' 기준</span></span>':label;
+}
 const won = n => n==null ? '–' : (n>=10000 ? (n/10000).toFixed(1)+'억' : Math.round(n)+'만');
 // 호환 키 '저평가도'는 제한된 입지 회귀모형의 잔차. 실제 할인/적정가가 아니다.
 // "저평가 -47%" 는 이중부정이라 아무도 못 읽는다 — 방향은 단어로, 크기는 절대값으로 쓴다.
@@ -3386,6 +3407,12 @@ async function requestFlow(region){
   if(!response.ok)throw Error();
   return response.json();
 }
+function publishedFlow(d){
+  const status=kbPublicationText(d);
+  if(!d.observed_phase||!d.asof||!status)return esc(status||'새 주간 가격 자료를 기다리고 있어요.');
+  return '<div class="published-flow"><b>'+esc(d.region)+' · 직전 흐름 '+esc(flowLabel(d.observed_phase))+
+    '</b><span>KB '+esc(d.asof)+' 기준</span><span>'+esc(status)+'</span></div>';
+}
 async function showRegionFlow(host,row){
   const {region,region_id:ref}=row;
   const token=Symbol();
@@ -3398,7 +3425,7 @@ async function showRegionFlow(host,row){
     if(host.flowToken!==token||!host.isConnected)return;
     if(!flowReady(d,region,ref)){
       const past=d.region===region && d.region_id===ref && d.status==='held';
-      host.textContent=past?(kbPublicationText(d)||'새 주간 가격 자료를 기다리고 있어요.'):'현재 지역의 가격 흐름을 확인할 수 없어요.';
+      host.innerHTML=past?publishedFlow(d):'현재 지역의 가격 흐름을 확인할 수 없어요.';
       if(past && d.rotation?.length){
         host.insertAdjacentHTML('beforeend','<button type="button" class="brief-link">지난 근거 보기</button>'+rotationView(d));
         host.querySelector('button').onclick=()=>openCycleGuide(region,ref);
@@ -3427,7 +3454,7 @@ async function briefCycle(){
     if(version!==brief.cycleVersion)return;
     if(!flowReady(d,scope)){
       const status=d?.region===scope&&d.status==='held'?kbPublicationText(d):'';
-      host.innerHTML=status?'<p>'+esc(status)+'</p>':'<p>'+esc(scope)+' 시장 국면은 새 주간 자료를 기다리고 있어요.'+
+      host.innerHTML=status?publishedFlow(d):'<p>'+esc(scope)+' 시장 국면은 새 주간 자료를 기다리고 있어요.'+
         (d?.region===scope&&d.asof?' 마지막 관측 '+esc(d.asof):'')+'</p>';
       if(d?.region===scope && d.status==='held' && d.rotation?.length){
         host.insertAdjacentHTML('beforeend','<button class="brief-link" type="button">지난 근거 보기</button>'+rotationView(d));
@@ -3457,7 +3484,7 @@ function briefRows(){
     !['서울','경기','인천','강남11개구','강북14개구','전국','수도권','지방'].includes(row.region) &&
     !/^kb:\d{2}00000000$/.test(row.region_id||''))
     .sort((a,b)=>Number(favorite(b))-Number(favorite(a))||
-      _SIGRANK[displaySignal(a)]-_SIGRANK[displaySignal(b)]||a.region.localeCompare(b.region,'ko'));
+      _SIGRANK[regionGrade(a)]-_SIGRANK[regionGrade(b)]||a.region.localeCompare(b.region,'ko'));
 }
 // The atlas is an optional pointer shortcut. The full list remains keyboard accessible.
 let atlasRevision=0, atlasArea=0;
@@ -3575,7 +3602,7 @@ async function renderDistrictAtlas(rows,key){
     ['Polygon','MultiPolygon'].includes(f.geometry?.type)).map(f=>{
     const {code,name}=f.properties;
     const match=byId.get('kb:'+code+'00000');
-    const change=match&&displaySignal(match.row)!=='HELD'?match.row[key]:null;
+    const change=match&&regionGrade(match.row)!=='HELD'?match.row[key]:null;
     const rings=f.geometry.type==='Polygon'?f.geometry.coordinates:f.geometry.coordinates.flat();
     return {match,name,change,rings,price:atlasPrice(aggregate?.rows[match?.row.region_id])};
   });
@@ -3648,6 +3675,8 @@ function renderBriefDistricts(){
   const key=Object.keys(rows[0]||{}).find(k=>/^매매\d+주$/.test(k))||'매매4주';
   const weeks=key.slice(2);
   document.getElementById('districtHeading').textContent=brief.scope+' 지역별 신호';
+  const previous=rows.some(row=>previousSignal(row));
+  document.getElementById('districtAsOf').textContent=previous?'직전 발표분 · KB '+meta.last_date+' 기준':'';
   ++brief.tradeVersion;
   brief.trade=null;
   renderDistrictAtlas(rows,key);
@@ -3657,9 +3686,9 @@ function renderBriefDistricts(){
     return;
   }
   const shown=brief.more?rows:rows.slice(0,5);
-  host.innerHTML='<div class="district-grid district-columns"><span>지역</span><span>신호</span><span>매매 '+weeks+'</span><span>전세 '+weeks+'</span><span></span></div>'+
+  host.innerHTML='<div class="district-grid district-columns"><span>지역</span><span>'+(previous?'직전 신호':'신호')+'</span><span>매매 '+weeks+'</span><span>전세 '+weeks+'</span><span></span></div>'+
     shown.map((row,i)=>{
-      const sig=displaySignal(row), open=row.region===brief.selected;
+      const sig=regionGrade(row), open=row.region===brief.selected;
       const value=prefix=>sig==='HELD'?'—':briefPct(row[prefix+weeks],3);
       return '<button type="button" class="district-grid district-row" data-index="'+i+'" data-ref="'+esc(row.region_id||'')+'" aria-expanded="'+open+'">'+
         '<b>'+esc(row.region)+(_favs.has('region:'+row.region)?'<small>관심</small>':'')+'</b>'+
@@ -3687,19 +3716,20 @@ function renderBriefDistricts(){
   if(chosen)showBriefDistrict(chosen);
 }
 function briefExplanation(row){
-  const signal=displaySignal(row);
+  const signal=regionGrade(row), previous=previousSignal(row);
   if(signal==='HELD'){
     const flags=Array.isArray(row.risk_flags)?row.risk_flags:[];
     const reasons=[...new Set(flags.map(_laHoldLabel))].slice(0,2);
     return '<p class="brief-reason"><b>판단 보류</b> · '+esc(reasons.join(' · ')||'판정 근거를 확인해 주세요')+'</p>';
   }
-  if(!['STRONG_BUY','BUY'].includes(signal)||!Array.isArray(row.passed_drivers))return '';
+  const criteria=previous?previous.passed_drivers:row.passed_drivers;
+  if(!['STRONG_BUY','BUY'].includes(signal)||!Array.isArray(criteria))return '';
   const drivers={jeonse_pressure:'전세 수급',buyer_interest:'매수 심리',sale_momentum:'매매 상승세'};
-  const passed=Object.keys(drivers).filter(k=>row.passed_drivers.includes(k));
+  const passed=Object.keys(drivers).filter(k=>criteria.includes(k));
   if(passed.length!==(signal==='STRONG_BUY'?3:2))return '';
   const missing=Object.keys(drivers).find(k=>!passed.includes(k));
   const source=row.수급출처?' 전세 수급과 매수 심리는 '+esc(row.수급출처)+' 공통 지표예요.':'';
-  return '<p class="brief-reason"><b>'+SIG_KO[signal]+' · 3개 중 '+passed.length+'개 충족</b><br>'+
+  return '<p class="brief-reason"><b>'+(previous?'직전 ':'')+SIG_KO[signal]+' · 3개 중 '+passed.length+'개 충족</b><br>'+
     passed.map(k=>drivers[k]).join('·')+' 기준을 충족했어요.'+
     (missing?' '+drivers[missing]+' 기준은 충족하지 못했어요.':'')+source+'</p>';
 }
@@ -3842,7 +3872,7 @@ async function loadDashboard(){
   if(favRows.length){
     const top=favRows.slice(0,5), rest=favRows.slice(5);
     const regionRow=r=>`<button type="button" class="dash-region" data-region="${esc(r.region)}" onclick="openNbhd(this.dataset.region)">
-      <b>${esc(r.region)}</b>${r._missing?'<span class="pill">자료 확인 필요</span>':badge(displaySignal(r))}</button>`;
+      <b>${esc(r.region)}</b>${r._missing?'<span class="pill">자료 확인 필요</span>':regionBadge(r,true)}</button>`;
     favH+=top.map(regionRow).join('');
     if(rest.length)favH+=_dashMore(`나머지 ${rest.length}곳`,rest.map(regionRow).join(''));
   } else {
@@ -6197,7 +6227,7 @@ function _choStyle(mode, name, gl, sido, sl, code){
     return {color:selected?'#0f172a':'#fff',weight:selected?3:1,fillColor:fill,fillOpacity:priced?0.78:0.25};
   }
   if(mode==='signal'){
-    const row=_geoRow(sl,name,code), col=row&&_SIG_COLOR[displaySignal(row)];
+    const row=_geoRow(sl,name,code), col=row&&_SIG_COLOR[regionGrade(row)];
     const on=selected&&_onorm(selected)===_onorm(name);
     return {color:on?'#0f172a':'#fff',weight:on?3:1,fillColor:col||'#e2e8f0',fillOpacity:col?0.72:0.16};
   }
@@ -6220,7 +6250,8 @@ function _choTip(mode, name, gl, sido, sl, code){
   }
   if(mode==='signal'){
     const row=_geoRow(sl,name,code);
-    const ko=row?(SIG_KO[displaySignal(row)]||displaySignal(row)):'자료 없음';
+    const past=previousSignal(row);
+    const ko=row?(past?'직전 '+SIG_KO[past.grade]+' · KB '+esc(past.asof):SIG_KO[regionGrade(row)]):'자료 없음';
     const src=row&&row['수급출처']?` · ${row['수급출처']} 공통`:'';
     return `${name} · ${ko}${src}`;
   }
@@ -7993,7 +8024,7 @@ const _SIGC = SIGCOLOR;   // 별칭. 두 벌로 나뉘어 있던 걸 하나로 �
 function rowEl(r, lv){
   const row = document.createElement('div');
   row.className = `row${lv?' lv'+lv:''}` + (selected===r.region?' sel':'');
-  row.style.borderLeft = `3px solid ${_SIGC[displaySignal(r)]||'#cbd5e1'}`;   // 시그널 색 강조
+  row.style.borderLeft = `3px solid ${_SIGC[regionGrade(r)]||'#cbd5e1'}`;   // 시그널 색 강조
   // 구별 차별 지표(매매모멘텀·입주)를 앞세우고, 권역 공통 수급은 뒤에 흐리게 + 칩 표기
   const sp = r['공급압력']==null?'':`입주 ${r['공급압력']}x`;
   const mom = r['매매모멘텀'] && r['매매모멘텀']!=='보합' ? `매매 ${r['매매모멘텀']}` : '';
@@ -8007,7 +8038,8 @@ function rowEl(r, lv){
     && _favRegionIdentity.get(r.region)?.status!=='ready';
   const faved = _favs.has('region:'+r.region);
   const favRef = _favRegionKeyByName.get(r.region) || (r.region_id?.startsWith('kb:')?r.region_id:null);
-  row.innerHTML = `<button type="button" class="row-select" ${selected===r.region?'aria-current="true"':''} aria-label="${esc(r.group)} ${esc(r.region)} · ${esc(SIG_KO[displaySignal(r)]||displaySignal(r))} 보기"><span class="nm">${esc(disp)}</span>${badge(displaySignal(r))}
+  const past=previousSignal(r);
+  row.innerHTML = `<button type="button" class="row-select" ${selected===r.region?'aria-current="true"':''} aria-label="${esc(r.group)} ${esc(r.region)} · ${past?'KB '+esc(past.asof)+' 기준 직전 ':''}${esc(SIG_KO[regionGrade(r)])} 보기"><span class="nm">${esc(disp)}</span>${regionBadge(r)}
     <span class="mn">${gtag?gtag+' · ':''}${diff?`<b style="color:var(--txt)">${esc(diff)}</b> · `:''}<span style="color:var(--dim)">${esc(shared)}</span>${gwonLabel(r['수급출처'])}</span></button>
     <button type="button" class="fav" aria-label="${unresolvedFav&&favRef?`${esc(r.group)} ${esc(r.region)}를 관심지역으로 재선택`:unresolvedFav?'기존 관심지역의 구분 확인':favRef?`${esc(r.group)} ${esc(r.region)} 관심지역 ${faved?'해제':'저장'}`:'지역 코드 확인 후 저장 가능'}" aria-pressed="${faved?'true':'false'}" title="${unresolvedFav&&favRef?`${esc(r.group)} ${esc(r.region)}로 새 관심지역 저장`:unresolvedFav?'기존 관심지역의 구분이 필요합니다':favRef?'즐겨찾기':'지역 코드 확인 후 저장할 수 있습니다'}" style="cursor:pointer;color:${unresolvedFav?'var(--danger)':faved?'#b45309':'var(--dim)'};margin-left:auto;${unresolvedFav?'font-size:11px':''}">${unresolvedFav&&favRef?'재선택':unresolvedFav||!favRef?'확인 필요':faved?'★':'☆'}</button>`;
   row.querySelector('.fav').onclick = (e)=>{ e.stopPropagation();
@@ -8040,11 +8072,11 @@ function renderList(){
   const q = document.getElementById('search').value.trim();
   const grp = document.getElementById('groupFilter').value;
   const list = document.getElementById('list'); list.innerHTML = '';
-  let rows = allSignals.filter(r => active.has(displaySignal(r)))
+  let rows = allSignals.filter(r => active.has(regionGrade(r)))
     .filter(r => !r['급지'] || activeGrade.has(r['급지']))   // 급지 없는 지방은 항상 통과
     .filter(r => !grp || r.group===grp).filter(r => !q || r.region.includes(q));
   // 표시 시그널 강한 순 → 전세수급 높은 순 → 가나다. 보류는 강세 신호로 정렬하지 않는다.
-  rows.sort((a,b)=> (_SIGRANK[displaySignal(a)]??9)-(_SIGRANK[displaySignal(b)]??9)
+  rows.sort((a,b)=> (_SIGRANK[regionGrade(a)]??9)-(_SIGRANK[regionGrade(b)]??9)
     || (b['전세수급']||0)-(a['전세수급']||0) || a.region.localeCompare(b.region));
   const favs = rows.filter(r => _favs.has('region:'+r.region));
   const rest = rows.filter(r => !_favs.has('region:'+r.region));
@@ -8055,8 +8087,9 @@ function renderList(){
     list.appendChild(empty); return;
   }
   if(favs.length){ list.appendChild(miniHead('★ 관심 지역')); favs.forEach(r=>list.appendChild(rowEl(r,0))); }
-  const allHeld = rows.length>0 && rows.every(r=>displaySignal(r)==='HELD');
-  const orderLabel = allHeld ? '모두 판단 보류 · 수급 참고 순' : '현재 판정 순';
+  const allHeld = rows.every(r=>regionGrade(r)==='HELD');
+  const orderLabel = allHeld ? '모두 판단 보류 · 수급 참고 순' :
+    rows.some(row=>previousSignal(row))?'직전 신호 순 · '+esc(meta.last_date):'현재 판정 순';
   if(favs.length && rest.length && !q && !grp && !_filtersOpen){
     const others=document.createElement('details'); others.className='signal-others';
     others.open=_otherSignalRegionsExpanded;
@@ -8157,10 +8190,11 @@ async function selectRegion(region, focusHeading=false){
       document.querySelector('#trendPeriod [data-months="36"]').setAttribute('aria-pressed','true');
   }
   setSignalView('trend');
-  document.getElementById('sigbadge').innerHTML = `${esc(region)} ${badge(displaySignal(r))}`;
+  document.getElementById('sigbadge').innerHTML = `${esc(region)} ${regionBadge(r)}`;
   if(focusHeading) document.getElementById('sigbadge').focus({preventScroll:true});
   const ss=document.getElementById('sigsub');
-  if(ss) ss.textContent = `KB ${meta?.last_date||'기준일 미확인'} 기준 · 지역 시장 신호, 개별 매물 판정 아님`;
+  if(ss) ss.textContent = previousSignal(r)?'KB '+meta.last_date+' 기준 · 새 발표분이 들어오면 갱신해요.':
+    `KB ${meta?.last_date||'기준일 미확인'} 기준 · 지역 시장 신호, 개별 매물 판정 아님`;
   document.getElementById('signalSummary').replaceChildren();
   document.getElementById('haesolPanel').textContent = '판정 근거를 확인하고 있습니다…';
   document.getElementById('signalPanelTrend').scrollTop=0;
@@ -8226,9 +8260,9 @@ function wrapKo(s, n){
 }
 function reasonGraphic(region, sig){
   // 차트 위: 시그널 + 종합 해설(문장)
-  const shown = displaySignal(sig);
-  const head = `${region}  ▸  ${SIG_KO[shown]||shown}`;
-  const lines = wrapKo(shown==='HELD'?'자료·가격 방향 확인이 필요합니다. 원래 규칙의 신호를 현재 판정으로 사용하지 마세요.':(sig['해설']||''), 28);
+  const shown = regionGrade(sig), past=previousSignal(sig);
+  const head = `${region}  ▸  ${past?'직전 ':''}${SIG_KO[shown]||shown}`;
+  const lines = wrapKo(past?'KB '+past.asof+' 기준':shown==='HELD'?'자료·가격 방향 확인이 필요합니다. 원래 규칙의 신호를 현재 판정으로 사용하지 마세요.':(sig['해설']||''), 28);
   const W = 366;
   const H = 32 + lines.length * 18 + 12;
   return [{ type:'group', left:56, top:30, z:100, silent:true, children:[
@@ -8469,7 +8503,7 @@ async function checkClientVersion(force=false){
   }catch(e){ /* 네트워크 장애는 다음 진입·포커스에서 재시도 */ }
   finally{ _clientVersionChecking=false; }
 }
-const _MARKET_CACHE_KEY='signal-apt-market-v6', _DAY_MS=86400000;
+const _MARKET_CACHE_KEY='signal-apt-market-v7', _DAY_MS=86400000;
 let _marketRevalidation=null, _marketGeneration=0;
 function _marketCached(){
   try{ const entry=JSON.parse(localStorage.getItem(_MARKET_CACHE_KEY));
@@ -8493,7 +8527,7 @@ function _marketRevision(meta){
 function _defaultSignalRegion(){
   const query=document.getElementById('search').value.trim();
   const group=document.getElementById('groupFilter').value;
-  const visible = row => active.has(displaySignal(row))
+  const visible = row => active.has(regionGrade(row))
     && (!row['급지'] || activeGrade.has(row['급지']))
     && (!group || row.group===group) && (!query || row.region.includes(query));
   // 관심지역은 현재 코드가 확인된 항목만 들어 있다. 첫 방문에는 전체
@@ -8505,7 +8539,8 @@ function _defaultSignalRegion(){
   return (allSignals.find(visible)||allSignals[0])?.region;
 }
 function _applyMarketData(data){
-  const revised=meta && (meta.last_date!==data.meta.last_date||meta.kb_revision!==data.meta.kb_revision);
+  const revised=meta && (meta.last_date!==data.meta.last_date||meta.kb_revision!==data.meta.kb_revision||
+    String(meta.rotation_revision).split('.')[0]!==String(data.meta.rotation_revision).split('.')[0]);
   meta=data.meta; allSignals=data.signals;
   if(document.body?.classList.contains('tab-dashboard')){
     if(revised) loadDashboard();
@@ -8787,6 +8822,7 @@ async function openNbhd(region){
   document.getElementById('nbhdDlg').showModal();
   let d; try{ d=await (await fetch('/api/neighborhood/'+encodeURIComponent(region))).json(); }
   catch(e){ document.getElementById('nbhdBody').innerHTML='<div style="color:var(--dim);padding:12px">불러오지 못했습니다.</div>'; return; }
+  if(_nbhdCur!==region)return;
   if(!d.ok){ document.getElementById('nbhdBody').innerHTML='<div style="color:var(--dim);padding:12px">이 지역 데이터를 찾지 못했습니다.</div>'; return; }
   renderNbhd(d);
 }
@@ -8807,6 +8843,8 @@ function _nbDiffRow(it){
 }
 function renderNbhd(d){
   const b=document.getElementById('nbhdBody');
+  const row=allSignals.find(r=>r.region===_nbhdCur);
+  const previous=d['기준일']===meta?.last_date && previousSignal(row);
   const money=v=>v?(v>=10000?(v/10000).toFixed(1)+'억':v.toLocaleString()+'만'):'–';
   const vol=d['거래량']||{}, loc=d['입지상세']||{}, mac=d['거시']||{}, ext=d['외부확인']||{};
   let h='';
@@ -8819,11 +8857,11 @@ function renderNbhd(d){
   }
   // 1차: 요약 · 가격(+거래량비 1개) · 매물만
   h+=_nbSec('요약',
-    `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">${badge(safeMarketSignal(_nbhdCur))}
+    `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">${previous?regionBadge(row,true):badge(safeMarketSignal(_nbhdCur))}
       ${d['급지']?`<span class="pill">${regionGradeText(d['급지'])}</span>`:''}${d['국면']&&d['국면'].phase?`<span class="pill">국면 ${d['국면'].phase}</span>`:''}
       ${d['규제검증상태']==='verified'?(d['규제지역']||[]).map(x=>`<span class="pill" style="border-color:var(--danger);color:var(--danger)">${x}</span>`).join('')
         :'<span class="pill">규제 지정 최신성 미확인 · 계약 전 공식 고시 확인</span>'}</div>
-     ${d['해설']?`<div style="font-size:12.5px;line-height:1.55;color:var(--txt)">${(d['해설']||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div>`:''}`);
+     ${previous?briefExplanation(row):d['해설']?`<div style="font-size:12.5px;line-height:1.55;color:var(--txt)">${(d['해설']||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div>`:''}`);
   h+=_nbSec('가격 · 거래', `<div style="display:flex;gap:8px;flex-wrap:wrap">
      ${_nbStat('평단가', money(d['평단가']))}${d['저평가도']!=null?_nbStat('입지 모형 차이', uvVerdict(d['저평가도']).label):''}${d['공급압력']!=null?_nbStat('입주물량', d['공급압력']+'x'):''}
      ${vol['거래량비']!=null?_nbStat('거래량비', vol['거래량비']+'x'):''}</div>
@@ -9347,7 +9385,7 @@ async function renderFavList(){
         const identity=_favRegionIdentity.get(r)||{status:'unverified',message:'지역 자료를 확인하지 못했습니다.'};
         const ready=identity.status==='ready', name=identity.name||r;
         return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid var(--line)">
-          <div><button type="button" data-fav-region-open="${esc(r)}" style="border:0;background:none;text-align:left;cursor:pointer;padding:0;color:inherit"><b>${esc(identity.label||identity.saved_label||name)}</b> ${badge(ready?safeMarketSignal(name):'HELD')}</button>
+          <div><button type="button" data-fav-region-open="${esc(r)}" style="border:0;background:none;text-align:left;cursor:pointer;padding:0;color:inherit"><b>${esc(identity.label||identity.saved_label||name)}</b> ${ready?regionBadge(allSignals.find(row=>row.region===name),true):badge('HELD')}</button>
           ${ready?'':`<div style="font-size:11px;color:var(--danger);margin-top:3px">${esc(identity.message)} 원래 관심 기록은 유지됩니다.</div>`}</div>
           <button type="button" data-fav-region-remove="${esc(r)}" style="border:0;background:none;cursor:pointer;color:#dc2626;font-size:12px;white-space:nowrap">✕ 제거</button></div>`;}).join('')
       : '<div style="color:var(--dim);font-size:12px;padding:4px 0">없음 — 시그널 목록에서 ☆로 추가하세요.</div>');
@@ -9886,6 +9924,7 @@ async function loadFreshness(){
     if(s.key==='signal'){
       if(kbStatus==='unknown') return '<span style="color:var(--dim)">관측일 미확인 · 시그널 판단 보류</span>';
       const age=kbAgeDays===0?'오늘':kbAgeDays===1?'어제':`${kbAgeDays}일 전`;
+      if(d.publication)return '<b>KB '+esc(kbAsOf)+' 기준 · 직전 발표분</b>';
       return `<b>관측 ${age}${kbStatus==='stale'?' · 시그널 판단 보류':''}</b>`;
     }
     if(s.max_age_seconds){

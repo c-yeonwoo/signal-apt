@@ -70,8 +70,9 @@ def region_report(region: str):
     if hit.empty:
         raise HTTPException(404, "지역을 찾지 못했습니다.")
     row = json.loads(hit.iloc[0].to_json(force_ascii=False))
-    assessment = signal_assessment.with_previous(
-        signal_assessment.build(md.kb(), row, md.signal_config()))
+    basis = signal_assessment.build(md.kb(), row, md.signal_config())
+    published = signal_assessment.last_published([basis]).get(basis["region_id"])
+    assessment = signal_assessment.with_previous(basis)
     report = {"schema_version": "report-v2-1", "type": "region",
               "subject": {"region": resolved, "region_id": assessment["region_id"]},
               "asof": assessment["asof"], "status": assessment["assessment_status"],
@@ -83,6 +84,8 @@ def region_report(region: str):
               "unknowns": assessment["risk_flags"],
               "next_actions": ["이 지역 매물을 내 조건으로 비교하세요.",
                                "매물의 가격과 자금 조건을 별도로 확인하세요."]}
+    if published:
+        report["last_published"] = published
     report["report_id"] = _id(report)
     return JSONResponse(report, headers=PRIVATE)
 
