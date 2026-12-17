@@ -262,6 +262,8 @@ async def _auto_refresh_loop():
     from realty_signal.services import complex_prefetch
     specs = [
         ("complex_prefetch", complex_prefetch.run, 3600),
+        ("redev_zones", _refresh_zones_job, 86400),
+        ("redev_candidates", _refresh_redev_job, 3600),
         ("kb", _refresh_kb_if_due, 6*3600),
         ("quicksale", lambda: quicksale_refresh({}) if _quicksale_stale() else None, 3600),
         ("certified", lambda: certified_refresh({}) if _certified_stale() else None, 3600),
@@ -2099,18 +2101,32 @@ def _radar_verified_rows(path, min_ver: int) -> list[dict]:
 REGION_GEO_FILE = store.CACHE_DIR / "region_geo.json"
 
 
-def _redev_zones():
+_zones_lock = threading.Lock()
+_candidate_locks = [threading.Lock() for _ in range(32)]
+
+
+def _refresh_zones_job():
+    return {"ok": bool(_redev_zones(background=True))}
+
+
+def _redev_zones(*, background=False):
+    with _zones_lock:
+        return _load_zones(7 if background else 90)
+
+
+def _load_zones(days):
     """서울 정비구역(재건축/재개발) — upisRebuild. 90일 캐시. 미완료 수집은 정상본으로 발행하지 않는다."""
     from realty_signal import db
-    cached = db.kv_get("redev_zones", max_age=90 * 86400)
+    cached = db.kv_get("redev_zones", max_age=days * 86400)
     if cached is not None:
         return cached
     from realty_signal.ingest import redev as rd
     config.load_env()
     key = config.seoul_key()
-    if not key or db.kv_get("redev_zones_retry", max_age=300):
+    if db.kv_get("redev_zones_retry", max_age=300):
         return []
-    zones = rd.fetch_zones(key)
+    zones = rd.fetch_zones(key) if key else []
+    db.kv_set("health:redev_zones", {"ok": bool(zones), "count": len(zones)})
     if zones:
         db.kv_set("redev_zones", zones)
     else:
@@ -2130,24 +2146,64 @@ def redev_zones(type: str | None = None, q: str | None = None):
         zones = [z for z in zones if q in z["위치"] or q in z["구역명"]]
     from collections import Counter
     return {"status": "ready", "total": len(zones), "by_type": dict(Counter(z["구분"] for z in all_zones)),
-            "zones": zones[:500]}
+            "collected_at": db.kv_ts("redev_zones"), "zones": zones[:500]}
 
 
 
-def _redev_candidates(region: str):
-    """지역 재건축 잠재력 단지 — 30일 캐시. 미스만 라이브 계산."""
-    from realty_signal import db
-    cached = db.kv_get(f"redev_cand:{region}", max_age=30 * 86400)
-    if cached is not None:
-        return cached
+def _redev_candidates(region: str, *, background=False):
     from realty_signal.ingest import redev as rd
-    code = _code_of(region)
-    if not (code and code.isdigit() and code[2:5] != "000"):
-        return []
-    config.load_env()
-    cands = rd.rebuild_candidates(code[:5], config.public_data_key())
-    db.kv_set(f"redev_cand:{region}", cands)
-    return cands
+    from realty_signal.ingest.complex import SourceUnavailable
+    cache = f"redev_cand:{region}"
+    days = 21 if background else 30
+    with _candidate_locks[hash(region) % len(_candidate_locks)]:
+        cached = db.kv_get(cache, max_age=days * 86400)
+        if cached is not None:
+            return cached
+        code = _code_of(region)
+        if not code or not code.isdigit() or code[2:5] == "000":
+            return None
+        config.load_env()
+        key = config.public_data_key()
+        if not key or db.kv_get("retry:" + cache, max_age=300):
+            return None
+        try:
+            cands = rd.rebuild_candidates(code[:5], key, background=background)
+        except SourceUnavailable:
+            db.kv_set("retry:" + cache, True)
+            return None
+        db.kv_set(cache, cands)
+        return cands
+
+
+def _refresh_redev_job():
+    """Rotate failed districts behind unattempted districts. Never publish partial months."""
+    from realty_signal.services import complex_prefetch
+    targets = {ident["name"]: code for code, (ident, _) in complex_prefetch._targets().items()}
+    for k in db.kv_keys("redev_cand:"):
+        region = k.split(":", 1)[1]
+        code = _code_of(region)
+        if code and code.isdigit() and code[2:5] != "000":
+            targets.setdefault(region, code[:5])
+    cutoff = time.time() - 21 * 86400
+    pending = [r for r, code in targets.items() if (_code_of(r) or "")[:5] == code
+               and (db.kv_ts("redev_cand:" + r) or 0) < cutoff]
+    pending.sort(key=lambda r: db.kv_ts("attempt:redev:" + r) or 0)
+    completed = failed = 0
+    for region in pending[:3]:
+        db.kv_set("attempt:redev:" + region, True)
+        try:
+            result = _redev_candidates(region, background=True)
+        except Exception:
+            log.warning("재건축 후보 갱신 실패")
+            result = None
+        if result is None:
+            failed += 1
+        else:
+            completed += 1
+    state = {"ok": not failed, "targets": len(targets), "pending": len(pending) - completed,
+             "failed": failed, "completed": completed}
+    db.kv_set("health:redev_candidates", state)
+    return state
 
 
 def redev_candidates(region: str):
@@ -2155,7 +2211,9 @@ def redev_candidates(region: str):
     sig = _display_signal_map()
     cands = _redev_candidates(region)
     return {"region": region, "시그널": sig.get(region, "HELD"),
-            "cached": db_has_redev_cache(region), "candidates": cands}
+            "status": "ready" if cands is not None else "unavailable",
+            "collected_at": db.kv_ts(f"redev_cand:{region}"),
+            "cached": db_has_redev_cache(region), "candidates": cands or []}
 
 
 
@@ -2181,38 +2239,19 @@ def redev_warm(data: dict = Body(default={})):
             skipped.append(r)
             continue
         try:
-            _redev_candidates(r)
-            done.append(r)
+            if _redev_candidates(r) is not None:
+                done.append(r)
         except Exception as e:
             log.warning("warm %s 실패: %s", r, e)
     return {"warmed": done, "already_cached": skipped, "total": len(regions)}
 
 
 
-@lru_cache(maxsize=1)
-def _redev_progress():
-    """정비사업 추진경과(≈3만행) — SQLite(db.redev_progress) 우선, 없으면 수집·적재."""
-    from realty_signal import db
-    from realty_signal.ingest import redev as rd
-    if db.redev_count() > 0:
-        return db.redev_rows()
-    config.load_env()
-    key = config.seoul_key()
-    rows = rd.fetch_progress(key) if key else []
-    if rows:
-        db.redev_replace(rows)
-    return rows
-
-
 def redev_stages(region: str | None = None):
-    """정비사업 단계 현황 — 시군구별 현 단계 분포 + 단계 평균 소요기간."""
+    """The retired feed cannot establish the current stage. Leave the archive intact."""
     from realty_signal.ingest import redev as rd
-    sgg5 = None
-    if region:
-        code = _code_of(region)
-        sgg5 = code[:5] if (code and code.isdigit()) else None
-    return {"region": region or "서울 전체", **rd.stage_summary(_redev_progress(), sgg5)}
-
+    return {"region": region or "서울 전체", "status": "retired", "source_url": rd._STAGE_ARCHIVE,
+            "사업수": None, "단계분포": [], "평균소요": []}
 
 
 def geocode_ep(data: dict = Body(...)):

@@ -184,6 +184,8 @@ def freshness(request: Request):
     hanbang = getattr(app_api, "HANBANG_FILE", store.CACHE_DIR / "hanbang_general.json")
     from realty_signal.ingest.external import hank_snapshot
     auction = hank_snapshot()
+    zones = db.kv_get("health:redev_zones") or {}
+    candidates = db.kv_get("health:redev_candidates", max_age=7200) or {}
     sources = [
         {"key": "signal", "label": "시장 시그널 (KB 매매·전세·수급)", "asof": last_date,
          "ts": db.kv_ts("last_kb_fetch"), "cycle": "주 1회 자동 · 관측 지연 시 6시간마다 확인",
@@ -206,12 +208,14 @@ def freshness(request: Request):
          "cycle": "조회 시 6시간 단위",
          "note": "청약홈 갱신 실패 시 최대 7일 전 자료를 표시하며 5분 뒤부터 다시 조회합니다."},
         {"key": "redev", "label": "서울 정비구역", "ts": db.kv_ts("redev_zones"),
-         "max_age_seconds": 90 * 86400, "cycle": "조회 시 · 90일 캐시",
-         "last_refresh_ok": False if db.kv_get("redev_zones_retry", max_age=300) else None,
-         "note": "서울시 정비구역의 명칭·위치·면적입니다. 사업 단계는 별도로 확인하세요."},
+         "max_age_seconds": 90 * 86400, "cycle": "매주 자동 확인 · 최대 90일 보관",
+         "last_refresh_ok": False if db.kv_get("redev_zones_retry", max_age=300) else zones.get("ok"),
+         "note": (f"중복 제외 {zones['count']:,}건 · " if zones.get("count") else "") + "서울시 정비구역의 명칭·위치·면적입니다. 추진 단계는 서울시 정비사업 정보몽땅에서 확인하세요."},
         {"key": "redev_candidates", "label": "재건축 후보", "ts": db.kv_max_ts("redev_cand:"),
-         "max_age_seconds": 30 * 86400, "cycle": "지역별 30일 캐시",
-         "note": "가장 최근에 계산한 지역의 시각입니다. 사업 확정 여부와는 다릅니다."},
+         "max_age_seconds": 30 * 86400, "cycle": "3주마다 자동 계산 · 최대 30일 보관",
+         "last_refresh_ok": candidates.get("ok"),
+         "note": (f"갱신 대기 {candidates['pending']}곳 · " if candidates.get("pending") else "")
+                 + "가장 최근에 계산한 지역의 시각입니다. 사업 확정 여부와는 다릅니다."},
         {"key": "gongsi", "label": "공동주택 공시가격 조회", "ts": db.kv_max_ts("gongsi:"),
          "max_age_seconds": 90 * 86400, "cycle": "조회 시 · 90일 캐시",
          "note": "최근 조회 시각입니다. 공시 기준일과 다를 수 있습니다."},

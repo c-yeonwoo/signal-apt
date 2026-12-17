@@ -14,13 +14,13 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from http.client import HTTPException
 
-from realty_signal.auction import _norm, _recent_yms
+from realty_signal.auction import _norm
+from realty_signal.time_kst import today_kst, transaction_months
 
 _UPIS = "http://openapi.seoul.go.kr:8088"
 _RTMS = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
 _HDR = {"User-Agent": "Mozilla/5.0", "Accept": "*/*"}
 _PYEONG = 3.3058
-_NOW_Y = 2026
 
 
 def _zone_type(sclsf: str) -> str:
@@ -44,10 +44,11 @@ def _f(s) -> float:
         return 0.0
 
 
-def fetch_zones(seoul_key: str, limit: int = 3000) -> list[dict]:
+def fetch_zones(seoul_key: str, limit: int = 20000) -> list[dict]:
     """서울 정비구역(재건축/재개발/도시환경) + 재정비촉진(뉴타운) 목록. 구역명+위치 기준 최신 1건만."""
     seen: dict = {}
-    for ep, cap in (("upisRebuild", limit), ("upisNewtown", 1000)):
+    for ep, cap in (("upisRebuild", limit), ("upisNewtown", 5000)):
+        rejected = 0
         total = None
         pages = set()
         for start in range(1, cap + 1, 1000):
@@ -59,21 +60,21 @@ def fetch_zones(seoul_key: str, limit: int = 3000) -> list[dict]:
             except (OSError, HTTPException, ET.ParseError, ValueError, LookupError):
                 return []
             code = root.findtext(".//RESULT/CODE") or root.findtext("CODE")
-            if code == "INFO-200" and start == 1:
-                break
+            if code == "INFO-200":
+                return []
             if code and code != "INFO-000":
                 return []
             count = root.findtext("list_total_count")
             if not count or len(count.strip()) > 10 or not count.strip().isdecimal():
                 return []
             reported = int(count)
-            if reported > cap or (total is not None and total != reported):
+            if not reported or reported > cap or (total is not None and total != reported):
                 return []
             total = reported
             rows = list(root.iter("row"))
             if len(rows) != max(0, min(end, total) - start + 1):
                 return []
-            page = tuple((r.findtext("RGN_NM"), r.findtext("PSTN_NM")) for r in rows)
+            page = tuple((r.findtext("RPT_MNG_CD"), r.findtext("RGN_NM"), r.findtext("PSTN_NM")) for r in rows)
             if page in pages:
                 return []
             pages.add(page)
@@ -87,19 +88,23 @@ def fetch_zones(seoul_key: str, limit: int = 3000) -> list[dict]:
                     "면적": round(_f(r.findtext("AREA_CHG_AFTR")) or _f(r.findtext("AREA_EXS"))),
                 }
                 if not z["구역명"]:
-                    return []
+                    rejected += 1
+                    continue
                 seen[(z["구역명"], z["위치"])] = z
             if end >= total:
                 break
+        if not total or rejected > total // 20 or not seen:
+            return []
     return list(seen.values())
 
 
-def _trade_complexes(lawd5: str, key: str, months: int = 6) -> list[dict]:
+def _trade_complexes(lawd5: str, key: str, months: int = 6, *, background=False) -> list[dict]:
     """시군구 단지별 {단지명, 연식, 평단가, 지번} — 국토부 실거래 집계."""
     agg: dict = {}
-    for ym in _recent_yms(months):
-        from realty_signal.ingest.complex import _items
-        for it in _items(_RTMS, lawd5, key, ym):
+    from realty_signal.ingest.complex import _items, SourceUnavailable
+    window = transaction_months(months)
+    for ym in window:
+        for it in _items(_RTMS, lawd5, key, ym, background=background):
             nm = (it.findtext("aptNm") or "").strip()
             nn = _norm(nm)
             try:
@@ -108,14 +113,19 @@ def _trade_complexes(lawd5: str, key: str, months: int = 6) -> list[dict]:
             except (ValueError, AttributeError, TypeError):
                 continue
             by = int(it.findtext("buildYear")) if (it.findtext("buildYear") or "").isdigit() else None
-            if not nn or area <= 0:
+            if not nn or area <= 0 or amt <= 0:
                 continue
-            e = agg.setdefault(nn, {"name": nm, "prices": [], "by": by,
+            identity = (nn, it.findtext("aptSeq") or (it.findtext("umdCd"), it.findtext("bonbun"), it.findtext("bubun")))
+            e = agg.setdefault(identity, {"name": nm, "prices": [], "by": by,
                                     "jibun": (it.findtext("umdCd") or "", it.findtext("bonbun") or "",
                                               it.findtext("bubun") or "")})
             e["prices"].append(amt / (area / _PYEONG))
             if by:
                 e["by"] = by
+    if not agg:
+        raise SourceUnavailable("no_usable_trades")
+    if window != transaction_months(months):
+        raise SourceUnavailable("month_changed")
     return [{"단지명": e["name"], "연식": e["by"],
              "평단가": round(sum(e["prices"]) / len(e["prices"])), "지번": e["jibun"]}
             for e in agg.values() if e["prices"]]
@@ -133,57 +143,38 @@ def _score(age_y: int, vlrat: float | None, hh: int | None, pyeong: int, region_
             "_size": round(size * 100), "_loc": round(loc * 100)}
 
 
-def rebuild_candidates(lawd5: str, key: str, min_age: int = 28) -> list[dict]:
+def rebuild_candidates(lawd5: str, key: str, min_age: int = 28, *, background=False) -> list[dict]:
     """시군구 내 재건축 잠재력 단지 랭킹 (구축만). 건축물대장으로 용적률·세대수 보강."""
     from realty_signal.ingest.building import fetch_building
 
-    rows = _trade_complexes(lawd5, key)
+    from realty_signal import db
+    rows = _trade_complexes(lawd5, key, background=background)
+    year = today_kst().year
+    remaining = 2 if background else 12
     prices = sorted(r["평단가"] for r in rows if r["평단가"])
     region_med = prices[len(prices) // 2] if prices else 0
     out = []
     for r in rows:
-        if not r["연식"] or (_NOW_Y - r["연식"]) < min_age:   # 구축(28년+)만
+        if not r["연식"] or (year - r["연식"]) < min_age:   # 구축(28년+)만
             continue
         umd, bon, bub = r["지번"]
-        b = fetch_building(lawd5, umd, bon, bub, key) if bon else None
+        b = db.building_get(f"{lawd5}-{umd}-{bon}-{bub}") if bon else None
+        if bon and b is None and remaining:
+            remaining -= 1
+            b = fetch_building(lawd5, umd, bon, bub, key)
         vlrat = b["용적률"] if b else None
         hh = b["세대수"] if b else None
-        sc = _score(_NOW_Y - r["연식"], vlrat, hh, r["평단가"], region_med)
-        out.append({"단지명": r["단지명"], "연식": r["연식"], "연식년": _NOW_Y - r["연식"],
+        sc = _score(year - r["연식"], vlrat, hh, r["평단가"], region_med)
+        out.append({"단지명": r["단지명"], "연식": r["연식"], "연식년": year - r["연식"],
                     "평단가": r["평단가"], "용적률": vlrat, "세대수": hh, **sc})
     out.sort(key=lambda x: x["잠재력"], reverse=True)
     return out
 
 
-_SIDO5 = {"11": "서울"}  # BIZ_NO 앞 5자리=시군구코드
+# Seoul retired CleanupBussinessProgress. Never treat the archived rows as current.
+_STAGE_ARCHIVE = "https://cleanup.seoul.go.kr/cleanup/bsnssttus/lscrMainIndx.do"
 
 
-def fetch_progress(seoul_key: str, max_rows: int = 31000) -> list[dict]:
-    """정비사업 추진경과 — BIZ_NO별 단계·날짜 (CleanupBussinessProgress). 전수 페이징."""
-    out = []
-    for start in range(1, max_rows + 1, 1000):
-        end = start + 999
-        url = f"{_UPIS}/{seoul_key}/xml/CleanupBussinessProgress/{start}/{end}/"
-        try:
-            root = ET.fromstring(urllib.request.urlopen(  # noqa: S310
-                urllib.request.Request(url, headers=_HDR), timeout=30).read())
-        except Exception:
-            break
-        rows = list(root.iter("row"))
-        if not rows:
-            break
-        for r in rows:
-            biz = r.findtext("BIZ_NO") or ""
-            day = (r.findtext("DAY") or "").strip()
-            se = (r.findtext("SE_NM") or "").strip()
-            cd = (r.findtext("SE_CD") or "").strip()
-            if biz and se and day.isdigit() and len(day) == 8:
-                out.append({"biz": biz, "sgg5": biz.split("-")[0][:5], "단계": se,
-                            "cd": int(cd) if cd.isdigit() else 0, "day": day})
-    return out
-
-
-# 정비사업 단계 사다리 (SE_CD 오름차순 ≈ 진행 순서)
 _STAGE_ORDER = ["기본계획수립", "정비구역지정", "안전진단", "조합설립추진위원회승인", "조합설립인가",
                 "정비사업전문관리업자선정", "설계자선정", "사업시행인가", "시공자선정",
                 "관리처분인가", "이주", "철거업자선정", "철거신고", "착공신고",

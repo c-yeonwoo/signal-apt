@@ -101,3 +101,50 @@ def test_expired_zone_cache_is_not_reported_as_a_successful_empty_search(monkeyp
     assert api.redev_zones()["total"] is None
     assert calls == [1]
     assert db.kv_get("redev_zones") == [zone]
+
+
+def test_full_seoul_feed_stops_at_declared_page_counts(monkeypatch):
+    calls = []
+
+    def page(request, **kw):
+        source, start, end = request.full_url.rstrip("/").split("/")[-3:]
+        count = 6823 if source == "upisRebuild" else 699
+        calls.append((source, int(start)))
+        rows = "".join(f"<row><RGN_NM>{source}{i}</RGN_NM></row>"
+                       for i in range(int(start), min(int(end), count) + 1))
+        return BytesIO(f"<data><list_total_count>{count}</list_total_count>{rows}</data>".encode())
+
+    monkeypatch.setattr(redev.urllib.request, "urlopen", page)
+    assert len(redev.fetch_zones("test")) == 7522
+    assert len(calls) == 8
+    assert calls[-2:] == [("upisRebuild", 6001), ("upisNewtown", 1)]
+    assert api.redev_stages()["status"] == "retired"
+    assert api.redev_stages()["사업수"] is None
+
+
+def test_redev_job_keeps_previous_snapshot_and_bounds_attempts(monkeypatch):
+    from realty_signal.services import complex_prefetch
+    from realty_signal.ingest.complex import SourceUnavailable
+    codes = {f"지역{i}": f"1111{i}" for i in range(4)}
+    monkeypatch.setattr(complex_prefetch, "_targets", lambda: {
+        code: ({"name": r}, []) for r, code in codes.items()})
+    monkeypatch.setattr(api, "_code_of", codes.get)
+    monkeypatch.setattr(api.config, "public_data_key", lambda: "test")
+    db.kv_set("redev_cand:지역0", [{"이전": True}])
+    with db.conn() as con:
+        con.execute("UPDATE kv SET ts=1 WHERE k='redev_cand:지역0'")
+
+    def collect(code, key, *, background):
+        assert background
+        if code == "11110":
+            raise SourceUnavailable("incomplete")
+        return []
+
+    monkeypatch.setattr(redev, "rebuild_candidates", collect)
+    result = api._refresh_redev_job()
+    assert not result["ok"] and result["pending"] == 2 and result["completed"] == 2
+    assert db.kv_ts("redev_cand:지역0") == 1
+    assert db.kv_get("redev_cand:지역0") == [{"이전": True}]
+    assert db.kv_get("redev_cand:지역3") is None
+    api._refresh_redev_job()
+    assert db.kv_get("redev_cand:지역3") == []
