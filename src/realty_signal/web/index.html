@@ -1732,7 +1732,7 @@
       <button type="button" class="chip" id="laUrgentQuick" aria-pressed="false" title="공급사가 급매로 표시한 매물만 봅니다. 가격 우위 판정은 리포트에서 확인하세요." onclick="setLaSaleFilter(_laSaleFilter==='urgent'?'all':'urgent')">급매</button>
       <button type="button" class="chip" id="laEvidenceQuick" aria-pressed="false" title="같은 면적·인근 층 실거래와 수집 호가 양쪽에서 낮은 가격이 확인된 매물" onclick="setLaSaleFilter(_laSaleFilter==='evidence'?'all':'evidence')">가격차 후보</button>
       <span id="laPriceQuick" style="display:none;align-items:center;gap:4px;max-width:100%">
-        <button type="button" class="chip on" id="laPriceQuickLabel" onclick="toggleLaMore(true)"></button>
+        <button type="button" class="chip on" id="laPriceQuickLabel" onclick="toggleLaMore(true)"><span id="laPriceKind"></span> <span id="laPriceRange"></span></button>
         <button type="button" class="chip" aria-label="가격 필터 해제" onclick="resetLaPrice()">×</button>
       </span>
       <button type="button" class="chip" onclick="SignalV2.openDiscovery('',listingRegionKeys())">맞춤 찾기</button>
@@ -1768,7 +1768,7 @@
           <option value="price_desc">가격 높은순</option>
         </select></span>
       <div id="laPriceFilter" style="display:none;align-items:center;gap:12px;flex-wrap:wrap;flex:1;min-width:240px">
-        <span style="font-size:var(--type-meta);color:var(--dim);white-space:nowrap">가격 <b id="laPriceLabel" style="color:var(--txt)"></b></span>
+        <span style="font-size:var(--type-meta);color:var(--dim);overflow-wrap:anywhere">가격 <b id="laPriceLabel" style="color:var(--txt)"></b></span>
         <div style="position:relative;flex:1;min-width:180px;height:22px">
           <div style="position:absolute;top:9px;left:0;right:0;height:4px;background:var(--line);border-radius:2px"></div>
           <div id="laPriceFill" style="position:absolute;top:9px;height:4px;background:var(--accent);border-radius:2px"></div>
@@ -5391,16 +5391,18 @@ function drawLaPrice(){
   const {lo,hi,min,max}=_laPrice, span=hi>lo?hi-lo:1;
   const fill=document.getElementById('laPriceFill');
   fill.style.left=(min-lo)/span*100+'%'; fill.style.width=(max-min)/span*100+'%';
-  const top = _laPrice.unbounded ? `${formatManwon(hi)}+` : formatManwon(max);
+  const amount=value=>formatManwon(value).replace(' ', '\u00a0');
+  const range=amount(min)+' ~ '+(_laPrice.unbounded?amount(hi)+'+':amount(max));
   _laPrice.unknownCount=_laData.filter(x=>(_laPrice.mode!=='budget'||_SALE_TYPES.includes(x['유형']))
     && !(Number.isFinite(Number(x['총액']))&&Number(x['총액'])>0)).length;
-  document.getElementById('laPriceLabel').textContent=_laPrice.active?`${formatManwon(min)} ~ ${top}`:'전체 가격';
+  document.getElementById('laPriceLabel').textContent=_laPrice.active?range:'전체 가격';
   document.getElementById('laPriceNote').textContent=_laPrice.unknownCount?
     `가격 미상 ${_laPrice.unknownCount}건 ${_laPrice.active?'제외':'포함'}`:'';
   document.getElementById('laPriceReset').style.display=_laPrice.active?'inline-block':'none';
   document.getElementById('laBudgetReset').style.display=_laBudgetRange() && _laPrice.mode!=='budget'?'inline-block':'none';
   document.getElementById('laPriceQuick').style.display=_laPrice.active?'inline-flex':'none';
-  document.getElementById('laPriceQuickLabel').textContent=`${_laPrice.mode==='budget'?'매매 예산 ±10%':'가격'} · ${formatManwon(min)} ~ ${top}`;
+  document.getElementById('laPriceKind').textContent=_laPrice.mode==='budget'?'매매 예산 ±10%':'가격';
+  document.getElementById('laPriceRange').textContent=range;
 }
 async function loadAllListings(){
   _laInitSel(); renderListingFocus(); renderLaTypeChips(); renderMtFilter('laMtFilter', renderAllListings);
@@ -5982,7 +5984,12 @@ async function selectMsRow(mapId, i){
     listEl.querySelectorAll('.ms-row').forEach(r=>{ r.classList.remove('sel'); r.setAttribute('aria-expanded','false'); });
     if(det&&det.classList.contains('ms-detail')){
       det.innerHTML=st.opt.detail(st.items[i]); det.style.display='block';
-      row.classList.add('sel'); row.setAttribute('aria-expanded','true'); row.scrollIntoView({block:'nearest',behavior:'smooth'});
+      row.classList.add('sel'); row.setAttribute('aria-expanded','true');
+      if(mapId==='laMap'&&det.querySelector('[data-report-key]')){
+        // Include the selected row when revealing the action in a nested scrolling list.
+        det.style.scrollMarginTop=(row.offsetHeight+8)+'px';
+        det.scrollIntoView({block:'nearest',behavior:'instant'});
+      }else row.scrollIntoView({block:'nearest',behavior:'smooth'});
       if(typeof hydrateTxCosts==='function') hydrateTxCosts(det);
       const it=st.items[i];
       if(it&&typeof track==='function') track('listing_detail_open',{kind:it['유형'],region:it['지역'],name:it['단지명']});

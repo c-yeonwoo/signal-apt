@@ -81,7 +81,9 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #listingFocus { align-items:center; flex-wrap:wrap; gap:4px 8px; }
 #listingFocus b { color:var(--txt); font-size:15px; }
 #listingFocus .chip { font-size:14px; min-height:44px; padding-inline:10px; }
-#laPriceQuickLabel { word-break:keep-all; font-variant-numeric:tabular-nums; }
+#laPriceQuickLabel { flex-wrap:wrap; gap:2px 10px; word-break:keep-all; font-variant-numeric:tabular-nums; }
+#laPriceRange { min-width:0; font-weight:650; }
+#laList .ms-detail { scroll-margin-bottom:12px; }
 #view-all .la-toolbar { margin-bottom:6px; gap:6px; }
 #view-all #laTypeChips { gap:2px; padding:3px; border:0; background:var(--bg); border-radius:12px; margin-right:8px; }
 #laTypeChips .chip.on { color:var(--panel); background:var(--txt); }
