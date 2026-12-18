@@ -409,3 +409,31 @@ def test_different_dong_or_partial_name_never_compares():
     assert property_analysis.build(row(동="상계동"), data)["price"]["상태"] == "보류"
     assert property_analysis.build(row(동="하계동"), data)["price"]["상태"] == "관측비교"
     assert property_analysis.build(row(), dict(data, exact_name=False))["price"]["상태"] == "보류"
+
+
+@pytest.mark.parametrize("listed,observed,matched", [
+    ("남양읍", "남양읍 남양리", True), ("봉담읍", "봉담읍 와우리", True),
+    ("비봉면", "비봉면  양노리", True), ("봉담읍", "봉담읍", True),
+    ("신남양읍", "남양읍 남양리", False), ("남양읍", "신남양읍 남양리", False),
+    ("남양읍", "남양읍 남양동", False), ("남양읍", "남양읍 남양리 1", False),
+    ("상계동", "상계동 다른리", False), ("봉담읍 수영리", "봉담읍 와우리", False),
+])
+def test_exact_township_can_have_a_more_precise_official_village(listed, observed, matched):
+    data = dict(detail(), trade_dong=observed, exact_name=True)
+    result = property_analysis.build(row(동=listed), data)["price"]
+    assert (result["상태"] == "관측비교") is matched
+    assert property_analysis.build(row(동=listed), dict(data, exact_name=False))["price"]["상태"] == "보류"
+
+
+def test_checked_district_without_exact_home_is_distinct_from_no_source():
+    from realty_signal.ingest import complex as cx
+    source = row()
+    assert "준비되지" in listing_prices.attach([source])[0]["price_comparison"]["이유"]
+    book = {"schema_version": cx.SCHEMA_VERSION, "code": "11350", "through_month": today_kst().strftime("%Y-%m"),
+            "homes": {}}
+    db.kv_set(cx.listing_prices_key("11350"), book)
+    price = listing_prices.attach([source])[0]["price_comparison"]
+    assert "같은 단지로 확인된 거래" in price["이유"] and price["중앙값"] is None
+    assert property_analysis.build(source, {"status":"unavailable"})["price"] == price
+    db.kv_set(cx.listing_prices_key("11350"), {**book, "through_month":"2001-01"})
+    assert "준비되지" in listing_prices.attach([source])[0]["price_comparison"]["이유"]
