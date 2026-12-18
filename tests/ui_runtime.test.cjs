@@ -1707,10 +1707,12 @@ test('address checks and different floor plans stay explicit on cards, coverage 
   assert.match(ctx.listingPriceSummary(p),/지번이 달라요/);
   assert.doesNotMatch(ctx.listingPriceSummary(p),/범위 아래|범위 위/);
   assert.match(ctx.listingPriceCoverage([{source:'hanbang',유형:'일반매물',price_comparison:p}]),/주소 재확인 1건/);
+  p.sparse.prefix_differs=true;
+  assert.match(ctx.listingPriceSummary(p),/앞부분이 달라요/);
   delete p.sparse.address_check;
   for(const [support,note] of [['upper',/7층/],['adjacent_size',/10%/],['pooled',/20%/],
-      ['corroborated',/60%, 40%/],['near_floor',/3층/]]) {
-    Object.assign(p.sparse,{support,anchor_month:'2026-05',anchor_m2:59.98,peer_min_m2:52,peer_max_m2:52});
+      ['corroborated',/60%, 40%/],['near_floor',/3층/],['tower_check',/같은 동/],['floor_check',/위아래 5층/]]) {
+    Object.assign(p.sparse,{support,anchor_month:'2026-05',anchor_m2:59.98,peer_min_m2:52,peer_max_m2:52,floor_distance:5,check_count:6});
     assert.match(ctx.adjustmentDetails(p,{}),note);
     assert.doesNotMatch(ctx.adjustmentDetails(p,{}),/undefined/);
   }

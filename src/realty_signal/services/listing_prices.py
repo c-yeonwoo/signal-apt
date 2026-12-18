@@ -258,6 +258,26 @@ def _range_index(book, registry):
     return index
 
 
+def _signature_match(areas, observed):
+    """One-to-one matches at ±0.01 m², preserving segments and distinct types."""
+    near = set()
+    for size in observed:
+        options = [s for s in (size-1, size, size+1) if s in areas and price_adjustment._close_area(size, s)]
+        if len(options) == 1:
+            near.add(options[0])
+    return near | areas.intersection(observed)
+
+
+def _distinctive_suffix(name, dong, index):
+    # A project prefix can change. Never drop a phase number or a block
+    # letter. Count every suffix collision before considering the sizes.
+    if len(name) < 8 or not all("가" <= ch <= "힣" for ch in name):
+        return set()
+    return {seq for (locality, label), seqs in index.items()
+            if locality == dong and len(label) >= 8 and all("가" <= ch <= "힣" for ch in label)
+            and label[-7:] == name[-7:] for seq in seqs}
+
+
 def _range_candidate(row, previous, book, primary, indexes):
     """Alternative address evidence can justify a labelled range only, never an observed price."""
     if (not _provider_id(row) or not row.get("동") or row.get("동출처") == "직접 입력"
@@ -287,6 +307,10 @@ def _range_candidate(row, previous, book, primary, indexes):
         alias = complex_identity.parcel_alias(row["단지명"], registry[token][1], dong)
         if alias:
             choices = {seq}
+    suffix = False
+    if not choices and not token and len(row["_observed_sizes"]) >= 4:
+        choices = _distinctive_suffix(name, dong, indexes["names"])
+        suffix = True
     if len(choices) != 1:
         return None
     seq = next(iter(choices))
@@ -315,27 +339,36 @@ def _range_candidate(row, previous, book, primary, indexes):
     exact = name == complex_identity.comparison_name(home["단지명"])
     # With just one observed size require both public sources to agree
     # on the full name, vintage, and an exact size with repeated sales.
-    registry_only = len(overlap) < 2
+    precise = _signature_match(areas, row["_observed_sizes"])
+    rounded = (exact and len(name) >= 6 and len(precise) >= 2 and (official or not token)
+               and any(abs(a-size) <= 1 and price_adjustment._close_area(size, a) for a in precise))
+    if suffix and (len(overlap) < 4 or size not in overlap or record
+                   or len({a//100 for a in overlap}) < 2):
+        return None
+    registry_only = len(overlap) < 2 and not rounded
     if registry_only and not (exact and len(name) >= 6 and official and size in overlap
                               and sum(a == size for a, _ in sales) >= 3):
         return None
     if len(years) != 1 or None in years:
         return None
-    if size not in areas and not (exact and (len(overlap) >= 3 or official) and
+    if size not in areas and not rounded and not (exact and (len(overlap) >= 3 or official) and
                                   any(price_adjustment._close_area(size, a) for a in areas)):
         return None
     if record and (years != {int(record[2][:4])} or (not alias and complex_identity.comparison_name(record[1]) != name)):
         return None
-    if token and token != lot and not record:
+    if token and token != lot and not record and not (
+            exact and len(name) >= 7 and len(overlap) >= 4 and size in overlap
+            and len({a//100 for a in overlap}) >= 2):
         return None
-    if not exact and (not official or (token != lot and not complex_identity.compatible_names(
+    if not exact and not suffix and (not official or (token != lot and not complex_identity.compatible_names(
             row["단지명"], home["단지명"]))):
         return None
     return {**home, "schema_version": book["schema_version"], "through_month": book["through_month"],
             "district_code": book["code"], "available_months": book["available_months"],
             "history_months": book["history_months"], "price_only": True, "range_only": True,
             "identity_status": "single_observed", "match_method": "area_signature",
-            "registry_only": registry_only,
+            "registry_only": registry_only, "prefix_differs": suffix,
+            "rounded_signature": rounded and (size not in overlap or len(overlap) < 2),
             "alternative_address": "missing" if not token else "different" if token != lot else "alias",
             "verified_seq": False, "exact_name": False}
 

@@ -535,3 +535,31 @@ def test_single_observed_area_needs_repeated_transactions_and_two_public_names(m
     assert assess(row)["price"]["sparse"]["registry_name"]
     registry[ad()["_parcel_key"]][1] = "상계센트럴2단지"
     assert "sparse" not in assess(row)["price"]
+
+
+def test_signature_rounding_is_unique_and_never_crosses_a_size_boundary():
+    match = listing_prices._signature_match
+    assert match({5302, 5997, 8498}, (5301, 5998, 8498)) == {5302, 5997, 8498}
+    assert match({5997, 5999}, (5998,)) == set()
+    assert match({5997}, (5996, 5997, 5998)) == {5997}
+    assert not match({6000, 8500}, (6001, 8501))
+
+
+def test_prefix_candidate_requires_unique_suffix_and_four_sizes_across_types(monkeypatch):
+    from realty_signal.services import parcel_registry, price_adjustment
+    factors = {m[:4]+"-"+m[4:]: 1.0 for m in transaction_months(24)}
+    monkeypatch.setattr(price_adjustment, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    monkeypatch.setattr(parcel_registry, "index", lambda: (parcel_registry.today_kst(), {}))
+    name = "중앙센트럴아름다운숲"
+    row = {**ad(name), "_parcel_key": None}
+    sales = [trade(age, area=area, name="공원센트럴아름다운숲") for area in ("59.97", "73.01", "84.81", "84.92")
+             for age in (1, 3, 5)]
+    publish(sales, 24)
+    row["_observed_sizes"] = (5997, 7301, 8481)
+    assert not assess(row)["price"].get("sparse")
+    row["_observed_sizes"] += (8492,)
+    band = assess(row)["price"]["sparse"]
+    assert band["prefix_differs"] and band["address_check"] == "missing"
+    assert not assess({**row, "단지명": name+"1단지"})["price"].get("sparse")
+    publish(sales + [trade(1, name="강변센트럴아름다운숲", seq="11350-73", lot="13")], 24)
+    assert not assess(row)["price"].get("sparse")
