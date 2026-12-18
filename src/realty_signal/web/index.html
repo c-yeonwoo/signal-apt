@@ -5401,6 +5401,7 @@ function _laApplyResponse(types,d){
   _laAccessDenied=info.private_access===false && [..._laSel].some(t=>['일반매물','급매','찐매물'].includes(t));
   _laStatusNote=[d.asof?(_laData.some(x=>listingRegionSignal(x)?.previous)?'직전 지역 신호 · KB '+d.asof+' 기준':'지역 신호 기준 '+d.asof):'',
     _laAccessDenied?'지정된 개인 계정만 이용 가능':'',
+    info.private_access===true && info.summary_only_sources?.length?'일부 지역은 단지 요약만 제공돼 개별 광고 확인이 어려워요.':'',
     info.presale_refresh_failed?'청약홈 갱신 실패. 청약 달력에서 마지막 확인일을 보세요.':''].filter(Boolean).join(' · ');
   const sourceWarning=document.getElementById('laSourceWarning');
   sourceWarning.style.display=info.private_access===true && info.general_refresh_failed===true?'flex':'none';
@@ -5477,6 +5478,7 @@ function _laRevalidate(types,old){
       d.meta?.confirmed_budget!==old.meta?.confirmed_budget || d.meta?.budget_manwon!==old.meta?.budget_manwon ||
       d.meta?.presale_refresh_failed!==old.meta?.presale_refresh_failed ||
       d.meta?.general_refresh_failed!==old.meta?.general_refresh_failed ||
+      JSON.stringify(d.meta?.summary_only_sources)!==JSON.stringify(old.meta?.summary_only_sources) ||
       JSON.stringify(d.meta?.general_scope)!==JSON.stringify(old.meta?.general_scope);
     _laCache.set(types,{at:Date.now(),data:changed?d:old});
     if(changed && _laCurrentTypes===types && [..._laSel].join(',')===types && document.body.classList.contains('tab-all'))
@@ -5876,12 +5878,15 @@ function renderAllListings(){
     if(!_laCurrentTypes){
       message.textContent='매물을 불러오지 못했어요.';
       button.textContent='다시 시도';button.onclick=loadAllListings;
-    }else if(eligible.length&&!visibleCount){
+    }else if(eligible.length){
       message.textContent=(_laPrice.mode==='budget'?'예산 ±10%':'선택한 가격 범위')+'에 맞는 매물이 없어요.';
       button.textContent='가격 제한 없이 '+eligible.length.toLocaleString()+'건 보기';
       button.onclick=resetLaPrice;
     }else if(visibleCount){
-      message.textContent=(previous?'직전 지역 신호 기준으로 ':'')+'현재 조건에 맞는 매수·강력매수 지역 매물이 없어요.';
+      const covered=new Set(candidates.filter(_laPricePass).map(x=>listingRegionSignal(x)?.region_id).filter(Boolean));
+      message.textContent=covered.size
+        ? (previous?'직전 신호 기준으로 ':'')+'현재 조건에서 지역 신호가 확인된 '+covered.size+'곳 중 매수·강력매수 지역이 없어요.'
+        : '현재 조건에서 매수·강력매수 신호를 확인한 매물이 없어요.';
       button.textContent='매수 필터 해제 · '+visibleCount.toLocaleString('ko-KR')+'건 보기';
       button.onclick=()=>{setListingBuyOnly(false);buyButton.focus({preventScroll:true});};
     }else if(_laSaleFilter==='evidence' && _SALE_TYPES.some(t=>_laSel?.has(t)) && !_laAccessDenied){
@@ -5937,7 +5942,7 @@ function renderAllListings(){
     },
     coord:x=>(x['유형']!=='청약'&&x['lat']&&x['lng'])?[x['lat'],x['lng']]:null,
     notice:x=>x['유형']==='청약'?x.ref:null,
-    geoq:x=>x['유형']==='청약'?null:`${x['지역']||''} ${x['단지명']||''}`,
+    geoq:x=>x['유형']==='청약'||x.location_conflict?null:`${x['지역']||''} ${x['단지명']||''}`,
     regionOf:x=>x['지역'],
     color:x=>_LA_COLOR[x['유형']]||'#94a3b8',
     pinPrice:x=>_SALE_TYPES.includes(x['유형'])&&x.key&&!x.stale&&!x.source_conflict&&

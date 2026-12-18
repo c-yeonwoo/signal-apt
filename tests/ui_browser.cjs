@@ -1834,13 +1834,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       });
       _laApplyResponse(types,{...original,asof,listings:fresh});
       const current=snapshot();
-      _laApplyResponse(types,{...original,asof,listings:fresh.slice(0,2)});
+      _laApplyResponse(types,{...original,asof,listings:fresh.slice(0,2),
+        meta:{...original.meta,private_access:true,summary_only_sources:['급매']}});
+      const scopeStatus=document.getElementById('laStatus').textContent;
       const emptyText=document.getElementById('laEmpty').innerText;
       document.querySelector('#laEmpty button').click();
       const reset=snapshot();
       _laBuyOnly=oldBuy;
       _laApplyResponse(types,original);
-      return {before,waiting,raw,raced,current,emptyText,reset,otherMenu};
+      return {before,waiting,raw,raced,current,emptyText,scopeStatus,reset,otherMenu};
     });
     assert.equal(rollover.before.count,'2건');
     assert.equal(rollover.waiting.pressed,'true');
@@ -1855,6 +1857,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.doesNotMatch(rollover.current.labels,/직전/);
     assert.match(rollover.current.labels,/KB 2026-10-05 기준/);
     assert.match(rollover.emptyText,/매수 필터 해제 · 2건 보기/);
+    assert.match(rollover.emptyText,/지역 신호가 확인된 1곳/);
+    assert.match(rollover.scopeStatus,/단지 요약만 제공/);
     assert.equal(rollover.reset.pressed,'false');
     assert.equal(rollover.reset.keys.length,2);
     const scopedSignals=await page.evaluate(()=>{

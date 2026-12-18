@@ -103,6 +103,16 @@ def test_fetch_market_with_status_keeps_source_error_distinct_from_empty_rows():
     assert error and "TimeoutError" in error
 
 
+def test_summary_without_ads_is_not_an_observed_zero_or_an_individual_price():
+    group = {"apt_list": {"market_object_count": 2, "is_urgent": True,
+                          "summary": {"urgent_count": 1}}, "market_data": []}
+    with patch.object(baroezip.urllib.request, "urlopen", return_value=_fake_response({"data": [group]})):
+        assert baroezip.fetch_market_with_status(1, 2, 3, 4) == ([], baroezip.SUMMARY_ONLY)
+    group["apt_list"] = {"market_object_count": 0}
+    with patch.object(baroezip.urllib.request, "urlopen", return_value=_fake_response({"data": [group]})):
+        assert baroezip.fetch_market_with_status(1, 2, 3, 4) == ([], None)
+
+
 def test_listing_timing_certified_status_is_not_price_bonus():
     from realty_signal.signals.timing import listing_timing
     r = listing_timing("찐매물", {"급매갭": -10}, "BUY", "B", asof="2026-07-14")

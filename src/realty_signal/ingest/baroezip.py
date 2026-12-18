@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 _URL = "https://baroezip.com/api/apartment/spatialmarket"
+SUMMARY_ONLY = "단지 요약만 제공되어 개별 광고를 확인할 수 없음"
 _HDR = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
         "Accept": "application/json"}
 
@@ -67,12 +68,18 @@ def fetch_market_with_status(lat1: float, lng1: float, lat2: float, lng2: float,
 
     out = []
     eligible = 0
+    summary_only = False
     for grp in data:
         if (not isinstance(grp, dict) or not isinstance(grp.get("market_data"), list)
                 or not isinstance(grp.get("apt_list") or {}, dict)
                 or any(not isinstance(item, dict) for item in grp["market_data"])):
             return [], "단지별 매물 응답 형식 오류"
         al = grp.get("apt_list", {}) or {}
+        # The spatial feed can report inventory counts while withholding every
+        # individual ad. A complex total is neither an asking price nor a listing.
+        if not grp["market_data"] and (al.get("market_object_count") or al.get("is_urgent")
+                                       or al.get("has_certified")):
+            summary_only = True
         has_cert = bool(al.get("has_certified"))
         for m in grp.get("market_data", []) or []:
             if m.get("trade_type") not in (None, "", "trade"):
@@ -101,6 +108,8 @@ def fetch_market_with_status(lat1: float, lng1: float, lat2: float, lng2: float,
                 "lng": al.get("longitude") or m.get("longitude"),
                 "naver_id": m.get("original"),               # 네이버 매물 id
             }))
+    if summary_only and not out:
+        return [], SUMMARY_ONLY
     if eligible and not out:
         return [], "매매 호가 누락"
     return out, None

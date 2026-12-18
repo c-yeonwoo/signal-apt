@@ -32,6 +32,8 @@ def record_scan(previous, status):
     if incomplete:
         misses = min(4, _count(previous.get("consecutive_misses")) + 1)
         result.update(consecutive_misses=misses, retry_at=attempt + (1, 2, 4, 6)[misses-1] * 3600)
+        if partial and _count(status.get("summary_only_regions")) == partial:
+            result["retry_at"] = attempt + DAY
     history = previous.get("attempts")
     attempts = [entry for entry in history if isinstance(entry, list) and len(entry) == 2
                 and _timestamp(entry[0]) and attempt - 7 * DAY <= entry[0] < attempt
