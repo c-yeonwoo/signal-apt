@@ -1695,3 +1695,21 @@ test('long history shows size conversion, age, band width and separate registry 
   assert.doesNotMatch(ctx.listingPriceCoverage([row],{...history,eligible:1}),/대기|한도/);
   assert.doesNotMatch(ctx.listingPriceCoverage([row],{...history,pause:'sensitive'}),/sensitive|한도/);
 });
+
+test('report separates complex trends and registered towers from layout asking samples', () => {
+  const ctx=reportFunctions();
+  vm.runInContext(signalV2.slice(signalV2.indexOf('function askingHistory('),
+    signalV2.indexOf('function listingBudgetSummary(')),ctx);
+  const price={상태:'보류',입력층:10,sparse:{area_m2:59.97,count:3,low:44000,high:61000,weighted:true,
+    trend_pairs:3,trend_pp:-1.4,trend_months:24,same_tower_count:2,months:12,width_pct:16,index_date:'2026-12-14'}};
+  const text=ctx.adjustmentDetails(price,{});
+  assert.match(text,/같은 동으로 확인된 2건.*1.7배/);
+  assert.match(text,/75%.*-1.4%p/);
+  assert.doesNotMatch(text,/80%|서로 다른 달|거래의 중앙값/);
+  assert.equal(ctx.adjustmentDetails(price,{stale:true}),'');
+  const item={direction:'남동',supply_m2:82.12,rooms:3,asking_comparison:{상태:'관측비교',표본수:10,
+    중앙값:51200,호가차이율:6,layout_peers:{표본수:4,중앙값:50000,호가차이율:-3}}};
+  assert.match(ctx.listingSourcePriceFacts(item),/남동향.*방 3개.*82.12㎡[\s\S]*광고 4건[\s\S]*3% 낮아요/);
+  assert.doesNotMatch(ctx.listingSourcePriceFacts({...item,source_conflict:true}),/남동향/);
+  assert.doesNotMatch(ctx.listingSourcePriceFacts({...item,rooms:null}),/남동향/);
+});

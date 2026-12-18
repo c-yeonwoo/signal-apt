@@ -25,7 +25,7 @@ from realty_signal.time_kst import KST
 MONTHS = [shift_month("202509", i) for i in range(14)]
 
 
-def load(paths, kb, asof, *, identity=False, provisional=None, start=None):
+def load(paths, kb, asof, *, identity=False, provisional=None, start=None, towers=False):
     """Deduplicate overlapping archives by source identity, not sale attributes."""
     months = list(MONTHS)
     if start:
@@ -76,6 +76,11 @@ def load(paths, kb, asof, *, identity=False, provisional=None, start=None):
                         group, (day, floor, price) = trade
                         loc = (node.findtext("umdNm"), node.findtext("jibun"))
                         names = {"name": node.findtext("aptNm")} if identity else {}
+                        if towers:
+                            from realty_signal.services.complex_identity import building_key, parcel_key
+                            tower = building_key(parcel_key(code, *loc), node.findtext("aptDong"))
+                            if tower:
+                                names.update(tower=tower, registered=(node.findtext("rgstDate") or "").strip())
                         data[group + loc].append((day, {**names, "층": floor, "가격": price, "준공연도": group[3],
                             "거래월": day.strftime("%Y-%m"), "area100": area_hundredths(node.findtext("excluUseAr"))}))
     return data, len(complete)

@@ -154,3 +154,52 @@ def test_extended_band_size_and_time_safeguards():
     assert high["width_pct"] == 18 and (high["low"]+high["high"])/2 == 128000
     ratios["2025-01"] = 1.46
     assert not calc(rows)
+
+
+def test_local_band_uses_comparable_repeat_sizes_and_registered_towers_only():
+    def row(month, price, size=5998, tower=None):
+        return dict(거래월=month, 층=8, 가격=price, area100=size, 준공연도=2010, tower=tower)
+
+    rows = [row("2026-10", 100000, tower="a"), row("2025-08", 95000, tower="b")]
+    other = [row("2026-09", 130000, 8499), row("2026-08", 131000, 8499),
+             row("2025-10", 131000, 8499), row("2025-09", 132000, 8499)]
+    ratios = {r["거래월"]: 1.03 if r["거래월"].startswith("2026") else 1.15 for r in rows + other}
+
+    def band(data, tower=None):
+        return adj.local_band(data, 59.98, 8, TODAY, 24, ("2026-12-14", ratios), tower=tower)
+
+    plain = band(rows)
+    assert plain["same_tower_count"] == 0 and "trend_pp" not in plain
+    assert band(rows, "b")["same_tower_count"] == 1
+    assert band(rows, "b")["low"] > plain["low"]
+    assert band(rows, "missing") == plain
+    adjusted = band(rows + other, "a")
+    assert adjusted["trend_pp"] < 0 and adjusted["count"] == 2
+    assert adjusted["low"] < band(rows, "a")["low"]
+    assert "tower" not in adjusted and "price" not in adjusted
+    assert band(rows + [dict(r, 준공연도=2001) for r in other]) == plain
+    assert band(rows + [dict(r, 거래월="2027-01") for r in other]) == plain
+    assert not band([rows[0], dict(rows[1], 가격=45000)])
+
+
+def test_single_month_rescue_requires_recent_distinct_floors_and_exact_sizes():
+    row = dict(거래월="2026-10", 층=8, 가격=80000, area100=5998, 준공연도=2010)
+    factors = ("2026-12-14", {"2026-10": 1., "2026-06": 1.})
+    def rescue(rows):
+        return adj.local_band(rows, 59.98, 8, TODAY, 24, factors)
+
+    assert not rescue([row]) and not rescue([row, row])
+    assert rescue([row, dict(row, 층=9)])["count"] == 2
+    for change in ({"가격": 60000}, {"area100": 5999}, {"준공연도": 2012}, {"층": 0}):
+        assert not rescue([row, {**row, "층": 9, **change}])
+    assert not rescue([dict(row, 거래월="2026-06", 층=f) for f in (8, 9)])
+
+
+def test_replay_masks_registration_on_or_after_cutoff(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from scripts.audit.history_sales import _known
+    day = date(2026, 8, 1)
+    sale = date(2026, 4, 10)
+    for stamp in ("", "26.03.01", "26.08.01", "26.12.01", "26.04.31"):
+        assert _known(dict(tower="abc", registered=stamp), sale, day)["tower"] is None
+    assert _known(dict(tower="abc", registered="26.07.31"), sale, day)["tower"] == "abc"

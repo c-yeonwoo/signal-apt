@@ -175,6 +175,7 @@ def comparison_evidence(trades: list[dict], *, asof: date | None = None, months=
             "층미상건수": len(usable) - len(floors), "층미통제": True,
             "층별표본": [{"층": t.get("floor"), "가격": t["amt"], "거래월": t["ym"],
                       "준공연도": t.get("built"),
+                      **({"tower": t["tower"]} if t.get("tower") else {}),
                       **({"area100": area_hundredths(t["area"])} if t.get("area") else {})}
                      for t in usable],
             "거래유형미상건수": unknown,
@@ -243,7 +244,7 @@ def aggregate_many(trades, rents, names, *, through=None):
     return results
 
 
-def _aggregate(apt_name, trade_items, rent_items, *, comparison_months=6):
+def _aggregate(apt_name, trade_items, rent_items, *, comparison_months=6, tower_keys=None):
     identities = {(it.findtext("aptSeq") or "").strip() for it in trade_items}
     identities.discard("")
     addresses = {((it.findtext("umdNm") or "").strip(), (it.findtext("jibun") or "").strip())
@@ -272,6 +273,7 @@ def _aggregate(apt_name, trade_items, rent_items, *, comparison_months=6):
         if not month or not month[:4].isdigit() or not 1900 <= built <= int(month[:4]):
             built = None
         trades.append({"built": built, "ym": month, "day": _day_of(it), "area": area, "amt": amt,
+                       "tower": tower_keys.get(it) if tower_keys else None,
                        "floor": floor, "dealing": (it.findtext("dealingGbn") or "").strip(),
                        "pyeong": round(area / _PYEONG), "ppy": amt / (area / _PYEONG)})
     rents: list[dict] = []

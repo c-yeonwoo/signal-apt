@@ -684,3 +684,29 @@ def test_disclosed_building_number_is_internal_only_and_never_inferred_from_unit
     ci.mark_parcels([row], "11350", {"1": "51-2"})
     assert "_building_no" not in row
     assert row["_building_key"] == ci.building_key(row["_parcel_key"], "102동")
+
+
+def test_layout_peers_separate_from_transactions_and_exclude_self_and_duplicates():
+    from realty_signal.services import listing_prices
+    def ad(i, **changes):
+        item = hanbang.normalize(_raw(i, drcNm="남동", splyArea=112.4, **changes))
+        return dict(ref=item, source="hanbang", 유형="일반매물", 지역코드="11350", 지역식별상태="matched",
+                    price_kind="asking", 총액=50000+i*1000)
+    a = ad(1)
+    rest = [ad(2), ad(3), ad(4), ad(4), ad(5, drcCd="03"), ad(6), ad(7), ad(8)]
+    rest[4]["ref"]["방향"] = "남"
+    rest[5]["ref"]["방수"] = 2
+    rest[6]["ref"]["공급면적"] = 112.41
+    rest[7]["stale"] = True
+    def check(group):
+        return listing_prices._attach_asking_comparison([a], [a, *group])[0]["asking_comparison"]
+    result = check(rest)
+    assert result["표본수"] == 6
+    assert result["layout_peers"]["표본수"] == 3 and result["layout_peers"]["중앙값"] == 53000
+    assert "layout_peers" not in check(rest[1:])
+    assert "layout_peers" not in check([dict(x, location_conflict=True) for x in rest])
+    assert property_analysis.snapshot(a)["direction"] == "남동"
+    assert property_analysis.snapshot(a)["supply_m2"] == 112.4
+    for bad in (84.5, 222, True, "junk", "nan"):
+        assert hanbang.normalize(_raw(splyArea=bad))["공급면적"] is None
+    assert hanbang.normalize(_raw(drcNm="연락처"))["방향"] is None
