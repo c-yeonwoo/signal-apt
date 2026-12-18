@@ -406,7 +406,9 @@ def test_registry_match_requires_identical_title_address_and_approval(monkeypatc
 
 
 def test_index_unique_lots_and_shared_boundaries():
-    from scripts.data.kapt_index import build
+    from pathlib import Path
+    from runpy import run_path
+    build = run_path(str(Path(__file__).resolve().parents[1] / "scripts/data/kapt_index.py"))["build"]
     def item(kid, lot, name):
         return ("서울특별시", "노원구", None, "상계동", kid, name, "아파트",
                 f"서울특별시 노원구 상계동 {lot} {name}", "", "", "분양", "20100801", "", "2", "120.0")
