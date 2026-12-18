@@ -52,7 +52,23 @@ def test_one_supplier_id_with_conflicting_parcels_disables_identity_and_peer_pri
     publish([trade(i) for i in range(3)])
     row = {**ad(), "_parcel_conflict": True, "price_kind": "asking"}
     assert listing_prices._asking_group(row) is None
-    assert assess(row)["price"]["evidence_status"] == "ambiguous"
+    price = assess(row)["price"]
+    assert price["evidence_status"] == "ambiguous" and "한방" in price["이유"]
+
+
+def test_held_identity_distinguishes_different_parcel_from_unresolved_parcel_and_id():
+    records = [trade(i) for i in range(3)]
+    row = ad("상계센트럴1단지", lot="52")
+    for extra, message in [
+        ([], "지번이 달라요"),
+        ([trade(1, seq="11350-88", lot="52", name="상계센트럴2단지")], "단지번호가 달라요"),
+        ([trade(1, seq="11350-88", lot="52", name="상계센트럴2단지"),
+          trade(2, seq="11350-89", lot="52", name="상계센트럴3단지")], "구분하기 어려워요"),
+    ]:
+        publish(records + extra)
+        price = assess(row)["price"]
+        assert price["evidence_status"] == "ambiguous" and message in price["이유"]
+        assert price["중앙값"] is None and price["호가차이율"] is None
 
 
 def test_eup_requires_same_village_and_proper_lot():

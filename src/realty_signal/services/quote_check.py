@@ -153,8 +153,13 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
 
     from realty_signal.ingest.complex import SCHEMA_VERSION
     if ambiguous_identity(detail):
-        return {**hold("같은 이름에 여러 단지나 주소가 있어 거래를 합치지 않았습니다."),
-                "evidence_status": "ambiguous"}
+        reason = {
+            "provider_conflict": "한방의 같은 단지번호에 서로 다른 주소나 단지명이 있어요.",
+            "parcel_unresolved": "이 지번의 거래가 어느 단지에 속하는지 구분하기 어려워요.",
+            "name_id_conflict": "단지명으로 찾은 단지번호와 주소로 찾은 단지번호가 달라요.",
+            "parcel_mismatch": "단지명은 같지만 매물과 국토부 실거래의 지번이 달라요.",
+        }.get(detail.get("identity_reason"), "같은 이름에 여러 단지나 주소가 있어 거래를 합치지 않았습니다.")
+        return {**hold(reason), "evidence_status": "ambiguous"}
     if detail.get("through_month") and detail["through_month"] != today_kst().strftime("%Y-%m"):
         return hold("이번 달 실거래가 갱신되면 비교할 수 있습니다.")
     if detail.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:

@@ -122,8 +122,8 @@
         diff > 0 ? `비슷한 조건의 최근 거래보다 ${diff.toLocaleString('ko-KR',{maximumFractionDigits:1})}% 높아요` : '비슷한 조건의 최근 거래와 비슷해요';
       return `<b>${esc(verdict)}</b>`;
     }
-    const ref = price?.전체층참고;
-    if (price?.상태==='보류' && ref?.건수>=3 && ref.최저>0 && ref.최고>=ref.최저) {
+    const ref = listingFloorReference(price);
+    if (ref) {
       return `<b>같은 면적 전체 층은 ${money(ref.최저)} ~ ${money(ref.최고)}</b>
         <p class="v2-muted">최근 6개월 · ${esc(ref.건수)}건 · ${esc(ref.층범위?.[0])}~${esc(ref.층범위?.[1])}층. 비슷한 층의 거래가 부족해 호가 차이는 계산하지 않았어요.</p>`;
     }
@@ -136,6 +136,17 @@
       : price?.['이유'] || '같은 단지·면적의 최근 거래가 확인되지 않았습니다.';
     return `<b>${esc(heading)}</b><p class="v2-muted">${esc(reason)}</p>
       ${refreshable ? '<button type="button" class="btn" id="v2RefreshTrades">실거래 다시 확인</button><p id="v2RefreshTradesStatus" class="v2-muted" role="status"></p>' : ''}`;
+  }
+
+  function listingFloorReference(price) {
+    const ref = price?.전체층참고;
+    return price?.상태 === '보류' && ref?.건수 >= 3 && ref.최저 > 0 && ref.최고 >= ref.최저 ? ref : null;
+  }
+
+  function listingPriceHeading(price) {
+    if (listingFloorReference(price)) return '최근 6개월 전체 층 거래 범위';
+    if (!listingTradeSampleReady(price)) return '실거래 비교 근거';
+    return price.비교개월 > 6 ? '호가와 과거 거래 비교' : '호가, 최근 거래와 비교하면?';
   }
 
   function listingTradeSampleReady(price) {
@@ -587,7 +598,7 @@
           <div class="v2-answer"><span class="v2-answer-label">02 · 권리·현금</span><h4>확인 전 판단 보류</h4>
             <p class="v2-muted">법원 서류와 점유·인수 권리, 잔금 자금 확인 전에는 권리 안전성·필요 현금·입찰가를 판단할 수 없습니다.</p></div></div></section>`
         : `<section id="lrPrice" class="v2-report-section lr-price-section" aria-label="가격 비교" tabindex="-1">
-          <h3>${price.비교개월>6?'호가와 과거 거래 비교':'호가, 최근 거래와 비교하면?'}</h3>
+          <h3>${listingPriceHeading(price)}</h3>
           <div class="lr-verdict">${item.source_conflict
             ? '<b>원천별 호가가 달라 확인이 필요해요</b><p class="v2-muted">현재 판매 가격을 확인하기 전에는 가격 차이를 계산하지 않습니다.</p>'
             : listingPriceSummary(price, report.partial_failures, item.stale)}</div>
