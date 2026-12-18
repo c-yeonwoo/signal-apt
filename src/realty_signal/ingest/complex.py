@@ -28,10 +28,12 @@ class SourceUnavailable(RuntimeError):
     pass
 
 
-def _items_parallel(base: str, lawd5: str, key: str, yms: list[str], *, background=False) -> list:
+def _items_parallel(base: str, lawd5: str, key: str, yms: list[str], *, background=False, cache_only=False) -> list:
     """여러 월(ym)의 실거래를 병렬 조회 — 순차 36콜(수십초)을 몇 초로 단축."""
     out: list = []
     def load(ym):
+        if cache_only:
+            return _items(base, lawd5, key, ym, background=True, cache_only=True)
         if background:
             return _items(base, lawd5, key, ym, background=True)
         return _items(base, lawd5, key, ym)
@@ -52,9 +54,9 @@ def _items_parallel(base: str, lawd5: str, key: str, yms: list[str], *, backgrou
     return out
 
 
-def _items(base: str, lawd5: str, key: str, ym: str, *, background=False) -> list:
+def _items(base: str, lawd5: str, key: str, ym: str, *, background=False, cache_only=False) -> list:
     from realty_signal.ingest.transaction_source import fetch_items
-    result = fetch_items(base, lawd5, key, ym, background=background)
+    result = fetch_items(base, lawd5, key, ym, background=background, cache_only=cache_only)
     if result["status"] != "ok":
         raise SourceUnavailable(result["error"])
     from realty_signal.ingest.transaction_source import cancelled

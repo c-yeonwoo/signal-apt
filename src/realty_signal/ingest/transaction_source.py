@@ -22,6 +22,7 @@ from realty_signal import db, jsonx
 _LOCKS = [threading.Lock() for _ in range(64)]
 _NETWORK = threading.BoundedSemaphore(4)
 SCHEMA_VERSION = "molit-v2"
+PREFETCH_DAILY_LIMIT = 600
 
 
 def cancelled(item):
@@ -40,6 +41,26 @@ def _quota_key(key):
 def room_for_prefetch():
     # Leave space for user records, SQLite WAL and backups on the small volume.
     return shutil.disk_usage(db.DB.parent).free > 96 * 1024**2
+
+
+def _reserved(used, runs, limit):
+    return runs >= PREFETCH_DAILY_LIMIT or used >= limit // 2
+
+
+def prefetch_pause(key):
+    """A read-only indication for the inventory owner. Never disclose key or counters."""
+    if not key:
+        return None
+    if not room_for_prefetch():
+        return "storage"
+    block = _quota_key(key)
+    calls = block.replace(":blocked:", ":calls:")
+    background = block.replace(":blocked:", ":prefetch:")
+    counts = db.kv_get_many([block, calls, background], max_age=86400)
+    if counts.get(block) or _reserved(int(counts.get(calls, 0)), int(counts.get(background, 0)),
+                                      int(os.getenv("MOLIT_DAILY_REQUEST_LIMIT", "9500"))):
+        return "daily_limit"
+    return None
 
 
 def _claim_request(key, *, background=False):
@@ -62,7 +83,7 @@ def _claim_request(key, *, background=False):
             bg_counter = counter.replace(":calls:", ":prefetch:")
             row = c.execute("SELECT v FROM kv WHERE k=?", (bg_counter,)).fetchone()
             runs = int(jsonx.loads(row[0])) if row else 0
-            if runs >= 600 or used >= limit // 2:
+            if _reserved(used, runs, limit):
                 return False
             c.execute("INSERT OR REPLACE INTO kv VALUES(?,?,?)",
                       (bg_counter, str(runs+1), int(time.time())))
@@ -117,7 +138,7 @@ def _read_month(cached, identity, ym):
     return {**cached, "items": [ET.fromstring(x) for x in cached["items"]], "cached": True}
 
 
-def fetch_items(base, lawd, key, ym, *, timeout=12, background=False):
+def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only=False):
     if not (str(lawd).isdigit() and len(str(lawd)) == 5 and str(ym).isdigit() and len(str(ym)) == 6):
         return {"status": "failed", "items": [], "error": "invalid_identity"}
     identity = sha256(f"{SCHEMA_VERSION}:{base}:{lawd}:{ym}".encode()).hexdigest()
@@ -133,6 +154,8 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False):
             # Never convert a corrupt or incomplete month into zero transactions.
             broken_revision = cached.get("revision") if isinstance(cached, dict) else None
             cached = None
+        if cache_only:
+            return {"status": "failed", "items": [], "error": "cache_miss"}
         failure = db.kv_get(ckey+":error", max_age=30)
         if failure:
             return {"status": "failed", "items": [], "error": failure}

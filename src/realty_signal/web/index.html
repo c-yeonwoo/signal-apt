@@ -5403,7 +5403,7 @@ function _laViewKey(types){
     _laPrice?.min,_laPrice?.max,_laPrice?.active,_laPrice?.unbounded,_laPrice?.mode,_laSaleFilter,document.getElementById('laShowPast')?.checked]);
 }
 let _laDisplayed=null, _canChooseSale=false;
-function listingPriceCoverage(rows){
+function listingPriceCoverage(rows,history){
   let total=0,raw=0,adjusted=0,ranges=0,joined=0,blended=0,rounded=0,extended=0,older=0,similar=0,verified=0;
   const fullHistory=new Set();
   for(const row of rows){
@@ -5428,9 +5428,21 @@ function listingPriceCoverage(rows){
   }
   if(!total) return '';
   const n=x=>x.toLocaleString('ko-KR'), priced=raw+adjusted+ranges;
+  let historyNote=fullHistory.size?` / 24개월 조회 ${n(fullHistory.size)}개 지역`:'';
+  if(Number.isInteger(history?.eligible)&&history.eligible>=fullHistory.size&&history.eligible<=1000){
+    const pending=history.eligible-fullHistory.size;
+    historyNote=` / 24개월 조회 ${n(fullHistory.size)}개 지역`;
+    if(pending){
+      historyNote+=` · ${n(pending)}곳 추가 이력 대기`;
+      if(history.pause==='daily_limit')historyNote+=' (오늘 자동 수집 한도 도달 · 내일 재시도)';
+      else if(history.pause==='storage')historyNote+=' (저장 공간 확인 필요)';
+    }
+    if(Number.isInteger(history.new_districts)&&history.new_districts>0&&history.new_districts<=1000)
+      historyNote+=` · 신설 ${n(history.new_districts)}곳은 구 신설 이후만 조회`;
+  }
   return `필터 적용 전 일반매물 ${n(total)}건 중 ${n(priced)}건(${(100*priced/total).toFixed(2)}%)에 가격 근거가 있어요. `+
     `실거래 비교 ${n(raw)}건 · 보정 참고가만 ${n(adjusted)}건 · 추정 범위만 ${n(ranges)}건 · 보류 ${n(total-priced)}건`+
-    (fullHistory.size?` / 24개월 조회 ${n(fullHistory.size)}개 지역`:'')+
+    historyNote+
     (extended?` / 추가 범위 ${n(extended)}건 중 1년 초과 이력 사용 ${n(older)}건 · 유사 면적 ${n(similar)}건(중복 가능)`:'')+
     (verified?` / K-apt·건축물대장 대조 일치 ${n(verified)}건(가격 제공 여부와 별도)`:'')+
     (joined?` / 단지명과 세부 면적으로 추가 확인한 ${n(joined)}건 포함`:'')+
@@ -5504,7 +5516,7 @@ function _laApplyResponse(types,d){
     summary.textContent=warnings.join(' · ')||'수집 범위';
     detail.textContent=scopeNote.textContent;
     scopeNote.replaceChildren(summary,detail);
-    const coverage=listingPriceCoverage(_laData);
+    const coverage=listingPriceCoverage(_laData,scope.history);
     if(coverage){
       const prices=document.createElement('div');
       prices.textContent=coverage;
