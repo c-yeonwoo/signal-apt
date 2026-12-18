@@ -721,6 +721,10 @@ test('general listing status distinguishes personal-only, source failure, and li
   const text = ctx.generalStatusText({state:'partial',listings:[{}],regions:['노원구'],
     last_success_at:1,refresh:{limited_regions:['노원구'],failed_requests:0}});
   assert.match(text, /전체 매물 아님/);
+  const complete = ctx.generalStatusText({state:'ready',listings:[{}],regions:['성남시 수정구'],
+    refresh:{zero_price_excluded:1,interrupted_regions:[]}});
+  assert.match(complete, /호가 0원 광고 1건 제외/);
+  assert.doesNotMatch(complete, /일부 수집|실패/);
 });
 
 test('general listings reuse the same-day map and explicit refresh bypasses cache', async () => {
@@ -733,7 +737,10 @@ test('general listings reuse the same-day map and explicit refresh bypasses cach
       return nodes.get(id);
     }},
     fetch: async url => {calls.push(url); return {ok:true, json:async()=>({state:'ready', listings:[{단지명:'시험단지'}], regions:['노원구']})};},
-    generalStatusText: () => '1건', mapSplit: () => calls.push('render'),
+    generalStatusText: () => '1건', mapSplit: (_list,_map,_rows,opt) => {
+      assert.equal(opt.geoq({지역:'노원구',단지명:'시험단지',location_conflict:true}), null);
+      calls.push('render');
+    },
   });
   vm.runInContext(extract('async function loadGeneralListings(', 'async function refreshGeneralListings('), ctx);
   await ctx.loadGeneralListings();

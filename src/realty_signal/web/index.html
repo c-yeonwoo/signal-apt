@@ -1977,7 +1977,7 @@
 
 <div id="view-general" style="display:none">
   <h2 class="page-head">일반 아파트 매매 <span class="pill">한방 · 개인용</span></h2>
-  <p class="page-sub">관심지역·관심단지 소재지 최대 16곳과 매수·강력매수 지역의 최신 매물을 매일 확인해요. 추가 지역은 시군구별 최대 180건이에요.</p>
+  <p class="page-sub">관심지역·관심단지 소재지 최대 16곳과 매수·강력매수 지역을 매일 조회해요. 시군구당 최대 1,080건까지 볼 수 있어요.</p>
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
     <button class="btn" id="hbRefreshBtn" onclick="refreshGeneralListings()">일반매물 다시 수집</button>
     <span id="hbStatus" style="color:var(--dim);font-size:var(--type-meta)"></span>
@@ -5166,6 +5166,8 @@ function generalStatusText(data){
   let s=`${n}건 · 조회 대상 ${(data.regions||[]).length}곳 · ${data.last_success_at?new Date(data.last_success_at*1000).toLocaleDateString('ko-KR'):'시점 미확인'} 수집`;
   if(r.limited_regions?.length) s+=` · 페이지 제한 ${r.limited_regions.length}곳(전체 매물 아님)`;
   if(r.failed_requests) s+=` · 실패 ${r.failed_requests}곳`;
+  if(r.interrupted_regions?.length) s+=` · 일부 수집 ${r.interrupted_regions.length}곳`;
+  if(r.zero_price_excluded>0) s+=` · 호가 0원 광고 ${r.zero_price_excluded}건 제외`;
   if(data.stale || data.state==='stale_failed') s+=' · 지난 결과';
   if(r.error) s+=' · '+r.error;
   return s;
@@ -5194,9 +5196,9 @@ async function loadGeneralListings(force=false){
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${watchBtn(m['hanbang_id']?'일반매물:'+m['hanbang_id']:null)}${reportBtn(m['hanbang_id']?'일반매물:'+m['hanbang_id']:null)}${cxBtn(m['단지명'],m['지역'])}
         <a class="btn" href="https://m.karhanbang.com/mptl/main2" target="_blank" rel="noopener noreferrer">한방 열기 ↗</a></div>`,
     coord:m=>(m['lat']&&m['lng'])?[m['lat'],m['lng']]:null,
-    geoq:m=>`${m['지역']||''} ${m['단지명']||''}`, regionOf:m=>m['지역'],
+    geoq:m=>m.location_conflict?null:`${m['지역']||''} ${m['단지명']||''}`, regionOf:m=>m['지역'],
     popupKind:'일반매물', popupPrice:m=>m['호가'],
-    label:m=>`<b>${esc(m['단지명'])}</b><br>${_eok(m['호가'])} · 전용 ${m['전용면적']||'–'}㎡`,
+    label:m=>`<b>${esc(m['단지명'])}</b><br>${_eok(m['호가'])} · 전용 ${m['전용면적']||'–'}㎡${m.location_source==='kakao_complex'?' · 단지 대표 위치':''}`,
   });
 }
 async function refreshGeneralListings(){
@@ -5446,6 +5448,7 @@ function _laApplyResponse(types,d){
     if(scopeCount(scope.interrupted_regions)) scopeReasons.push(scope.interrupted_regions+'곳 일부 수집');
     if(Number.isInteger(scope.skipped_listings)&&scope.skipped_listings>0)
       scopeReasons.push('필수 정보 누락 '+scope.skipped_listings+'건 제외');
+    if(scopeCount(scope.zero_price_excluded)) scopeReasons.push('호가 0원 광고 '+scope.zero_price_excluded+'건 제외');
     if(scopeCount(scope.page_limited_regions)) scopeReasons.push(`${scope.page_limited_regions}곳 페이지 제한`);
   }
   scopeNote.style.display=scopeReasons.length?'block':'none';
@@ -5455,8 +5458,9 @@ function _laApplyResponse(types,d){
     scope.max_pages*scope.page_size:0;
   const buyLimit=scopeCount(scope.buy_only_regions)&&scopeCount(scope.buy_max_pages)&&pageLimit?
     scope.buy_max_pages*scope.page_size:0;
-  if(buyLimit&&scopeReasons.length)scopeReasons.push('매수 지역 추가 '+scope.buy_only_regions+'곳 · 지역당 최대 '+buyLimit+'건');
-  scopeNote.textContent=scopeReasons.join(' · ')+(pageLimit&&!buyLimit&&scopeCount(scope.page_limited_regions)&&scopeReasons.length?
+  if(buyLimit&&scopeReasons.length)scopeReasons.push('매수 지역 추가 '+scope.buy_only_regions+'곳'+
+    (buyLimit!==pageLimit?' · 추가 지역당 최대 '+buyLimit.toLocaleString('ko-KR')+'건':''));
+  scopeNote.textContent=scopeReasons.join(' · ')+(pageLimit&&(!buyLimit||buyLimit===pageLimit)&&scopeCount(scope.page_limited_regions)&&scopeReasons.length?
     ' (지역당 최대 '+pageLimit.toLocaleString('ko-KR')+'건)':'')
     +(scope.retry_scheduled&&scopeReasons.length?' · 자동 재시도 예정':'');
   }
@@ -5967,6 +5971,7 @@ function renderAllListings(){
       return `${facts}
         ${!kb&&x['시그널']==='HELD'&&_SALE_TYPES.includes(x['유형'])?`<div class="la-detail-hint">${esc(market)}</div>`:''}
         ${caseNo}
+        ${x.location_source==='kakao_complex'?'<div class="la-detail-hint">단지 대표 위치 기준</div>':x.location_conflict?'<div class="la-detail-hint">주소와 좌표가 달라 지도 표시를 보류했어요.</div>':''}
         <div class="la-detail-actions">${action}</div>`;
     },
     coord:x=>(x['유형']!=='청약'&&x['lat']&&x['lng'])?[x['lat'],x['lng']]:null,
@@ -6003,7 +6008,7 @@ function renderAllListings(){
     label:x=>{
       const head='<b>'+esc(x['단지명'])+'</b>';
       const facts=_SALE_TYPES.includes(x['유형']) ? _laRowPrice(x)+'<div>'+esc(_laAddress(x))+'</div>'+
-        '<div class="map-source">'+esc(_laSourceLabel(x))+(_laAdNote(x)?' · '+esc(_laAdNote(x)):'')+'</div>' : '<br>'+esc(x['유형'])+' · '+
+        '<div class="map-source">'+esc(_laSourceLabel(x))+(x.location_source==='kakao_complex'?' · 단지 대표 위치':'')+(_laAdNote(x)?' · '+esc(_laAdNote(x)):'')+'</div>' : '<br>'+esc(x['유형'])+' · '+
         (x['유형']==='청약'?esc(x['지표값']||'공고 확인'):_eok(x['총액']));
       return head+facts+listingSignalHtml(x);
     },
@@ -6619,7 +6624,8 @@ function plotPins(mapId, items, coords, opt, opts){
     const loc=st.noticePoints?.[i];
     const place=loc?'<br>'+esc(loc.address)+'<br><b>'+(loc.precision==='area'?'지역 중심 · 사업지 위치 미확인':loc.precision==='site'?'LH 사업지 안내 위치':'공고 주소 기준')+'</b>':'';
     const lbl=opt.label(it)+place+(isfb?`<br><span style="color:#94a3b8;font-size:11px">※ 위치 근사</span>`:'');
-    const popup=multi?`<b>${esc(it['단지명']||'매물 묶음')}</b> · ${group.length}개 매물<br><span class="map-group-caption">같은 이름과 위치의 광고입니다. 매물을 선택하세요.</span>
+    const complexPoint=multi&&group.some(j=>items[j].location_source==='kakao_complex');
+    const popup=multi?`<b>${esc(it['단지명']||'매물 묶음')}</b> · ${group.length}개 매물${complexPoint?' · 단지 대표 위치':''}<br><span class="map-group-caption">같은 이름과 위치의 광고입니다. 매물을 선택하세요.</span>
       ${opt.groupSignal?.(group.map(j=>items[j]))||''}
       ${group.slice(0,8).map(j=>{const item=items[j], price=opt.popupPrice?opt.popupPrice(item):item['총액'];
         const quote=opt.popupQuote?.(item);

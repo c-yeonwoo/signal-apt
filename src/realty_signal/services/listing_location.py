@@ -24,7 +24,7 @@ _FAILURE_SECONDS = 60
 def cached_build(row: dict, profile: dict | None = None, entrance: dict | None = None,
                  *, uid: int | None = None) -> dict:
     profile = profile or {}
-    identity = [uid, row.get("key"), row.get("fetched_at"), row.get("lat"), row.get("lng"),
+    identity = [uid, row.get("key"), row.get("fetched_at"), row.get("lat"), row.get("lng"), row.get("location_source"),
                 entrance, [profile.get(k) for k in ("직장", "직장lat", "직장lng")], bool(config.kakao_key())]
     key = sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
     now = time.monotonic()
@@ -67,6 +67,9 @@ def build(row: dict, profile: dict | None = None, entrance: dict | None = None) 
     origin_source = "user_marked_candidate" if selected else "listing_point"
     origin_note = ("내가 지도에서 지정한 출입구 후보 기준입니다. 실제 출입구·보행 가능 여부는 현장에서 확인하세요."
                    if selected else "매물 표시 좌표 기준이며 아파트 출입구와 목적지 출입구가 검증되지 않았습니다.")
+    if not selected and listing["location_quality"] == "complex_point_unverified_entrance":
+        origin_source = "complex_point"
+        origin_note = "단지 대표 위치 기준입니다. 실제 동과 출입구에 따라 거리가 달라질 수 있어요."
     missing = {"status": "unverified", "reason": "표시 좌표가 없어 위치를 판정하지 않았습니다."}
     if not point:
         return {"listing": listing, "mobility": missing, "school": missing,

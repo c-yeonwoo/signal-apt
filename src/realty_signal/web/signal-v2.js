@@ -99,6 +99,7 @@
     const link = (href, label, note) => `<a class="v2-field-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><b>${esc(label)} ↗</b><small>${esc(note)}</small></a>`;
     return `<section class="v2-field-check" aria-label="${auction ? '위치와 주변 환경 확인' : '사진 거리뷰 후기 현장 확인'}">
       <h3>${auction ? '위치와 주변 환경 확인' : '사진·거리뷰·후기 확인'}</h3>
+      ${item.location_quality === 'complex_point_unverified_entrance' ? '<p class="v2-muted">지도는 단지 대표 위치를 표시해요. 실제 동과 출입구에 따라 거리가 달라질 수 있어요.</p>' : ''}
       <div class="v2-field-grid">
         ${link(naver, auction ? '네이버 지도' : naverNo ? '네이버 부동산' : '네이버 검색', auction ? '위치 참고 · 사건·권리 정보 아님' : naverNo ? '단지 매물·사진' : '단지명으로 매물·사진 찾기')}
         ${!auction && query ? link(`https://map.naver.com/p/search/${encodeURIComponent(query)}`, '네이버 지도', '거리뷰·주변 환경') : ''}

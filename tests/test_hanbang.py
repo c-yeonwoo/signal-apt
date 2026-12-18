@@ -3,10 +3,13 @@
 import json
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from realty_signal import api, auth, db
-from realty_signal.ingest import hanbang
+from realty_signal.ingest import hanbang, kakao_places
+from realty_signal.ingest.hanbang_location import ComplexLocator
+from realty_signal.services import property_analysis
 
 
 def _raw(source_id=1, **overrides):
@@ -136,7 +139,7 @@ def test_favorite_complexes_select_regions_and_drop_other_names(monkeypatch):
     assert api._hanbang_regions() == ["노원구"]
     monkeypatch.setattr(api, "_sido_of", lambda region: "서울")
     monkeypatch.setattr(api, "_signal_map", lambda: {"노원구": "BUY"})
-    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_: (
+    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_, parcels: (
         [hanbang.normalize(_raw(1)), hanbang.normalize(_raw(2, hsmpNm="다른단지\\n서울 노원구 상계동"))],
         {"ok": True, "source_sgg": "노원구", "source_ctpv": "서울특별시", "complete": True}))
     rows, status = api._hanbang_scan_with_status(
@@ -162,7 +165,7 @@ def test_scan_rejects_cross_province_same_named_district(monkeypatch):
     monkeypatch.setattr(api, "_bundled_centroids", lambda: {"중구": [37.56, 126.99]})
     monkeypatch.setattr(api, "_sido_of", lambda region: "서울")
     monkeypatch.setattr(api, "_signal_map", lambda: {"중구": "BUY"})
-    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_: (
+    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_, parcels: (
         [hanbang.normalize(_raw(sggNm="중구"))],
         {"ok": True, "source_sgg": "중구", "source_ctpv": "인천광역시", "complete": True}))
     rows, status = api._hanbang_scan_with_status(["중구"])
@@ -174,9 +177,9 @@ def test_scan_recovers_from_coordinate_endpoint_failure_via_exact_named_region(m
     monkeypatch.setattr(api, "_bundled_centroids", lambda: {"노원구": [37.6, 127.1]})
     monkeypatch.setattr(api, "_sido_of", lambda region: "서울")
     monkeypatch.setattr(api, "_signal_map", lambda: {})
-    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_: (
+    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_, parcels: (
         [], {"ok": False, "phase": "location", "error": "ValueError: 원천 code -500"}))
-    monkeypatch.setattr(hanbang, "fetch_named_region_with_status", lambda sido, region: (
+    monkeypatch.setattr(hanbang, "fetch_named_region_with_status", lambda sido, region, *, parcels: (
         [hanbang.normalize(_raw())],
         {"ok": True, "source_sgg": "노원구", "source_ctpv": "서울특별시", "complete": True}))
     rows, status = api._hanbang_scan_with_status(["노원구"])
@@ -189,7 +192,7 @@ def test_scan_does_not_retry_named_lookup_after_listing_endpoint_failure(monkeyp
     monkeypatch.setattr(api, "_bundled_centroids", lambda: {"노원구": [37.6, 127.1]})
     monkeypatch.setattr(api, "_sido_of", lambda region: "서울")
     monkeypatch.setattr(api, "_signal_map", lambda: {})
-    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_: (
+    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_, parcels: (
         [], {"ok": False, "phase": "list", "error": "TimeoutError: 목록 지연"}))
     def unexpected_lookup(*_):
         raise AssertionError("목록 장애에 이름 조회를 재시도하면 안 됩니다")
@@ -202,7 +205,7 @@ def test_scan_drops_neighborhood_when_embedded_city_disagrees(monkeypatch):
     monkeypatch.setattr(api, "_bundled_centroids", lambda: {"노원구": [37.6, 127.1]})
     monkeypatch.setattr(api, "_sido_of", lambda region: "서울")
     monkeypatch.setattr(api, "_signal_map", lambda: {})
-    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_: (
+    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_, parcels: (
         [hanbang.normalize(_raw(hsmpNm="상계주공\\n인천 노원구 상계동"))],
         {"ok": True, "source_sgg": "노원구", "source_ctpv": "서울특별시", "complete": True}))
     rows, _ = api._hanbang_scan_with_status(["노원구"])
@@ -214,7 +217,7 @@ def test_scan_rejects_mixed_source_district_without_claiming_empty_success(monke
     monkeypatch.setattr(api, "_bundled_centroids", lambda: {"중구": [37.56, 126.99]})
     monkeypatch.setattr(api, "_sido_of", lambda region: "서울")
     monkeypatch.setattr(api, "_signal_map", lambda: {"중구": "BUY"})
-    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_: (
+    monkeypatch.setattr(hanbang, "fetch_region_with_status", lambda *_, parcels: (
         [hanbang.normalize(_raw(1, sggNm="중구")),
          hanbang.normalize(_raw(2, sggNm="동구"))],
         {"ok": True, "source_sgg": "중구", "source_ctpv": "서울특별시", "complete": True}))
@@ -341,7 +344,7 @@ def test_owner_region_and_coded_complex_expand_to_other_asks_only_for_owner(tmp_
     monkeypatch.setattr(api, "_bundled_centroids", lambda: {"노원구": [1, 1], "강남구": [2, 2], "금천구": [3, 3]})
     monkeypatch.setattr(api, "_sido_of", lambda _: "서울")
     monkeypatch.setattr(api, "_signal_map", lambda: {})
-    def fetch(lat, _lng):
+    def fetch(lat, _lng, *, parcels):
         region = {1: "노원구", 2: "강남구"}[lat]
         return [hanbang.normalize(_raw(lat, hsmpNm="다른단지", sggNm=region))], {
             "ok": True, "source_sgg": region, "source_ctpv": "서울특별시", "complete": False}
@@ -441,6 +444,133 @@ def test_mixed_quality_page_keeps_following_pages_and_marks_incomplete(monkeypat
     assert status["interrupted"] and not status["complete"] and status["skipped"] == 1
 
 
+def test_buy_scan_reaches_later_budget_ads_and_excludes_only_explicit_zero(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "HANBANG_FILE", tmp_path / "general.json")
+    monkeypatch.setattr(api, "_hanbang_scope", lambda: (["성남시 수정구"], ["성남시 수정구"]))
+    monkeypatch.setattr(api, "_bundled_centroids", lambda: {})
+    monkeypatch.setattr(api, "_sido_of", lambda region: "경기")
+    monkeypatch.setattr(api, "_signal_map", lambda: {"성남시 수정구": "BUY"})
+    monkeypatch.setattr(api, "_record_listing_price_history", lambda *_: None)
+    monkeypatch.setattr(hanbang.time, "sleep", lambda _: None)
+    pages = []
+
+    def request(path, payload=None):
+        if not payload:
+            return {"data": {"ctpvCdPk": 1, "sggCdPk": 2, "ctpvNm": "경기도", "sggNm": "성남시 수정구"}}
+        page = payload["page"]["page"]
+        pages.append(page)
+        assert payload["dlngList"] == [{"types": ["A1"], "trdeMinAmt": 0}]
+        items = [_raw(i, sggNm="성남시 수정구", hsmpNm="테스트", trdeAmt=85000 if i <= 180 else 49000)
+                 for i in range((page-1)*90+1, min(page*90, 181)+1)]
+        if page == 2:
+            items[2].update(trdeAmt=0, prvuseArea=0.0)
+        return {"data": {"items": items}}
+
+    monkeypatch.setattr(hanbang, "_request", request)
+    result = api.hanbang_refresh({})
+    scan = result["scan"]
+    assert pages == [1, 2, 3] and result["count"] == 180
+    assert scan["complete_regions"] == ["성남시 수정구"] and scan["zero_price_excluded"] == 1
+    assert not scan["interrupted_regions"] and not scan["skipped_listings"] and not scan["limited_regions"]
+    assert not api._radar_refresh_status(api.HANBANG_FILE).get("retry_at")
+    assert "zero_price_ids" not in scan and "_withdrawn" not in scan
+    rows = api._hanbang_verified_rows()
+    assert [r["hanbang_id"] for r in rows if r["호가"] <= 50000] == ["181"]
+
+
+def test_zero_prices_do_not_mask_outage_or_resurrect_an_old_ad(monkeypatch):
+    location = {"ctpvCdPk": 1, "sggCdPk": 2, "sggNm": "노원구"}
+    pages = iter([[_raw(1), _raw(2)], [_raw(1, trdeAmt="0"), _raw(3, trdeAmt=0)], None])
+    monkeypatch.setattr(hanbang.time, "sleep", lambda _: None)
+    monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {"items": next(pages)}})
+    rows, status = hanbang._fetch_pages(location, max_pages=4, page_size=2)
+    assert [r["hanbang_id"] for r in rows] == ["2"] and status["zero_price_ids"] == ["1", "3"]
+    assert status["interrupted"] and not status["complete"] and status["pages"] == 2
+    monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {"items": [_raw(1, trdeAmt=0)]}})
+    with pytest.raises(ValueError, match="유효한 호가"):
+        hanbang._fetch_pages(location, max_pages=4, page_size=2)
+
+
+def test_misplaced_pins_are_resolved_once_without_saving_parcels_or_touching_valid_points(monkeypatch):
+    monkeypatch.setattr(api, "_bundled_centroids", lambda: {"노원구": (37.65, 127.07)})
+    monkeypatch.setattr(api, "_sido_of", lambda _: "서울")
+    monkeypatch.setattr(api, "_signal_map", lambda: {"노원구": "BUY"})
+    monkeypatch.setattr(api.config, "kakao_key", lambda: "test")
+    calls = []
+
+    def request(path, payload=None):
+        if not payload:
+            return {"data": {"locInfo": {"ctpvCdPk": 1, "sggCdPk": 2, "sggNm": "노원구", "ctpvNm": "서울특별시"}}}
+        rows = [_raw(i, atlfslLat=35.1, atlfslLot=129.1, lotno="557-2", emdLiNm="상계동") for i in (1, 2)]
+        return {"data": {"apt": rows + [_raw(3, atlfslLat=37.66, atlfslLot=127.08)]}}
+
+    def address(path, params, key):
+        calls.append(params)
+        return {"documents": [{"address": {"address_name": "서울 노원구 상계동 557-2", "b_code": "1135010500"},
+                               "road_address": {"building_name": "상계 주공아파트"}, "x": "127.07", "y": "37.65"}]}
+
+    monkeypatch.setattr(hanbang, "_request", request)
+    monkeypatch.setattr(kakao_places, "_get", address)
+    rows, scan = api._hanbang_scan_with_status(["노원구"])
+    assert calls == [{"query": "서울 노원구 상계동 557-2", "analyze_type": "exact"}]
+    assert scan["corrected_pins"] == 2 and scan["unresolved_pins"] == 0
+    assert "557-2" not in json.dumps([rows, scan])
+    assert [r["lat"] for r in rows] == [37.65, 37.65, 37.66]
+    assert all(r["시그널"] == "BUY" and r["지역"] == "노원구" for r in rows)
+    assert property_analysis.snapshot(rows[0])["location_quality"] == "complex_point_unverified_entrance"
+    assert not rows[2].get("location_source")
+    monkeypatch.setattr(api.config, "kakao_key", lambda: None)
+    rows, scan = api._hanbang_scan_with_status(["노원구"])
+    assert scan["unresolved_pins"] == 2 and rows[0]["location_conflict"] and rows[0]["lat"] is None
+    assert rows[0]["호가"] == 53000 and len(calls) == 1
+
+
+def test_matching_place_name_cannot_override_conflicting_building_or_district_code(monkeypatch):
+    row = {"시도": "서울", "지역": "노원구", "동": "상계동", "단지명": "동산", "hanbang_complex_id": "12"}
+    addr = {"address_name": "서울 노원구 상계동 557-2", "b_code": "1111010100"}
+    doc = {"address": addr, "road_address": {"building_name": "동산아파트"}, "x": "127.07", "y": "37.65"}
+    alt = {"category_name": "아파트", "place_name": "동산아파트", "address_name": "서울 노원구 상계동 99",
+           "x": "127.07", "y": "37.65"}
+    monkeypatch.setattr(kakao_places, "_get", lambda path, *_: {"documents": [doc if "address" in path else alt]})
+    assert ComplexLocator("test", api._sigungu_identity_at).resolve(row, "557-2") is None
+    addr["b_code"] = "1135010500"
+    doc["road_address"]["building_name"] = "다른단지"
+    assert ComplexLocator("test", api._sigungu_identity_at).resolve(row, "557-2") is None
+
+
+def test_keyword_fallback_requires_one_apartment_same_dong_and_polygon(monkeypatch):
+    row = {"시도": "경기", "지역": "구리시", "동": "인창동", "단지명": "동산", "hanbang_complex_id": "1"}
+    doc = {"category_name": "부동산 > 아파트", "place_name": "동산아파트",
+           "address_name": "경기 구리시 인창동 557-2", "x": "127.14", "y": "37.6"}
+    def locate(docs, identity=("구리시", "경기", "41310")):
+        monkeypatch.setattr(kakao_places, "_get", lambda *_: {"documents": docs})
+        return ComplexLocator("test", lambda *_: identity).resolve(row)
+    assert locate([doc]) == (37.6, 127.14)
+    assert locate([doc, dict(doc, x="127.15")]) is None
+    assert locate([dict(doc, address_name="경기 구리시 교문동 557-2")]) is None
+    assert locate([dict(doc, place_name="동산아트빌아파트")]) is None
+    assert locate([dict(doc, category_name="부동산중개업")]) is None
+    assert locate([doc], ("구리시", "서울", "11350")) is None
+    assert locate([doc], ("남양주시", "경기", "41360")) is None
+
+
+def test_locator_limits_failed_calls_and_does_not_guess_from_development_blocks(monkeypatch):
+    calls = []
+    def timeout(_path, params, _key):
+        calls.append(params["query"])
+        raise TimeoutError()
+    monkeypatch.setattr(kakao_places, "_get", timeout)
+    locator = ComplexLocator("test", api._sigungu_identity_at, max_requests=2)
+    row = {"시도": "경기", "지역": "화성시 동탄구", "동": "영천동",
+           "단지명": "동탄파크자이", "hanbang_complex_id": "10030172"}
+    assert locator.resolve(row, "123") is None and not calls
+    assert locator.resolve(row) is None and locator.resolve(row) is None
+    assert calls == ["경기 화성시 동탄구 영천동 892"]
+    assert locator.resolve(dict(row, hanbang_complex_id="2")) is None
+    assert calls[-1].endswith("동탄파크자이아파트")
+    assert locator.resolve(dict(row, hanbang_complex_id="3")) is None and len(calls) == 2
+
+
 def test_identical_looking_ads_are_not_the_same_unit_or_a_reason_to_save_private_fields(monkeypatch):
     common = dict(hsmpInfoPk=11, flrCnt=4, trdeAmt=56000, prvuseArea=59.4, hoNm=None,
                   hsmpDtlInfoPk=222, dongInnb="same", drcNm="남향")
@@ -499,7 +629,7 @@ def test_hanbang_scope_includes_verified_buy_without_replacing_favorites(monkeyp
     assert not api._hanbang_buy_targets()
 
 
-def test_automatic_hanbang_scan_keeps_normal_pages_and_adds_buy_sample(tmp_path, monkeypatch):
+def test_automatic_hanbang_scan_uses_same_page_limit_for_favorites_and_buy_regions(tmp_path, monkeypatch):
     path = tmp_path / "hanbang.json"
     monkeypatch.setattr(api, "HANBANG_FILE", path)
     monkeypatch.setattr(api, "_hanbang_complex_targets", lambda: {"군포시": set()})
@@ -512,6 +642,7 @@ def test_automatic_hanbang_scan_keeps_normal_pages_and_adds_buy_sample(tmp_path,
     calls = []
 
     def response(name, opts):
+        assert opts.pop("parcels") == {}
         calls.append((name, opts))
         row = {"hanbang_id": str(len(calls)), "지역": name}
         return [row], {"ok": True, "complete": False, "source_sgg": name, "source_ctpv": "경기도"}
@@ -521,7 +652,8 @@ def test_automatic_hanbang_scan_keeps_normal_pages_and_adds_buy_sample(tmp_path,
     monkeypatch.setattr(hanbang, "fetch_named_region_with_status", lambda sido, name, **kw: response(name, kw))
     result = api.hanbang_refresh({})
     assert result["ok"] and result["count"] == 3
-    assert calls == [("군포시", {}), ("구리시", {"max_pages": 2}), ("화성시 효행구", {"max_pages": 2})]
+    assert calls == [("군포시", {}), ("구리시", {}), ("화성시 효행구", {})]
+    assert result["scan"]["buy_max_pages"] == result["scan"]["max_pages"] == hanbang.MAX_PAGES
     assert result["scan"]["buy_only_regions"] == ["구리시", "화성시 효행구"]
     assert json.loads(path.read_text())["listings"][-1]["시그널"] == "WATCH"
     assert not api._hanbang_stale()

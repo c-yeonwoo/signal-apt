@@ -55,12 +55,13 @@ def test_regional_transaction_update_invalidates_open_sale_tab():
     assert api.sale_source_version() == api.sale_source_version()
 
 
-def test_recovery_only_for_partial_legacy_pages_after_cooldown(monkeypatch, tmp_path):
+@pytest.mark.parametrize("legacy", [4, 5, 6])
+def test_recovery_only_for_partial_legacy_pages_after_cooldown(monkeypatch, tmp_path, legacy):
     path = tmp_path / "hanbang.json"
     monkeypatch.setattr(api, "HANBANG_FILE", path)
     stamp = 1_800_000_000
     monkeypatch.setattr(api.time, "time", lambda: stamp)
-    status = {"ok":True, "attempted_at":stamp, "scope_version":4, "interrupted_regions":["A"]}
+    status = {"ok":True, "attempted_at":stamp, "scope_version":legacy, "interrupted_regions":["A"]}
     api._record_radar_refresh(path, status)
     assert not api._hanbang_stale()
     stamp += 601

@@ -1175,6 +1175,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     const expandedScope=await page.locator('#laSourceScope').textContent();
     assert.match(expandedScope,/한방 29곳에서 9,000건 확인.*매수 지역 추가 17곳.*최대 180건/);
     assert.doesNotMatch(expandedScope,/1,080건/);
+    await page.evaluate(()=>_laApplyResponse('일반매물',{
+      listings:[],asof:'2026-09-28',meta:{private_access:true,
+        general_scope:{successful_regions:29,complete_regions:29,fresh_count:13000,buy_only_regions:17,
+          buy_max_pages:12,page_limited_regions:0,zero_price_excluded:2,page_size:90,max_pages:12}}}));
+    const fullScope=await page.locator('#laSourceScope').textContent();
+    assert.match(fullScope,/13,000건 확인.*호가 0원 광고 2건 제외.*29곳 끝까지 조회.*매수 지역 추가 17곳/);
+    assert.doesNotMatch(fullScope,/180건|일부 수집|페이지 제한|재시도/);
     assert.equal(await page.locator('#laSourceScope').isVisible(),true);
     assert(await page.locator('#laSourceScope').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=13),
       'partial collection notice must not be tiny body text');

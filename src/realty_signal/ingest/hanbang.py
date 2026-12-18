@@ -46,6 +46,8 @@ def _request(path: str, payload: dict | None = None) -> dict:
 
 
 def _positive(value) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
     except (TypeError, ValueError):
@@ -81,7 +83,7 @@ def normalize(row: dict) -> dict | None:
         return None
     source_id = listing_source_id(row.get("atlfslBscInfoPk"))
     price = _positive(row.get("trdeAmt"))
-    if not source_id or price is None:
+    if not source_id or price is None or round(price) <= 0:
         return None
     raw_name = str(row.get("hsmpNm") or "")
     name = (raw_name.replace("\\n", "\n").splitlines() or [""])[0].strip()
@@ -110,7 +112,8 @@ def normalize(row: dict) -> dict | None:
     }
 
 
-def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[list[dict], dict]:
+def _fetch_pages(location: dict, *, max_pages: int, page_size: int,
+                 parcels: dict | None = None) -> tuple[list[dict], dict]:
     """검증된 한방 지역 코드로만 목록을 읽는다."""
     if not isinstance(location, dict) or not all(
         type(location.get(key)) is int and location[key] > 0
@@ -120,8 +123,11 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
     code = {"ctpv": location["ctpvCdPk"], "sgg": location["sggCdPk"], "emd": 0}
     seen, listings = {}, []
     withdrawn = set()
+    zero_price = set()
     complete = False
     skipped = 0
+    pages = 0
+    interrupted = False
     for page in range(1, max_pages + 1):
         if page > 1:
             time.sleep(0.25)
@@ -145,7 +151,7 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                 raise ValueError("매물 목록 형식이 예상과 다릅니다")
             batch = [raw for group in groups.values() for raw in group]
             raw_count = len(batch)
-            fresh, conflicts = {}, []
+            fresh, conflicts, page_zeros = {}, [], set()
             for raw in batch:
                 if not isinstance(raw, dict):
                     raise ValueError("매물 행 형식 오류")
@@ -155,12 +161,27 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                         if raw.get("atlfslBscInfoPk"):
                             withdrawn.add(str(raw["atlfslBscInfoPk"]))
                         continue
+                    # A confirmed zero asking price is not a page/network failure.
+                    # Missing or malformed prices still require a retry.
+                    ad_id = listing_source_id(raw.get("atlfslBscInfoPk"))
+                    if (ad_id and raw.get("atlfslKndCd") == "01" and raw.get("dlngSeCd") == "A1"
+                            and raw.get("useYn") == "Y" and raw.get("hsmpNm")
+                            and raw.get("sggNm") == location.get("sggNm") and raw.get("sggNm")
+                            and re.fullmatch(r"0(?:\.0+)?", str(raw.get("trdeAmt")).strip())):
+                        page_zeros.add(ad_id)
+                        continue
                     if not raw.get("atlfslKndCd") or not raw.get("dlngSeCd") or (
                             raw.get("atlfslKndCd") == "01" and raw.get("dlngSeCd") == "A1"):
                         # Do not lose the rest of the district to one incomplete listing.
                         skipped += 1
                     continue
                 ad_id = item["hanbang_id"]
+                # Only for the current scan's exact building check. Never put an
+                # address, block description or parcel in a listing or status.
+                if parcels is not None and item.get("동") and item["동"] == raw.get("emdLiNm"):
+                    lot = str(raw.get("lotno") or "").strip()
+                    if re.fullmatch(r"[1-9]\d{0,4}(?:-[1-9]\d{0,4})?", lot):
+                        parcels[ad_id] = lot if parcels.get(ad_id, lot) == lot else None
                 previous = seen.get(ad_id) or fresh.get(ad_id)
                 if previous is None:
                     fresh[ad_id] = item
@@ -172,7 +193,7 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
                     item["source_conflict"] = True
                     conflicts.append(item)
             listings.extend(conflicts)
-            if page > 1 and raw_count and not fresh and any(
+            if page > 1 and raw_count and not fresh and not (page_zeros - zero_price) and any(
                 r.get("delYn") != "Y" and r.get("useYn") != "N" for r in batch
             ):
                 raise ValueError("다음 페이지의 새 매물을 확인하지 못했습니다")
@@ -180,26 +201,33 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int) -> tuple[lis
             if not listings:
                 raise
             # Never publish a broken page as a completed region.
-            return [r for r in listings if r["hanbang_id"] not in withdrawn], {
-                              "withdrawn": sorted(withdrawn), "ok": True, "pages": page - 1, "complete": False,
-                              "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
-                              "capped": False, "interrupted": True}
+            interrupted = True
+            break
+        zero_price.update(page_zeros)
         if not fresh and not listings and skipped:
             raise ValueError("매매 필수 정보 누락")
+        pages = page
         listings.extend(fresh.values())
         seen.update(fresh)
         if raw_count < page_size:
             complete = True
             break
-    return [r for r in listings if r["hanbang_id"] not in withdrawn], {
-                      "withdrawn": sorted(withdrawn), "ok": True, "pages": page, "complete": complete and not skipped,
-                      "interrupted": bool(skipped), "skipped": skipped,
-                      "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
-                      "capped": not complete and not skipped}
+    blocked = withdrawn | zero_price
+    valid = [r for r in listings if r["hanbang_id"] not in blocked]
+    if zero_price and not valid:
+        raise ValueError("지역 내 유효한 호가가 없습니다")
+    interrupted = interrupted or bool(skipped)
+    return valid, {
+        "withdrawn": sorted(withdrawn), "zero_price_ids": sorted(zero_price - withdrawn),
+        "ok": True, "pages": pages, "complete": complete and not interrupted,
+        "interrupted": interrupted, "skipped": skipped,
+        "source_sgg": location.get("sggNm"), "source_ctpv": location.get("ctpvNm"),
+        "capped": not complete and not interrupted,
+    }
 
 
 def fetch_region_with_status(lat: float, lng: float, *, max_pages: int = MAX_PAGES,
-                             page_size: int = PAGE_SIZE) -> tuple[list[dict], dict]:
+                             page_size: int = PAGE_SIZE, parcels: dict | None = None) -> tuple[list[dict], dict]:
     """좌표의 시군구를 아파트 매매로 페이지 조회한다. 제한 도달은 완전 수집이 아니다."""
     try:
         q = urllib.parse.urlencode({"lat": lat, "lng": lng})
@@ -207,13 +235,13 @@ def fetch_region_with_status(lat: float, lng: float, *, max_pages: int = MAX_PAG
     except Exception as exc:  # noqa: BLE001 - 좌표 조회 장애만 이름 조회로 대체한다
         return [], {"ok": False, "phase": "location", "error": f"{type(exc).__name__}: {str(exc)[:120]}"}
     try:
-        return _fetch_pages(location, max_pages=max_pages, page_size=page_size)
+        return _fetch_pages(location, max_pages=max_pages, page_size=page_size, parcels=parcels)
     except Exception as exc:  # noqa: BLE001 - 장애와 정상 0건을 분리한다
         return [], {"ok": False, "phase": "list", "error": f"{type(exc).__name__}: {str(exc)[:120]}"}
 
 
 def fetch_named_region_with_status(sido: str, sigungu: str, *, max_pages: int = MAX_PAGES,
-                                   page_size: int = PAGE_SIZE) -> tuple[list[dict], dict]:
+                                   page_size: int = PAGE_SIZE, parcels: dict | None = None) -> tuple[list[dict], dict]:
     """좌표 조회 장애 시 한방의 이름→코드 API로 동일 시도·시군구만 재조회한다."""
     try:
         source_sido = _SOURCE_SIDO.get(sido)
@@ -224,6 +252,6 @@ def fetch_named_region_with_status(sido: str, sigungu: str, *, max_pages: int = 
         location = _request(f"/com/api/restapi/getsggcd?{q}")["data"]
         if not isinstance(location, dict) or location.get("ctpvNm") != source_sido or location.get("sggNm") != name:
             raise ValueError("한방 지역 코드 응답이 요청 지역과 다릅니다")
-        return _fetch_pages(location, max_pages=max_pages, page_size=page_size)
+        return _fetch_pages(location, max_pages=max_pages, page_size=page_size, parcels=parcels)
     except Exception as exc:  # noqa: BLE001 - 장애와 정상 0건을 분리한다
         return [], {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:120]}"}
