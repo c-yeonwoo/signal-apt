@@ -23,13 +23,13 @@ def test_compare_reuses_complex_detail_and_flags_different_area(monkeypatch):
                "매수지역코드": "kb:1135000000"}
     profile["매수력"] = buying_power.statement(buying_power.params_from_profile(profile))
     calls = []
-    def detail(region, name):
-        calls.append((region, name))
+    def detail(region, name, *, cache_only=False):
+        calls.append((region, name, cache_only))
         return {"identity_status": "single_observed", "평형별": []}
     result = listing_compare.build([_row("일반매물:a", 50000, 59),
                                     _row("일반매물:b", 60000, 84)], detail,
                                    profile)
-    assert calls == [("노원구", "가상단지")]
+    assert calls == [("노원구", "가상단지", True)]
     assert result["items"][0]["budget_fit"] == "within"
     assert result["items"][1]["budget_fit"] == "above"
     assert result["items"][0]["asking_per_m2_manwon"] == 847.5
@@ -50,7 +50,7 @@ def test_compare_reuses_complex_detail_and_flags_different_area(monkeypatch):
 def test_compare_keeps_last_observed_price_but_holds_per_area_quote():
     rows = [{**_row("일반매물:stale", 50000, 84), "stale": True},
             {**_row("일반매물:conflict", 48000, 84), "source_conflict": True}]
-    result = listing_compare.build(rows, lambda *_args: {"identity_status": "missing", "평형별": []})
+    result = listing_compare.build(rows, lambda *_args, **_kw: {"identity_status": "missing", "평형별": []})
     assert [item["listing"]["asking_manwon"] for item in result["items"]] == [50000, 48000]
     assert [item["asking_per_m2_manwon"] for item in result["items"]] == [None, None]
     assert [item["budget_fit"] for item in result["items"]] == ["unknown", "unknown"]
@@ -72,7 +72,7 @@ def test_compare_endpoint_denies_other_users_and_duplicate_keys(tmp_path, monkey
     monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "compare-owner@example.com")
     rows = [_row("일반매물:a", 50000, 59), _row("일반매물:b", 60000, 84)]
     monkeypatch.setattr(api, "_build_listings", lambda *_args, **_kwargs: rows)
-    monkeypatch.setattr(api, "complex_detail", lambda *_args: {"identity_status": "missing", "평형별": []})
+    monkeypatch.setattr(api, "complex_detail", lambda *_args, **_kw: {"identity_status": "missing", "평형별": []})
     owner_token, err = auth.signup("compare-owner@example.com", "secret1", accept_tos=True)
     assert err is None
     guest_token, err = auth.signup("compare-guest@example.com", "secret1", accept_tos=True)

@@ -233,6 +233,28 @@ def test_unsafe_nearby_vintages_cannot_publish_an_estimate(monkeypatch):
     assert "준공연도" in price["이유"] and "adjusted" not in price
 
 
+def test_comparison_counts_only_unpriced_items_and_uses_the_same_district_cache(monkeypatch):
+    from realty_signal.services import listing_compare, price_adjustment as model
+    factors = {m[:4] + "-" + m[4:]: 1.0 for m in transaction_months(12)}
+    monkeypatch.setattr(model, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    publish([trade(i, floor=16, area="59.97") for i in range(3)])
+    first = {**ad(), "지역": "노원구"}
+    second = {**ad(floor=17), "지역": "노원구", "key": "일반매물:901"}
+    calls = []
+    def cold(region, name, *, cache_only):
+        calls.append(cache_only)
+        return {"status": "unavailable"}
+    result = listing_compare.build([first, second], cold)
+    assert calls == [True]
+    assert result["items"][0]["price"] == assess(first)["price"]
+    assert all(x["price"]["adjusted"] for x in result["items"])
+    assert "추정값" in result["basis"]
+    assert not any("호가 비교" in w or "호가 차이" in w for w in result["warnings"])
+    unknown = {**ad(floor=31), "지역": "노원구", "key": "일반매물:902"}
+    result = listing_compare.build([first, second, unknown], cold)
+    assert any(w.startswith("1건은 가격 근거") for w in result["warnings"])
+
+
 def test_no_mixed_area_screen_or_index_error_changing_raw_prices(monkeypatch):
     from realty_signal.services import price_adjustment as model
     monkeypatch.setattr(model, "district_factors", lambda _: {})
