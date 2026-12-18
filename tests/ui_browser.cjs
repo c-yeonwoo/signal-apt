@@ -350,6 +350,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         data.partial_failures=['trade_cache_unavailable'];
       if(url.pathname==='/api/v2/listings/report') {
         const key=url.searchParams.get('key');
+        if(key==='일반매물:sparse'){
+          data.subject.floor=4;
+          data.price={상태:'보류',입력층:4,입력호가:50000,중앙값:null,호가차이율:null,
+            sparse:{low:44000,high:56000,count:2,first:'2026-05',last:'2026-09',
+              area_m2:59.97,missing_parcel:true,index_date:'2026-09-28'}};
+        }
         if(key==='일반매물:adjusted'){
           data.subject.floor=4;
           data.price={상태:'보류',입력층:4,중앙값:null,호가차이율:null,
@@ -2461,6 +2467,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         assert.doesNotMatch(await page.locator('#lrBudget').textContent(),/예산 안에 들어와요/);
       }
     }
+    await page.evaluate(()=>SignalV2.openListing('일반매물:sparse'));
+    assert.match(await page.locator('#lrPrice').innerText(),/4억 4,000만원 ~ 5억 6,000만원[\s\S]*범위 안[\s\S]*매물 지번이 없어/);
+    assert.doesNotMatch(await page.locator('#lrPrice').innerText(),/실거래 중앙값|% 낮아요/);
+    await page.locator('#lrPrice .lr-adjustment summary').click();
+    assert.match(await page.locator('#lrPrice').innerText(),/2026-09-28[\s\S]*위아래 12%/);
+    assert.equal(await page.locator('#lrPrice').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     await page.evaluate(()=>SignalV2.openListing('일반매물:adjusted'));
     assert.match(await page.locator('#lrPrice').innerText(),/보정 참고가보다 9.1% 낮아요/);
     assert.doesNotMatch(await page.locator('#lrPrice').innerText(),/실거래 중앙값|거래가 부족해요/);

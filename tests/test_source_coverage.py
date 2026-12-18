@@ -70,3 +70,10 @@ def test_recovery_only_for_partial_legacy_pages_after_cooldown(monkeypatch, tmp_
     assert not api._hanbang_stale()
     api._record_radar_refresh(path, {**status, "scope_version":api._HANBANG_SCOPE_VER})
     assert not api._hanbang_stale()
+
+
+def test_comparison_revision_invalidates_open_sale_tab(monkeypatch):
+    from realty_signal.services import quote_check
+    before = api.sale_source_version()
+    monkeypatch.setattr(quote_check, "VERSION", "next")
+    assert before and api.sale_source_version() != before

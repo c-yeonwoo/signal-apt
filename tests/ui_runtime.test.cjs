@@ -1651,3 +1651,27 @@ test('presale: stale selection cannot move the map and area hits are not parcel 
   assert.equal(closed,1);
   assert.match(note.textContent,/특정하지 못/);
 });
+
+test('thin trades give a range only and stay out of ordinary comparison and screening', () => {
+  const ctx=reportFunctions();
+  vm.runInContext(extract('function listingPriceLine(', 'function _laAsk(')+
+    extract('function listingPriceCoverage(', 'function _laApplyResponse('),ctx);
+  const p={상태:'보류',입력호가:50000,입력층:11,중앙값:null,호가차이율:null,
+    sparse:{low:44000,high:56000,count:2,area_m2:59.97,first:'2026-04',last:'2026-10',index_date:'2026-12-14'}};
+  assert.match(ctx.listingPriceLine(p),/추정 범위 4억 4,000만원~5억 6,000만원 · 거래 2건/);
+  assert.match(ctx.listingPriceSummary(p,[],false),/범위 안에/);
+  assert.match(ctx.listingPriceSummary({...p,입력호가:60000},[],false),/범위 위에/);
+  assert.match(ctx.listingPriceSummary({...p,입력호가:43000},[],false),/범위 아래에/);
+  assert.doesNotMatch(ctx.listingPriceSummary(p,[],true),/추정 범위|범위 안에/);
+  assert.equal(ctx.listingPriceChart({asking_manwon:50000},p),'');
+  assert.equal(ctx.listingSparse({...p,sparse:{...p.sparse,low:60000}}),null);
+  assert.equal(ctx.adjustmentDetails(p,{source_conflict:true}),'');
+  const rows=[{상태:'관측비교',adjusted:{}},{상태:'보류',adjusted:{}},p,{}]
+    .map(price_comparison=>({source:'hanbang',유형:'일반매물',price_comparison}));
+  assert.match(ctx.listingPriceCoverage([...rows,{source:'baroezip',유형:'급매'}]),
+    /4건 중 3건\(75.00%\).*실거래 비교 1건 · 보정 참고가만 1건 · 추정 범위만 1건 · 보류 1건/);
+  assert.equal(ctx.listingPriceCoverage([]),'');
+  const adjusted={price:49000,gap_pct:2,count:6,area_m2:59.97,index_price:47000,nearby_price:50000,
+    nearby_count:3,nearby_first:'2026-04',nearby_last:'2026-10'};
+  assert.match(ctx.adjustmentDetails({adjusted},{region:'구리시'}),/인근 층 실거래 3건[\s\S]*최종 참고가[\s\S]*⅔/);
+});

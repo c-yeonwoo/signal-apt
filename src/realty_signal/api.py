@@ -4049,8 +4049,10 @@ def _listing_file_stamp(path) -> tuple:
 
 def sale_source_version() -> str | None:
     """Check inventory, KB and trade revisions without triggering a crawl."""
+    from realty_signal.services import quote_check
     paths = (HANBANG_FILE, QUICKSALE_FILE, CERTIFIED_FILE)
     stamps = [_listing_file_stamp(item) for path in paths for item in (path, _radar_refresh_file(path))]
+    stamps.append(quote_check.VERSION)
     stamps.extend(_listing_file_stamp(path) for path in (store.CACHE_FILE, store.CODES_FILE, store.IDENTITY_FILE))
     # Source files can stay unchanged when only the matching transactions are renewed.
     try:

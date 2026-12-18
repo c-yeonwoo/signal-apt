@@ -7,10 +7,11 @@ from collections import defaultdict
 from hashlib import sha256
 import re
 
+from realty_signal.area import area_hundredths
 from realty_signal.ingest import complex as cx, transaction_source
 from realty_signal.services.listing_inventory import source_id
 
-BOOK_VERSION = 4  # precise area on each sale for the separate calibrated reference
+BOOK_VERSION = 5  # shared parcels with independent name and size agreement
 HISTORY_MONTHS = 12
 _LOT = re.compile(r"[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?")
 
@@ -79,13 +80,15 @@ def build_book(code, sales, months):
         if (item.findtext("sggCd") or code).strip() != code:
             raise cx.SourceUnavailable("inconsistent_district")
         name = cx._canon(item.findtext("aptNm") or "")
-        if not name:
-            continue
         # aptSeq can retain an old district prefix after an administrative split.
         seq = source_id((item.findtext("aptSeq") or "").strip())
         dong = (item.findtext("umdNm") or "").strip()
         lot = (item.findtext("jibun") or "").strip()
         token = parcel_key(code, dong, lot) if (item.findtext("landCd") or "1").strip() == "1" else None
+        if not name:
+            if token:
+                parcels[token].add(None)
+            continue
         group = seq or ("name:" + name)
         by_seq[group].append(item)
         names[name].add(group)
@@ -111,7 +114,19 @@ def build_book(code, sales, months):
         for group in ids:
             if group in records:
                 records[group]["parcel_key"] = token
-    # Shared lots require an observed building, never infer a phase from digits.
+    # Use even direct sales to detect competing sizes. Only brokered transactions
+    # may later supply prices. Absent IDs or unusable areas veto the fallback.
+    shared = {}
+    for token, ids in parcels.items():
+        if len(ids) <= 1 or None in ids or not ids <= records.keys():
+            continue
+        try:
+            owners = unique_sizes((seq, area_hundredths(item.findtext("excluUseAr")))
+                                  for seq in ids for item in by_seq[seq])
+        except ValueError:
+            continue
+        if owners:
+            shared[token] = owners
     buildings = {}
     for (token, key), ids in towers.items():
         if len(parcels[token]) <= 1 or None in parcels[token] or len(ids) != 1:
@@ -120,10 +135,18 @@ def build_book(code, sales, months):
         if seq in records:
             buildings[key] = seq
     return {"schema_version": cx.SCHEMA_VERSION, "book_version": BOOK_VERSION,
-            "buildings": buildings,
+            "buildings": buildings, "shared_sizes": shared,
             "through_month": months[0][:4] + "-" + months[0][4:], "history_months": len(months),
             "code": code, "homes": homes, "by_seq": records, "parcels": index,
             "ambiguous_names": {n: True for n in names if n not in homes}}
+
+
+def unique_sizes(observations):
+    """An area can corroborate a unique official name but never identify a home alone."""
+    owners = defaultdict(set)
+    for seq, size in observations:
+        owners[str(size)].add(seq)
+    return {size: next(iter(ids)) for size, ids in owners.items() if len(ids) == 1}
 
 
 def compatible_names(listed, official):

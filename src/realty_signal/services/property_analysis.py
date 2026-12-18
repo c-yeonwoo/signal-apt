@@ -176,6 +176,7 @@ def snapshot(row: dict) -> dict:
         "source_record_count": row.get("source_record_count", 1),
         "supplier_flags": row.get("supplier_flags") or [],
         "source_conflict": bool(row.get("source_conflict")),
+        **({"location_conflict": True} if row.get("location_conflict") else {}),
         "region_identity_status": row.get("지역식별상태"),
         **({"region_signal": row["region_signal"]}
            if row.get("region_signal") and not row.get("source_conflict") else {}),
@@ -306,7 +307,7 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
         from realty_signal.services.listing_prices import cached_price_detail
         cached = cached_price_detail(row)
         # Without a report snapshot, never promote a name-only cache hit.
-        if cached and (detail or cached.get("verified_seq")):
+        if cached and (detail or cached.get("verified_seq") or cached.get("range_only")):
             price_detail = cached
     price = quote_check.assess_listing(price_detail, listing, samples=samples)
     if ((price_detail.get("verified_seq") and price_detail.get("apt_seq") != detail.get("apt_seq"))
@@ -337,7 +338,13 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
         evidence.append({"id": "adjusted", "label": "층·시점 보정 참고가",
                          "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
                          "asof": price["adjusted"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
-    if price.get("mixed_area"):
+    if price.get("sparse"):
+        evidence.append({"id": "sparse", "label": "거래가 드문 단지의 참고 범위",
+                         "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
+                         "asof": price["sparse"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
+        cautions.append({"text": "거래가 드물어 참고 범위만 표시합니다. 실제 계약가는 범위를 벗어날 수 있어요.",
+                         "evidence": "sparse"})
+    elif price.get("mixed_area"):
         cautions.append({"text": "0.1㎡ 단위로 묶은 거래에는 세부 면적이 다른 집이 있어요.",
                          "evidence": "trades"})
     elif price.get("historical_reference"):
