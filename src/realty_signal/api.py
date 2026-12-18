@@ -4027,7 +4027,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
 _LISTING_CACHEABLE = frozenset({"일반매물", "급매", "찐매물", "경매"})
 _LISTING_KIND_ORDER = {"일반매물": 0, "급매": 0, "찐매물": 0,
                        "청약": 1, "경매": 2, "재건축": 3}
-_listing_assembly_cache: dict[tuple, tuple[list[dict], int, float]] = {}
+_listing_assembly_cache: dict[tuple, tuple[list[dict], int, float, dict | None]] = {}
 _listing_assembly_lock = threading.Lock()
 _listing_build_locks = [threading.Lock() for _ in range(32)]
 
@@ -4141,6 +4141,43 @@ def _cached_assembly(key):
     return None
 
 
+def _price_snapshot(key):
+    if len(key) != 6 or not key[0] or set(key[1]) != {"일반매물", "급매", "찐매물"}:
+        return None
+    try:
+        versions = db.price_revisions()
+        return versions if versions.pop("complex", 0) == key[4] else None
+    except (ValueError, TypeError, sqlite3.Error):
+        return None
+
+
+def _refresh_districts(key, versions, now):
+    """Reuse only the same inventory, KB, date, access scope and unexpired rows."""
+    if versions is None:
+        return None
+    with _listing_assembly_lock:
+        prior = next(((k, v) for k, v in _listing_assembly_cache.items()
+                      if k[:4] == key[:4] and k[5:] == key[5:]), None)
+    if not prior:
+        return None
+    old_key, (rows, count, expiry, before) = prior
+    if before is None or now >= expiry or len(rows) < 100:
+        return None
+    delta = {code: versions.get(code, 0) - before.get(code, 0) for code in versions.keys() | before.keys()}
+    if any(d < 0 for d in delta.values()) or sum(delta.values()) != key[4] - old_key[4]:
+        return None  # A multi-district batch, old writer or restored database.
+    from realty_signal.services import listing_prices
+    indexes = [i for i, row in enumerate(rows) if delta.get(row.get("지역코드"))]
+    if not indexes:
+        return rows, count
+    # Asking-price peer groups also include the district in their keys.
+    updates = listing_prices.attach([rows[i] for i in indexes])
+    result = rows.copy()
+    for i, update in zip(indexes, updates, strict=True):
+        result[i] = update
+    return result, count
+
+
 def _assembled_listings(types: set[str], include_private: bool) -> tuple[list[dict], int]:
     """합쳐 둔 공통 목록. 계정별 예산·관심은 호출한 쪽에서 얹는다."""
     key = _listing_assembly_key(types, include_private)
@@ -4148,12 +4185,20 @@ def _assembled_listings(types: set[str], include_private: bool) -> tuple[list[di
         return _assemble_listings(types, include_private)
     # Serialize revisions of the same scope, never hold the map lock during I/O.
     with _listing_build_locks[hash(key[:2]) % len(_listing_build_locks)]:
+        key = _listing_assembly_key(types, include_private)
+        if key is None:
+            return _assemble_listings(types, include_private)
         hit = _cached_assembly(key)
         if hit is None:
             started = time.time()
-            rows, count = _assemble_listings(types, include_private)
-            hit = (rows, count, _listing_expiry(rows, started))
-            if key == _listing_assembly_key(types, include_private):
+            versions = _price_snapshot(key)
+            rows, count = _refresh_districts(key, versions, started) or _assemble_listings(types, include_private)
+            hit = (rows, count, _listing_expiry(rows, started), versions)
+            current = _listing_assembly_key(types, include_private)
+            # If prices changed during assembly, the old key can only seed a
+            # differential rebuild. Never serve that snapshot under the new key.
+            if key == current or (versions is not None and current and
+                                  key[:4] == current[:4] and key[5:] == current[5:]):
                 with _listing_assembly_lock:
                     for old in tuple(_listing_assembly_cache):
                         if old[:2] == key[:2]:
@@ -4161,7 +4206,7 @@ def _assembled_listings(types: set[str], include_private: bool) -> tuple[list[di
                     if len(_listing_assembly_cache) >= 8:
                         _listing_assembly_cache.pop(next(iter(_listing_assembly_cache)))
                     _listing_assembly_cache[key] = hit
-        rows, count, _ = hit
+        rows, count = hit[:2]
     return [dict(row) for row in rows], count
 
 

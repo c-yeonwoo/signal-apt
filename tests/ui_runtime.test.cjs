@@ -1713,3 +1713,12 @@ test('report separates complex trends and registered towers from layout asking s
   assert.doesNotMatch(ctx.listingSourcePriceFacts({...item,source_conflict:true}),/남동향/);
   assert.doesNotMatch(ctx.listingSourcePriceFacts({...item,rooms:null}),/남동향/);
 });
+
+test('coverage gives one reason per withheld sale and excludes other providers',()=>{
+  const ctx=reportFunctions();
+  vm.runInContext(extract('function listingPriceCoverage(', 'function _laApplyResponse('),ctx);
+  const row={source:'hanbang',유형:'일반매물',price_comparison:{hold_group:'identity'}};
+  const text=ctx.listingPriceCoverage([row,row,{...row,stale:true},{...row,source:'baroezip'},
+    {...row,price_comparison:{sparse:{},hold_group:'identity'}},{...row,price_comparison:{hold_group:'one_sale'}}]);
+  assert.match(text,/5건 중 1건.*보류 4건.*보류 사유 단지 확인 2건 · 원천 확인 1건 · 거래 한 건뿐 1건/);
+});

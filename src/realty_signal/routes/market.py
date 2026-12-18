@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 from math import isfinite
 import re
 import sqlite3
 
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from realty_signal import db, store
 from realty_signal.routes import deps
@@ -408,6 +410,20 @@ def sale_version(request: Request):
     return JSONResponse({"version": version}, headers={"Cache-Control": "private, no-store"})
 
 
+def _accepts_gzip(header):
+    for item in header.lower().split(","):
+        name, _, params = item.strip().partition(";")
+        if name.strip() == "gzip":
+            if not params:
+                return True
+            key, _, value = params.partition("=")
+            try:
+                return key.strip() == "q" and 0 < float(value) <= 1
+            except ValueError:
+                return False
+    return False
+
+
 @router.get("/api/listings/all")
 def listings_all(request: Request, types: str = "경매,급매,청약", view: str = "full"):
     from realty_signal import api as app_api
@@ -416,10 +432,16 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         return data
     # The map payload already consists of JSON values. Avoid recursively encoding
     # thousands of nested dictionaries twice on every authenticated map visit.
+    headers = {"Cache-Control": "private, no-store", "Vary": "Accept-Encoding"}
     try:
-        return app_api.SafeJSONResponse(data, headers={"Cache-Control": "private, no-store"})
-    except TypeError:
-        return data  # FastAPI handles non-native values such as dates.
+        body = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    except (ValueError, TypeError):
+        from fastapi.encoders import jsonable_encoder
+        body = app_api.SafeJSONResponse(jsonable_encoder(data)).body
+    if len(body) >= 4096 and _accepts_gzip(request.headers.get("accept-encoding", "")):
+        body = gzip.compress(body, compresslevel=1, mtime=0)
+        headers["Content-Encoding"] = "gzip"
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @router.get("/api/listing-analysis")

@@ -248,3 +248,53 @@ def test_report_reuses_warm_inventory_only_after_access_check(monkeypatch):
     found = property_analysis.resolve(key, private_allowed=True)
     found["ref"]["층"] = 3
     assert item["ref"]["층"] == 12
+
+
+def test_private_cache_reprices_only_published_districts(monkeypatch):
+    from realty_signal.services import listing_prices
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(api, "_listing_assembly_cache", {})
+    rows = [{"지역코드": code} for code in ("11350", "41115") for _ in range(60)]
+    calls = []
+    def assemble(*args):
+        calls.append("full")
+        return rows, 137
+    def refresh(group):
+        calls.append((len(group), group[0]["지역코드"]))
+        return [{**row, "updated": True} for row in group]
+    monkeypatch.setattr(api, "_assemble_listings", assemble)
+    monkeypatch.setattr(listing_prices, "attach", refresh)
+    def read():
+        return api._assembled_listings({"급매", "찐매물", "일반매물"}, True)
+    first, _ = read()
+    api.db.put_complex_batch({"complex:11350:A": {}, "complex:11350:B": {}})
+    api.db.kv_set("listing_prices:11350", {})
+    updated, count = read()
+    assert count == 137 and calls == ["full", (60, "11350")]
+    assert "updated" not in first[0] and updated[0]["updated"] and "updated" not in updated[-1]
+    api.db.kv_set("complex:41115:C", {})
+    assert all(r["updated"] for r in read()[0])
+    assert calls[-1] == (60, "41115")
+    api.db.put_complex_batch({"complex:41115:C": {}, "complex:11350:B": {}})
+    assert read()[0] == rows and calls[-1] == "full"
+
+
+def test_card_compression_negotiation_and_nonfinite_fallback(monkeypatch):
+    import gzip
+    import json
+    from types import SimpleNamespace
+    from realty_signal.routes import market
+    payload = {"listings": ["매물"] * 2000, "missing": float("nan")}
+    monkeypatch.setattr(api, "listings_all", lambda *_: payload)
+    def read(header):
+        return market.listings_all(SimpleNamespace(headers={"accept-encoding": header}), view="card")
+    raw = read("br, gzip;q=0")
+    assert "content-encoding" not in raw.headers
+    assert json.loads(raw.body)["missing"] is None
+    payload["missing"] = None
+    compressed = read("br, GZip; q=0.5")
+    assert compressed.headers["content-encoding"] == "gzip"
+    assert compressed.headers["vary"] == "Accept-Encoding"
+    assert compressed.headers["cache-control"] == "private, no-store"
+    assert gzip.decompress(compressed.body) == raw.body
+    assert len(compressed.body) < len(raw.body) / 10
