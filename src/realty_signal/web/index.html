@@ -90,12 +90,6 @@
   .la-more.open { display:flex; }
   #laSaleFilterLabel { display:flex; flex-wrap:wrap; align-items:center; gap:6px; max-width:100%; }
   #laSaleFilter { min-width:0; max-width:100%; box-sizing:border-box; }
-  /* 가격대 듀얼 레인지 — 트랙 투명, 썸만 조작 */
-  #laPriceFilter input[type=range]{ height:22px; }
-  #laPriceFilter input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; appearance:none; width:16px; height:16px; border-radius:50%; background:var(--accent); border:2px solid #fff; box-shadow:0 1px 3px rgba(2,32,71,.35); cursor:pointer; pointer-events:auto; margin-top:0; }
-  #laPriceFilter input[type=range]::-moz-range-thumb{ width:16px; height:16px; border-radius:50%; background:var(--accent); border:2px solid #fff; cursor:pointer; pointer-events:auto; }
-  #laPriceFilter input[type=range]::-webkit-slider-runnable-track{ background:transparent; }
-  #laPriceFilter input[type=range]::-moz-range-track{ background:transparent; }
   /* 지도 핀 (divIcon) */
   .mappin { width:18px; height:18px; border-radius:50% 50% 50% 0; transform:rotate(-45deg);
     border:2px solid #fff; box-shadow:0 2px 5px rgba(0,0,0,.28); box-sizing:border-box; }
@@ -1729,8 +1723,9 @@
     <div class="page-intro">
       <h2 class="page-head">매물 찾기</h2>
       <div class="find-start">
-        <button type="button" class="btn primary" onclick="openComplexFind()">단지 찾기</button>
+        <button type="button" class="btn" onclick="openComplexFind()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>단지 찾기</button>
         <button type="button" class="btn" id="laCalendar" onclick="openPresaleCalendar()">청약 달력</button>
+        <button type="button" class="btn" id="laDiscovery" onclick="SignalV2.openDiscovery('',listingRegionKeys())">맞춤 찾기</button>
         <button type="button" class="btn" id="laMapSwitch" aria-controls="laMap" aria-pressed="false" onclick="toggleSaleMap()">지도 보기</button>
       </div>
     </div>
@@ -1738,22 +1733,25 @@
     <div class="la-toolbar">
       <label id="laShowPastLabel" hidden><input id="laShowPast" type="checkbox" role="switch" aria-checked="false" onchange="psSyncPast(this.checked);renderAllListings()"> 진행·마감 공고도 보기</label>
       <span id="laTypeChips" role="group" aria-label="매물 유형"></span>
+      <button type="button" class="chip" id="laBuyQuick" aria-pressed="false" aria-label="매수 신호만" aria-describedby="laStatus" onclick="setListingBuyOnly(!_laBuyOnly)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-9m-7 0h7v7"/></svg><span id="laBuyLabel">매수 신호만</span><span id="laBuyCount"></span>
+      </button>
       <button type="button" class="chip" id="laUrgentQuick" aria-pressed="false" title="공급사가 급매로 표시한 매물만 봅니다. 가격 우위 판정은 리포트에서 확인하세요." onclick="setLaSaleFilter(_laSaleFilter==='urgent'?'all':'urgent')">급매</button>
       <button type="button" class="chip" id="laEvidenceQuick" aria-pressed="false" title="같은 면적·인근 층 실거래와 수집 호가 양쪽에서 낮은 가격이 확인된 매물" onclick="setLaSaleFilter(_laSaleFilter==='evidence'?'all':'evidence')">가격차 후보</button>
       <span id="laPriceQuick" style="display:none;align-items:center;gap:4px;max-width:100%">
         <button type="button" class="chip on" id="laPriceQuickLabel" onclick="toggleLaMore(true)"><span id="laPriceKind"></span> <span id="laPriceRange"></span></button>
-        <button type="button" class="chip" aria-label="가격 필터 해제" onclick="resetLaPrice()">×</button>
+        <button type="button" class="chip" aria-label="가격 필터 해제" onclick="resetLaPrice()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </span>
-      <button type="button" class="chip" onclick="SignalV2.openDiscovery('',listingRegionKeys())">맞춤 찾기</button>
-      <button type="button" class="chip" id="laMoreBtn" aria-expanded="false" aria-controls="laMoreFilters" onclick="toggleLaMore()">필터</button>
+      <button type="button" class="chip" id="laMoreBtn" aria-expanded="false" aria-controls="laMoreFilters" onclick="toggleLaMore()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h10m4 0h4"/><circle cx="8" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>필터<span id="laMoreCount"></span></button>
     </div>
     <div id="laSourceWarning" role="status" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;color:#9a3412;font-size:13px;line-height:1.5">
       <span id="laSourceWarningText" style="flex:1 1 260px">일반매물 갱신 실패. 현재 목록은 전체가 아니며, 이전 자료가 포함될 수 있습니다.</span>
       <button type="button" class="btn" id="laGeneralRetry" onclick="retryGeneralFromAll()">일반매물 다시 수집</button>
     </div>
-    <div id="laSourceScope" role="status" style="display:none;margin:7px 0 9px;padding:8px 10px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;color:var(--txt);font-size:13px;font-weight:600;line-height:1.45"></div>
     <div class="find-summary">
-    <span id="laStatus" style="color:var(--dim)"></span>
+    <span id="laStatus" role="status" aria-live="polite"></span>
+    <button type="button" id="laViewport" class="la-viewport-reset" hidden onclick="resetListingViewport();renderAllListings()"></button>
+    <details id="laSourceScope" style="display:none"></details>
     <div id="laHoldSummary" role="status" style="display:none"></div>
     <div id="laBudgetNote" style="display:none;font-size:var(--type-small);color:var(--dim);line-height:1.5;margin:var(--space-sm) 0 var(--space-md)"></div>
     </div>
@@ -1763,9 +1761,9 @@
           <option value="all">전체 매매</option><option value="certified">공급사 인증 표시</option><option value="urgent">공급사 급매 표시</option><option value="evidence">가격차 후보</option>
         </select>
       </label>
-      <span id="laMtFilter" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"></span>
-      <span style="display:inline-flex;gap:5px;align-items:center;font-size:var(--type-meta);color:var(--dim)">정렬
-        <select id="laSort" class="ctrl" onchange="onLaSort()" title="확인된 같은 면적 실거래 비교가 있는 매물을 먼저 정렬합니다. 근거가 부족한 매물은 뒤에 표시합니다." style="font-size:var(--type-meta);padding:3px 6px">
+      <div id="laMtFilter"></div>
+      <label class="la-sort">정렬
+        <select id="laSort" class="ctrl" onchange="onLaSort()">
           <option value="budget" selected>내 예산 순</option>
           <option value="opp">시장 참고점수순</option>
           <option value="signal">시그널 강한순</option>
@@ -1775,15 +1773,14 @@
           <option value="reduction">수집 호가 인하 확인순</option>
           <option value="price_asc">가격 낮은순</option>
           <option value="price_desc">가격 높은순</option>
-        </select></span>
-      <div id="laPriceFilter" style="display:none;align-items:center;gap:12px;flex-wrap:wrap;flex:1;min-width:240px">
-        <span style="font-size:var(--type-meta);color:var(--dim);overflow-wrap:anywhere">가격 <b id="laPriceLabel" style="color:var(--txt)"></b></span>
-        <div style="position:relative;flex:1;min-width:180px;height:22px">
-          <div style="position:absolute;top:9px;left:0;right:0;height:4px;background:var(--line);border-radius:2px"></div>
-          <div id="laPriceFill" style="position:absolute;top:9px;height:4px;background:var(--accent);border-radius:2px"></div>
-          <input id="laPriceMin" aria-label="최소 가격 (만원)" type="range" min="0" max="100" value="0" oninput="onLaPrice()" style="position:absolute;width:100%;top:0;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none">
-          <input id="laPriceMax" aria-label="최대 가격 (만원)" type="range" min="0" max="100" value="100" oninput="onLaPrice()" style="position:absolute;width:100%;top:0;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none">
-        </div>
+        </select></label>
+      <div id="laPriceFilter" style="display:none">
+        <label for="laPriceMin">최소 가격 <output id="laMinAmount" for="laPriceMin"></output>
+          <input id="laPriceMin" type="range" min="0" max="100" value="0" aria-label="최소 가격" oninput="onLaPrice(this)">
+        </label>
+        <label for="laPriceMax">최대 가격 <output id="laMaxAmount" for="laPriceMax"></output>
+          <input id="laPriceMax" type="range" min="0" max="100" value="100" aria-label="최대 가격" oninput="onLaPrice(this)">
+        </label>
         <span id="laPriceNote" style="font-size:var(--type-meta);color:var(--dim);white-space:nowrap"></span>
         <button type="button" class="btn" id="laPriceReset" onclick="resetLaPrice()" style="display:none;padding:3px 8px;font-size:var(--type-meta)">가격 필터 해제</button>
         <button type="button" class="btn" id="laBudgetReset" onclick="resetLaBudget()" style="display:none">내 예산 ±10% 적용</button>
@@ -2927,10 +2924,24 @@ function listingRegionSignal(item){
     || !/^\d{4}-\d{2}-\d{2}$/.test(s.asof) || (item.asof && item.asof!==s.asof)
     || !['STRONG_BUY','BUY','WATCH','NEUTRAL','SELL_RISK'].includes(s.grade)
     || typeof s.previous!=='boolean')return null;
+  if(s.previous && '시그널' in item && (!item.asof || (item['판정상태'] && item['판정상태']!=='held')))return null;
   if('시그널' in item && (s.previous
     ? item['시그널']!=='HELD' || item['지역신호보류사유']!=='source_stale'
     : item['시그널']!==s.grade))return null;
   return s;
+}
+// Browsing follows the dated label. Ranking scores and recommendations keep their current-only assessment.
+function listingFilterGrade(row){
+  if(!row || row.source_conflict || (row['지역식별상태']||row.region_identity_status)==='held')return 'HELD';
+  if(row.region_signal){
+    const signal=listingRegionSignal(row);
+    if(!signal || !row['시그널'] || (!signal.previous && row['판정상태']==='held'))return 'HELD';
+    return signal.grade;
+  }
+  return row['판정상태']==='held'||row['지역신호보류사유']?'HELD':row['시그널']||'HELD';
+}
+function isListingBuy(row){
+  return ['STRONG_BUY','BUY'].includes(listingFilterGrade(row));
 }
 function listingSignalHtml(item){
   const s=listingRegionSignal(item);
@@ -3042,11 +3053,10 @@ function _mtRowsForFilter(hostId){
   if(hostId==='aucMtFilter') return _auctionFilterRows||[];
   return [];
 }
-function _mtPass(signal, grade){
-  const row=arguments[2], hostId=arguments[3];
+function _mtPass(signal, grade, row, hostId, buyOnly=hostId==='laMtFilter'?_laBuyOnly:_mtBuyOnly){
   // 급지 미산정 지역은 급지 선택과 무관하게 계속 노출한다.
   if(grade && _mtGradeSet.size!==5 && !_mtGradeSet.has(grade)) return false;
-  if(_mtBuyOnly && !['STRONG_BUY','BUY'].includes(signal)) return false;
+  if(buyOnly && !(hostId==='laMtFilter'?isListingBuy(row):['STRONG_BUY','BUY'].includes(signal))) return false;
   const selectedRegions=_mtSelectedRegions(hostId);
   if(selectedRegions.length && !selectedRegions.includes(_mtRegionKey(row))) return false;
   return true;
@@ -3060,7 +3070,7 @@ function renderMtFilter(hostId, rerender){
   const focusedRegion=focused?.matches('.mt-region-option input')?focused.value:null;
   const focusedReset=focused?.matches('.mt-region-reset');
   const focusedSummary=focused?.matches('.mt-region > summary');
-  const big=!!el.closest('.ps-toolbar');
+  const big=hostId==='laMtFilter'||!!el.closest('.ps-toolbar');
   const regionOptions=new Map();
   _mtRowsForFilter(hostId).forEach(row=>{
     const key=_mtRegionKey(row), label=_mtRegionLabel(row);
@@ -3078,7 +3088,7 @@ function renderMtFilter(hostId, rerender){
   const regionSummary=selectedLabels.length?selectedLabels[0]+(selectedLabels.length>1?` 외 ${selectedLabels.length-1}곳`:''):'전체 지역';
   const chip=(code,lbl)=>`<button type="button" aria-pressed="${_mtGradeSet.has(code)}" class="chip${_mtGradeSet.has(code)?' on':''}"${big?'':` style="font-size:11px"`} data-g="${code}">${lbl}</button>`;
   const lblStyle=big?'':'style="font-size:12px;color:var(--dim);display:inline-flex;align-items:center;gap:5px"';
-  el.innerHTML=`<label ${lblStyle}><input type="checkbox" ${_mtBuyOnly?'checked':''} class="mt-buy"> 매수신호만</label>`
+  el.innerHTML=(hostId==='laMtFilter'?'':`<label ${lblStyle}><input type="checkbox" ${_mtBuyOnly?'checked':''} class="mt-buy"> 매수 신호만</label>`)
     + `<span class="mt-tiers"><span class="${big?'mt-label':''}" style="${big?'':'font-size:11px;color:var(--dim);margin-left:6px'}">지역 가격대</span>`
     + [['A','상'],['B','중상'],['C','중'],['D','중하'],['E','하']].map(([c,l])=>chip(c,l)).join('')
     + '</span>'
@@ -3087,7 +3097,7 @@ function renderMtFilter(hostId, rerender){
       <div class="mt-region-options" role="group" aria-label="지역·도시 복수 선택">
         ${regions.map(([key,label])=>`<label class="mt-region-option"><input type="checkbox" value="${esc(key)}"${selectedRegions.includes(key)?' checked':''}><span>${esc(label)}</span></label>`).join('')||'<p>선택할 지역이 없습니다.</p>'}
       </div></div></details>`;
-  el.querySelector('.mt-buy').onchange=e=>{ _mtBuyOnly=e.target.checked; rerender(); };
+  if(hostId!=='laMtFilter')el.querySelector('.mt-buy').onchange=e=>{ _mtBuyOnly=e.target.checked; rerender(); };
   const details=el.querySelector('.mt-region');
   details.addEventListener('toggle',()=>_mtPositionRegionMenu(details));
   details.onkeydown=event=>{
@@ -3097,6 +3107,7 @@ function renderMtFilter(hostId, rerender){
   function applyRegions(keys){
     if(hostId==='laMtFilter'){
       saleDistrict=_focusRegion=null;
+      resetListingViewport();
       renderListingFocus();
     }
     _mtRegionChoice[hostId]=keys;
@@ -5328,7 +5339,7 @@ const _SALE_TYPES=['일반매물','급매','찐매물'];
 const _LA_TYPES=['매매','청약','경매','재건축'];
 let _laSaleFilter='all';
 const _LA_COLOR={일반매물:'#2563eb', 경매:'#4f46e5', 급매:'#c2410c', 찐매물:'#0f766e', 청약:'#0e7490', 재건축:'#15803d'};
-let _laSel=null, _laData=[], _laPrice=null, _laAccessDenied=false;   // _laPrice={lo,hi,min,max} 만원, null=미적용
+let _laSel=null, _laData=[], _laPrice=null, _laAccessDenied=false, _laBuyOnly=false;   // _laPrice={lo,hi,min,max} 만원, null=미적용
 let _laConfirmedBudget=false;
 let _laBudgetManwon=null;
 const _laPriceChoices=new Map(); // User choices survive data refreshes and type round-trips in this session.
@@ -5360,14 +5371,21 @@ function _laRenderHoldSummary(rows){
 }
 function _laInvalidateCache(){ _laCacheEpoch++; _laCache.clear(); }
 function _laViewKey(types){
-  return JSON.stringify([types,_focusRegion,saleDistrict,saleArea,_mtBuyOnly,[..._mtGradeSet].sort(),_mtRegionChoice.laMtFilter,_laSort,
+  return JSON.stringify([types,_focusRegion,saleDistrict,saleArea,_laBuyOnly,[..._mtGradeSet].sort(),_mtRegionChoice.laMtFilter,_laSort,
     _laPrice?.min,_laPrice?.max,_laPrice?.active,_laPrice?.unbounded,_laPrice?.mode,_laSaleFilter,document.getElementById('laShowPast')?.checked]);
 }
 let _laDisplayed=null, _canChooseSale=false;
 function _laApplyResponse(types,d){
   _laDisplayed=d;
   _canChooseSale=d.meta?.private_access===true;
-  _laCurrentTypes=types; _laData=d.listings||[];
+  _laCurrentTypes=types;
+  // A response racing publication must not carry an older reference into the new week.
+  _laData=(d.listings||[]).map(row=>{
+    if(!row.region_signal?.previous)return row;
+    if(!d.asof || row.asof!==d.asof || row.region_signal.asof!==d.asof)
+      return {...row,region_signal:null};
+    return row;
+  });
   const info=d.meta||{};
   _laConfirmedBudget=info.confirmed_budget===true;
   _laBudgetManwon=_laConfirmedBudget && Number.isFinite(info.budget_manwon) && info.budget_manwon>0
@@ -5411,6 +5429,17 @@ function _laApplyResponse(types,d){
   scopeNote.textContent=scopeReasons.join(' · ')+(pageLimit&&scopeCount(scope.page_limited_regions)&&scopeReasons.length?
     ' (지역당 최대 '+pageLimit.toLocaleString('ko-KR')+'건)':'')
     +(scope.retry_scheduled&&scopeReasons.length?' · 자동 재시도 예정':'');
+  }
+  if(scopeReasons.length && scopeNote.style.display!=='none'){
+    const summary=document.createElement('summary'), detail=document.createElement('div');
+    const warnings=scopeReasons.filter(reason=>/조회 실패|일부 수집|페이지 제한/.test(reason));
+    summary.textContent=warnings.join(' · ')||'수집 범위';
+    detail.textContent=scopeNote.textContent;
+    scopeNote.replaceChildren(summary,detail);
+  }else if(scope.no_favorite_complexes&&scopeNote.style.display!=='none'){
+    const summary=document.createElement('summary');
+    summary.textContent='관심지역 등록 안내';
+    scopeNote.prepend(summary);
   }
   initLaPriceFilter();
   renderAllListings();
@@ -5460,7 +5489,8 @@ function toggleLaMore(force){
   const box=document.getElementById('laMoreFilters'), btn=document.getElementById('laMoreBtn');
   if(!box) return;
   const open=typeof force==='boolean'?box.classList.toggle('open',force):box.classList.toggle('open');
-  if(btn){ btn.classList.toggle('on', open); btn.textContent=open?'필터 닫기':'필터'; btn.setAttribute('aria-expanded',String(open)); }
+  if(btn){ btn.classList.toggle('on', open); btn.setAttribute('aria-expanded',String(open)); }
+  if(!open)box.querySelectorAll('details[open]').forEach(el=>el.open=false);
 }
 function _laInitSel(){ if(_laSel) return; _laSel=new Set(_SALE_TYPES); }
 function _laBudgetRange(){
@@ -5488,15 +5518,23 @@ function initLaPriceFilter(){
   box.style.display='flex';
   drawLaPrice();
 }
-function onLaPrice(){
+function onLaPrice(changed){
   if(!_laPrice) return;
-  const a=+document.getElementById('laPriceMin').value, b=+document.getElementById('laPriceMax').value;
-  _laPrice.min=Math.min(a,b); _laPrice.max=Math.max(a,b);
+  const mn=document.getElementById('laPriceMin'),mx=document.getElementById('laPriceMax');
+  // Keep a thumb on its own scale. Do not silently swap the meaning of the two inputs.
+  if(+mn.value>+mx.value){
+    if(changed===mx) mn.value=mx.value; else mx.value=mn.value;
+  }
+  _laPrice.min=+mn.value; _laPrice.max=+mx.value;
   _laPrice.active=_laPrice.min>_laPrice.lo || _laPrice.max<_laPrice.hi;
   _laPrice.unbounded=_laPrice.max>=_laPrice.hi; _laPrice.mode='manual';
   saveLaPriceChoice();
-  drawLaPrice(); renderAllListings();
+  drawLaPrice();
+  if(!changed){renderAllListings();return;}
+  clearTimeout(_laPriceTimer);
+  _laPriceTimer=setTimeout(renderAllListings,130);
 }
+let _laPriceTimer;
 function resetLaPrice(){
   if(!_laPrice) return;
   _laPrice.min=_laPrice.lo; _laPrice.max=_laPrice.hi; _laPrice.active=false;
@@ -5514,14 +5552,16 @@ function resetLaBudget(){
 }
 function drawLaPrice(){
   if(!_laPrice) return;
-  const {lo,hi,min,max}=_laPrice, span=hi>lo?hi-lo:1;
-  const fill=document.getElementById('laPriceFill');
-  fill.style.left=(min-lo)/span*100+'%'; fill.style.width=(max-min)/span*100+'%';
+  const {min,max}=_laPrice;
   const amount=value=>formatManwon(value).replace(' ', '\u00a0');
-  const range=amount(min)+' ~ '+(_laPrice.unbounded?amount(hi)+'+':amount(max));
+  const range=_laPrice.unbounded?amount(min)+' 이상':amount(min)+' ~ '+amount(max);
   _laPrice.unknownCount=_laData.filter(x=>(_laPrice.mode!=='budget'||_SALE_TYPES.includes(x['유형']))
     && !(Number.isFinite(Number(x['총액']))&&Number(x['총액'])>0)).length;
-  document.getElementById('laPriceLabel').textContent=_laPrice.active?range:'전체 가격';
+  const upper=_laPrice.unbounded?'제한 없음':amount(max);
+  document.getElementById('laMinAmount').textContent=amount(min);
+  document.getElementById('laMaxAmount').textContent=upper;
+  document.getElementById('laPriceMin').setAttribute?.('aria-valuetext',amount(min));
+  document.getElementById('laPriceMax').setAttribute?.('aria-valuetext',upper);
   document.getElementById('laPriceNote').textContent=_laPrice.unknownCount?
     `가격 미상 ${_laPrice.unknownCount}건 ${_laPrice.active?'제외':'포함'}`:'';
   document.getElementById('laPriceReset').style.display=_laPrice.active?'inline-block':'none';
@@ -5532,6 +5572,7 @@ function drawLaPrice(){
 }
 async function loadAllListings(){
   _laInitSel(); renderListingFocus(); renderLaTypeChips(); renderMtFilter('laMtFilter', renderAllListings);
+  clearTimeout(_laPriceTimer);
   const types=[..._laSel].join(',')||'경매';
   const gen=++_laRequestGen;
   const cached=_laCache.get(types);
@@ -5593,6 +5634,14 @@ function renderLaTypeChips(){
   const label=document.getElementById('laSaleFilterLabel');
   if(label) label.style.display=selected('매매')?'':'none';
   syncLaSaleFilter();
+}
+function resetListingViewport(){
+  const st=_ms.laMap;
+  if(st){st._vpLocked=false;st.viewIndices=null;st.sel=null;}
+}
+function setListingBuyOnly(on){
+  _laBuyOnly=on;
+  renderAllListings();
 }
 function setLaSaleFilter(value){
   _laSaleFilter=value; renderAllListings();
@@ -5763,7 +5812,7 @@ function _laCompareRows(a,b){
     return (order[a['지표값']]??7)-(order[b['지표값']]??7) || (a.ref?.Dday??Infinity)-(b.ref?.Dday??Infinity);
   }
   const opp=x=>x['기회도']??-1, tot=x=>_laAsk(x);
-  const sr=x=>_SIGRANK[x['시그널']]??9;
+  const sr=x=>_SIGRANK[listingFilterGrade(x)]??9;
   if(_laSort==='signal') return sr(a)-sr(b) || opp(b)-opp(a);
   if(_laSort==='trade_low') return _laCompareTradePrice(a,b);
   if(_laSort==='asking_low') return _laCompareAsking(a,b);
@@ -5782,14 +5831,32 @@ function _laCompareRows(a,b){
   return pa-pb || opp(b)-opp(a);
 }
 function renderAllListings(){
+  clearTimeout(_laPriceTimer);
   syncLaSaleFilter();
   _laRenderedKey=_laViewKey(_laCurrentTypes);
   renderMtFilter('laMtFilter',renderAllListings);
   document.getElementById('laShowPastLabel').hidden=!_laSel.has('청약');
   const showPast=document.getElementById('laShowPast').checked;
-  const eligible=_laData.filter(x=>(x['유형']!=='청약'||showPast||x['지표값']==='접수예정') &&
-    inFocus(x['지역']||'') && matchesDistrictSearch(x) && _mtPass(x['시그널']||'HELD',x['지역급지']||null,x,'laMtFilter') && _laSalePass(x));
+  const candidates=_laData.filter(x=>(x['유형']!=='청약'||showPast||x['지표값']==='접수예정') &&
+    inFocus(x['지역']||'') && matchesDistrictSearch(x) && _mtPass(x['시그널']||'HELD',x['지역급지']||null,x,'laMtFilter',false) && _laSalePass(x));
+  const buys=candidates.filter(isListingBuy);
+  const eligible=_laBuyOnly?buys:candidates;
   const rows=eligible.filter(_laPricePass).sort(_laCompareRows);
+  const buyCount=_laBuyOnly?rows.length:buys.filter(_laPricePass).length;
+  const buyButton=document.getElementById('laBuyQuick');
+  buyButton.setAttribute('aria-pressed',String(_laBuyOnly));
+  buyButton.classList.toggle('on',_laBuyOnly);
+  document.getElementById('laBuyCount').textContent=buyCount.toLocaleString('ko-KR')+'건';
+  const previous=candidates.some(x=>x.region_signal?.previous && listingRegionSignal(x));
+  buyButton.title=(previous?'KB '+_laDisplayed.asof+' 기준 · 직전 ':'')+'매수·강력매수 지역의 매물만 표시';
+  buyButton.classList.toggle('has-many',buyCount>=100);
+  const buyLabel=previous?'직전 매수만':'매수 신호만';
+  document.getElementById('laBuyLabel').textContent=buyLabel;
+  buyButton.setAttribute('aria-label',buyLabel+' '+buyCount.toLocaleString('ko-KR')+'건');
+  const extra=Number(_mtGradeSet.size!==5)+Number(listingRegionKeys().length>0)
+    +Number(_laSaleFilter==='certified'&&_SALE_TYPES.some(t=>_laSel.has(t)));
+  document.getElementById('laMoreCount').textContent=extra?' '+extra:'';
+  const visibleCount=_laBuyOnly&&!rows.length?candidates.filter(_laPricePass).length:0;
   if(_laCurrentTypes){
     document.getElementById('laStatus').textContent=['필터 결과 '+rows.length.toLocaleString()+'건',
       _laSaleFilter==='evidence' && _SALE_TYPES.some(t=>_laSel?.has(t))?'실거래 중앙값보다 5% 이상 낮고 호가 근거도 확인 · 급매 여부는 별도 확인':'',
@@ -5809,10 +5876,14 @@ function renderAllListings(){
     if(!_laCurrentTypes){
       message.textContent='매물을 불러오지 못했어요.';
       button.textContent='다시 시도';button.onclick=loadAllListings;
-    }else if(eligible.length){
+    }else if(eligible.length&&!visibleCount){
       message.textContent=(_laPrice.mode==='budget'?'예산 ±10%':'선택한 가격 범위')+'에 맞는 매물이 없어요.';
       button.textContent='가격 제한 없이 '+eligible.length.toLocaleString()+'건 보기';
       button.onclick=resetLaPrice;
+    }else if(visibleCount){
+      message.textContent=(previous?'직전 지역 신호 기준으로 ':'')+'현재 조건에 맞는 매수·강력매수 지역 매물이 없어요.';
+      button.textContent='매수 필터 해제 · '+visibleCount.toLocaleString('ko-KR')+'건 보기';
+      button.onclick=()=>{setListingBuyOnly(false);buyButton.focus({preventScroll:true});};
     }else if(_laSaleFilter==='evidence' && _SALE_TYPES.some(t=>_laSel?.has(t)) && !_laAccessDenied){
       message.textContent='현재 조건에서 가격차를 확인한 매물이 없어요. 같은 면적·인근 층의 실거래 5건 이상과 다른 호가 또는 인하 기록이 필요합니다.';
       button.textContent='가격차 필터 해제';button.onclick=()=>setLaSaleFilter('all');
@@ -5836,7 +5907,7 @@ function renderAllListings(){
     summary:x=>({nm:`${esc(x['단지명']||'–')} ${rowBadge(x)}`,
       right:_laRowPrice(x),
       sub:`<span class="la-address">${esc(_laAddress(x))}</span>${_laAdNote(x)?'<span class="la-ad-note">'+esc(_laAdNote(x))+'</span>':''}${x['유형']==='경매'&&(x['확인할것']||[])[0]?'<br>'+esc(x['확인할것'][0]):''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison,true)):''}${listingSignalHtml(x)}`,
-      action:watchBtn(x['key'],x.listing_aliases)}),
+      action:watchBtn(x['key'],x.listing_aliases,true)}),
     detail:x=>{
       const report=reportBtn(x['key'],'매물 리포트 보기');
       const auctionId=x['유형']==='경매'?x.ref?.id:null;
@@ -5872,6 +5943,7 @@ function renderAllListings(){
     pinPrice:x=>_SALE_TYPES.includes(x['유형'])&&x.key&&!x.stale&&!x.source_conflict&&
       !x.degraded&&!x.refresh_due&&!x.refresh_failed&&Number.isSafeInteger(x['총액'])&&x['총액']>0
         ?formatManwon(x['총액']):'',
+    popupQuote:x=>_SALE_TYPES.includes(x['유형'])?_laRowPrice(x):'',
     pinAction:x=>reportBtn(x.key,'매물 리포트 보기'),
     groupKey:x=>{ const id=x['유형']==='일반매물'?x.ref?.hanbang_complex_id:
       ['급매','찐매물'].includes(x['유형'])?x.ref?.complex_no:null;
@@ -5894,8 +5966,13 @@ function renderAllListings(){
         sub:`<span class="la-address">${esc(_laAddress(first))}</span>${group.some(x=>x.ad_label)?'<span class="la-ad-note">층·면적·호가 일치 · 동일 호실 미확인</span>':''}${groupSignalHtml(group)}`};
     },
     groupSignal:groupSignalHtml,
-    label:x=>(x['유형']==='청약'?'<b>'+esc(x['단지명'])+'</b><br>청약 · '+esc(x['지표값']||'공고 확인'):
-      `<b>${esc(x['단지명'])}</b><br>${_SALE_TYPES.includes(x['유형'])?qsAreaLabel(x.ref||{}):x['유형']} · ${_eok(x['총액'])}<br>${esc(_laSourceLabel(x))}${_laAdNote(x)?'<br>'+esc(_laAdNote(x)):''}`)+listingSignalHtml(x),
+    label:x=>{
+      const head='<b>'+esc(x['단지명'])+'</b>';
+      const facts=_SALE_TYPES.includes(x['유형']) ? _laRowPrice(x)+'<div>'+esc(_laAddress(x))+'</div>'+
+        '<div class="map-source">'+esc(_laSourceLabel(x))+(_laAdNote(x)?' · '+esc(_laAdNote(x)):'')+'</div>' : '<br>'+esc(x['유형'])+' · '+
+        (x['유형']==='청약'?esc(x['지표값']||'공고 확인'):_eok(x['총액']));
+      return head+facts+listingSignalHtml(x);
+    },
   });
 }
 // ===== 재사용 좌우 분할 지도 컴포넌트 (Leaflet + CartoDB dark) =====
@@ -5939,10 +6016,15 @@ function renderMsList(mapId, indices){
   st.listGroups=groups;
   st.openGroupKeys=st.openGroupKeys||new Set();
   listEl.innerHTML='';
+  if(mapId==='laMap'){
+    const scopeButton=document.getElementById('laViewport');
+    scopeButton.hidden=!st._vpLocked||!items.length||!!st.unavailable;
+    if(!scopeButton.hidden)scopeButton.textContent='지도 범위 '+indices.length.toLocaleString('ko-KR')+'건 · 범위 해제';
+  }
   if(!items.length) return;
   const hint=document.createElement('div'); hint.className='ms-viewport-hint';
   const groupedCount=opt.groupKey?groups.filter(group=>group.indices.length>1).length:0;
-  const scope=st.unavailable||st.locating||!Object.keys(st.coords||{}).length?'매물':'지도 영역';
+  const scope=st.unavailable||st.locating||!Object.keys(st.coords||{}).length?'매물':mapId==='laMap'&&!st._vpLocked?'전체':'지도 영역';
   hint.textContent=`${scope} ${indices.length}건${groupedCount?` · ${groupedCount}개 묶음`:''}${showSections?' · 유형별로 정렬':''}${st.locating?' · 위치 표시 중':''}`;
   if(st.unavailable){
     hint.setAttribute('role','status');
@@ -6037,6 +6119,15 @@ function _msListGroups(items,indices,opt){
   });
   return groups;
 }
+function fitListingMap(st){
+  const points=Object.values(st.coords||{}).filter(point=>Array.isArray(point)&&point.length===2&&point.every(Number.isFinite));
+  if(!points.length)return;
+  st.fitWhenVisible=false;
+  st._suppressCtaUntil=Date.now()+900;
+  st.map.fitBounds(points,{maxZoom:15,padding:[30,32],animate:false});
+  st.lastBoundsKey=_boundsKey(st.map.getBounds());
+  hideMapCta('laMap');
+}
 function toggleSaleMap(){
   const results=document.getElementById('laResults'),button=document.getElementById('laMapSwitch');
   const show=results.classList.toggle('show-map');
@@ -6044,16 +6135,15 @@ function toggleSaleMap(){
   button.setAttribute('aria-pressed',String(show));
   if(show)requestAnimationFrame(()=>{
     const st=_ms.laMap;
-    if(!st?.map)return;
+    if(!st?.map || !results.classList.contains('show-map'))return;
     st.map.invalidateSize?.();
-    if(st.sel!=null&&st.markers[st.sel]){
-      void _focusPinOnly('laMap',st.sel,st._selectionGen);
-    }else if(!st._vpLocked && Object.keys(st.coords||{}).length) st.map.fitBounds(Object.values(st.coords),{maxZoom:15,padding:[24,24]});
+    if(!st._vpLocked)fitListingMap(st);
+    if(st.sel!=null)void _focusPinOnly('laMap',st.sel,st._selectionGen);
   });
 }
 function applyViewportFilter(mapId, opts){
   const st=_ms[mapId]; if(!st||!st.map||!st.items) return;
-  if(mapId==='laMap' && !document.getElementById('laMap').offsetWidth && !st._vpLocked){
+  if(mapId==='laMap' && !document.getElementById('laMap').offsetWidth && !st._vpLocked && !opts?.lock){
     st.viewIndices=st.items.map((_,i)=>i); renderMsList(mapId,st.viewIndices); return;
   }
   st._selectionGen=(st._selectionGen||0)+1;
@@ -6063,7 +6153,7 @@ function applyViewportFilter(mapId, opts){
   const prevSel=st.sel;
   const b=st.map.getBounds(), indices=[];
   (st.items||[]).forEach((it,i)=>{ const c=st.coords&&st.coords[i];
-    if(!c||b.contains(L.latLng(c[0],c[1]))) indices.push(i); });
+    if((mapId==='laMap'&&!st._vpLocked)||!c||b.contains(L.latLng(c[0],c[1]))) indices.push(i); });
   const nextBoundsKey=_boundsKey(b);
   if(st.lastBoundsKey!==nextBoundsKey) st.listLimit=60;
   st.viewIndices=indices; st.lastBoundsKey=nextBoundsKey;
@@ -6422,6 +6512,15 @@ function initMap(mapId){
     map.setView([37.55,126.99],11);
     attachOverlayControl(map, null);
     st=_ms[mapId]={map,markers:{},sel:null};
+    if(mapId==='laMap')map.on('zoomend',()=>map.getContainer().classList.toggle('la-zoomed',map.getZoom()>=16));
+    if(mapId==='laMap'&&typeof ResizeObserver!=='undefined'){
+      st.resizeObserver=new ResizeObserver(()=>{
+        if(!map.getContainer().offsetWidth || _ms.laMap!==st)return;
+        map.invalidateSize({pan:false,animate:false});
+        if(st.fitWhenVisible&&!st._vpLocked&&st.sel==null)fitListingMap(st);
+      });
+      st.resizeObserver.observe(map.getContainer());
+    }
   }catch{
     map?.remove?.();
     panel?.classList.add('list-only');
@@ -6460,40 +6559,62 @@ function plotPins(mapId, items, coords, opt, opts){
   const groups=_pinGroups(items,coords), useClusters=groups.length>=80&&typeof L.markerClusterGroup==='function';
   if(useClusters) st.clusterLayer=L.markerClusterGroup({maxClusterRadius:48,disableClusteringAtZoom:16,
     showCoverageOnHover:false,spiderfyOnMaxZoom:true,
-    iconCreateFunction:cluster=>{const count=cluster.getChildCount();return L.divIcon({className:'',
+    iconCreateFunction:cluster=>{
+      if(mapId==='laMap'){
+        const count=cluster.getAllChildMarkers().reduce((sum,m)=>sum+(m.listingCount||1),0);
+        const size=count>=1000?64:count>=100?54:count>=10?46:40;
+        return L.divIcon({className:'la-cluster',iconSize:[size,size],iconAnchor:[size/2,size/2],
+          html:`<span aria-label="매물 ${count}건">${count.toLocaleString('ko-KR')}<small>건</small></span>`});
+      }
+      const count=cluster.getChildCount();return L.divIcon({className:'',
       html:`<div class="mcluster" aria-label="표시 위치 ${count}곳 묶음">${count>999?'999+':count}</div>`,
       iconSize:[38,38],iconAnchor:[19,19]});}});
   const visibleMarkers=[];
   groups.forEach(group=>{
     const i=group[0], it=items[i], c=coords[i], multi=group.length>1;
+    const listingMap=mapId==='laMap';
     const color=multi?'var(--accent)':(opt.color&&opt.color(it))||'var(--accent)';
-    const isfb=group.some(j=>fb.has(j)), size=multi?28:16;
-    // Use the actual asking price only for an individual, reliably located listing.
-    const price=!multi&&!isfb&&groups.length<=18&&opt.pinPrice?.(it);
-    const icon=price ? L.divIcon({className:'asking-pin',html:'<div class="mpin price-pin">'+esc(price)+'</div>',
-      iconSize:[100,34],iconAnchor:[50,17]}) : L.divIcon({className:'',html:`<div class="mpin${multi?' group':''}${isfb?' fb':''}" style="background:${color}">${multi?group.length>99?'99+':group.length:''}</div>`,iconSize:[size,size],iconAnchor:[size/2,size/2]});
+    const isfb=group.some(j=>fb.has(j)), size=multi?(listingMap?38:28):16;
+    // Only an individual, reliably located listing may carry its asking price.
+    const price=!multi&&!isfb&&(listingMap||groups.length<=18)&&opt.pinPrice?.(it);
+    const count=listingMap?group.length+'건':group.length>99?'99+':group.length;
+    const icon=price ? L.divIcon({className:'asking-pin'+(groups.length>18?' dense':''),
+      html:'<div class="mpin price-pin"><span>'+esc(price)+'</span></div>',iconSize:[100,34],iconAnchor:[50,17]})
+      :L.divIcon({className:listingMap?'la-point':'',html:`<div class="mpin${multi?' group':''}${isfb?' fb':''}" style="background:${color}">${multi?count:''}</div>`,
+        iconSize:[size,size],iconAnchor:[size/2,size/2]});
     const loc=st.noticePoints?.[i];
     const place=loc?'<br>'+esc(loc.address)+'<br><b>'+(loc.precision==='area'?'지역 중심 · 사업지 위치 미확인':loc.precision==='site'?'LH 사업지 안내 위치':'공고 주소 기준')+'</b>':'';
     const lbl=opt.label(it)+place+(isfb?`<br><span style="color:#94a3b8;font-size:11px">※ 위치 근사</span>`:'');
-    const popup=multi?`<b>${esc(it['단지명']||'매물 묶음')}</b> · ${group.length}개 매물<br><span style="font-size:11px;color:var(--dim)">같은 단지명·표시 좌표 묶음 · 개별 매물을 선택하세요</span>
+    const popup=multi?`<b>${esc(it['단지명']||'매물 묶음')}</b> · ${group.length}개 매물<br><span class="map-group-caption">같은 이름과 위치의 광고입니다. 매물을 선택하세요.</span>
       ${opt.groupSignal?.(group.map(j=>items[j]))||''}
       ${group.slice(0,8).map(j=>{const item=items[j], price=opt.popupPrice?opt.popupPrice(item):item['총액'];
+        const quote=opt.popupQuote?.(item);
+        if(quote)return `<button type="button" class="btn map-quote" data-listing-i="${j}">${quote}</button>`;
         return `<button type="button" class="btn" data-listing-i="${j}" style="display:block;margin-top:5px;width:100%;text-align:left">${esc(opt.popupKind||item['유형']||'매물')} · ${price!=null?_eok(price):'가격 미확인'}${item['평형']?` · ${esc(item['평형'])}평`:''}</button>`;}).join('')}
       ${group.length>8?`<div style="font-size:11px">나머지 ${group.length-8}개는 매물 목록에서 선택</div>`:''}`
       :lbl+(opt.pinAction?.(it)||'');
     // Leave the zoom and map layer controls above the listing title even after auto-pan.
     const popupOptions=mapId==='laMap'?{autoPanPaddingTopLeft:[10,84],autoPanPaddingBottomRight:[10,12]}:{};
     const mk=L.marker(c,{icon,title:[it['단지명'],price||''].filter(Boolean).join(' ')}).bindPopup(popup,popupOptions);
+    mk.listingCount=group.length;
     if(multi) mk.on('popupopen',ev=>{
       const root=ev.popup.getElement(); if(!root) return;
       root.querySelectorAll('[data-listing-i]').forEach(btn=>{
-        btn.onclick=e=>{ L.DomEvent.stopPropagation(e); selectMsRow(mapId,+btn.dataset.listingI); };
+        btn.onclick=e=>{
+          L.DomEvent.stopPropagation(e);
+          const index=+btn.dataset.listingI;
+          if(listingMap && document.getElementById('laResults').classList.contains('show-map') && matchMedia('(max-width:700px)').matches){
+            toggleSaleMap();
+            const row=document.querySelector('#laList .ms-row[data-i="'+index+'"]');
+            if(row?.classList.contains('sel')){row.scrollIntoView({block:'center'});return;}
+          }
+          selectMsRow(mapId,index);
+        };
       });
     });
     mk.on('click', e=>{
       L.DomEvent.stopPropagation(e);
-      if(multi){ if(group.includes(st.sel)) selectMsRow(mapId,st.sel); }
-      else selectMsRow(mapId, i);
+      if(!multi)selectMsRow(mapId, i);
     });
     group.forEach(j=>{st.markers[j]=mk;});
     // 뷰포트 잠금 중이면 화면 안 핀만 올린다 (다시 찾기 결과 유지)
@@ -6504,7 +6625,9 @@ function plotPins(mapId, items, coords, opt, opts){
   if(st.clusterLayer){ st.clusterLayer.addLayers(visibleMarkers); st.map.addLayer(st.clusterLayer); }
   const ms=st.clusterLayer?visibleMarkers:[...new Set(Object.values(st.markers))].filter(mk=>st.map.hasLayer(mk));
   const skipFit=opts.keepView || st._vpLocked;
-  if(ms.length && !skipFit){ st._suppressCtaUntil=Date.now()+900;
+  const hidden=mapId==='laMap' && st.map.getContainer && !st.map.getContainer().offsetWidth;
+  if(mapId==='laMap')st.fitWhenVisible=!!(hidden && ms.length && !skipFit);
+  if(ms.length && !skipFit && !hidden){ st._suppressCtaUntil=Date.now()+900;
     st.map.invalidateSize({pan:false,animate:false});
     const g=L.featureGroup(ms); st.map.fitBounds(g.getBounds().pad(0.18),{maxZoom:13,animate:false}); }
   setTimeout(()=>st.map.invalidateSize(),150);
@@ -6558,6 +6681,11 @@ async function _focusPinOnly(mapId,i,selectionGen){
     st.map.invalidateSize?.({pan:false,animate:false});
     if(mapId==='psMap'&&window.matchMedia('(max-width:700px)').matches)
       canvas.scrollIntoView({block:'nearest'});
+  }
+  // A mobile list selection is restored on the next map reveal. Never zoom a zero-width map.
+  if(!notice && mapId==='laMap' && st.map.getContainer && !st.map.getContainer().offsetWidth){
+    st.sel=i;
+    return;
   }
   if(!notice&&!st.markers[i] && st.opt && st.opt.geoq && st.items){   // 청약 등 미지오코딩 단지 on-demand
     const q=st.opt.geoq(st.items[i]);
@@ -11573,7 +11701,10 @@ function _watchAliases(btn){
 function _syncWatchButtons(){
   document.querySelectorAll('.watch-btn').forEach(b=>{
     const on=_watchAliases(b).some(key=>_watchKeys.has(key));
-    b.textContent=on?(b.dataset.watchContext==='candidate'?'★ 찜 해제':'★ 찜함'):'☆ 찜하기';
+    if(b.dataset.watchContext==='listing'){
+      b.title=on?'찜 해제':'찜하기';
+      b.setAttribute('aria-label',b.title);
+    }else b.textContent=on?(b.dataset.watchContext==='candidate'?'★ 찜 해제':'★ 찜함'):'☆ 찜하기';
     b.setAttribute('aria-pressed',String(on));
     b.disabled=_watchAliases(b).some(key=>_watchPendingKeys.has(key));
   });
@@ -11585,11 +11716,13 @@ async function loadWatchKeys(){
     if(document.body.classList.contains('tab-presale')&&document.getElementById('psSavedOnly').checked)renderPresale();
   }catch(e){}
 }
-function watchBtn(key,aliases=[]){
+function watchBtn(key,aliases=[],compact=false){
   if(!key || !/^(급매|찐매물|일반매물|청약|경매):/.test(key)) return '';
   aliases=Array.isArray(aliases)?aliases:[];
   const on=[key,...aliases].some(k=>_watchKeys.has(k));
-  return `<button type="button" class="btn watch-btn" style="padding:3px 10px" data-watch-key="${esc(key)}" data-watch-aliases="${esc(JSON.stringify(aliases))}" aria-pressed="${on}" onclick="event.stopPropagation();toggleListingWatch(this)">${on?'★ 찜함':'☆ 찜하기'}</button>`;
+  const label=on?'찜 해제':'찜하기';
+  const mark='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4Z"/></svg>';
+  return `<button type="button" class="btn watch-btn" ${compact?`data-watch-context="listing" aria-label="${label}" title="${label}"`:'style="padding:3px 10px"'} data-watch-key="${esc(key)}" data-watch-aliases="${esc(JSON.stringify(aliases))}" aria-pressed="${on}" onclick="event.stopPropagation();toggleListingWatch(this)">${compact?mark:on?'★ 찜함':'☆ 찜하기'}</button>`;
 }
 async function toggleListingWatch(btn){
   const aliases=_watchAliases(btn);

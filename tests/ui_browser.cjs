@@ -1370,6 +1370,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.evaluate(()=>{_laApplyResponse(_SALE_TYPES.join(','),window.__budgetRangeData); resetLaBudget();});
     assert.equal(await page.locator('#laPriceMin').inputValue(),'63000');
     assert.equal(await page.locator('#laPriceMax').inputValue(),'77000');
+    assert.equal(await page.locator('#laPriceMin').getAttribute('aria-valuetext'),'6억\u00a03,000만원');
+    const overlaps=await page.evaluate(()=>{
+      const a=document.getElementById('laPriceMin').getBoundingClientRect(),b=document.getElementById('laPriceMax').getBoundingClientRect();
+      return a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom;
+    });
+    assert.equal(overlaps,false,'each price limit needs its own pointer target');
     await page.evaluate(()=>{_laPriceChoices.clear(); toggleLaMore(false);});
     const priceEvidenceUi=await page.evaluate(()=>{
       const base={유형:'일반매물',지역:'테스트구',시도:'서울',총액:50000,기회도:10,지역식별상태:'matched',
@@ -1784,6 +1790,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const opt=_ms.laMap.opt, mixed=[rows[0],{...rows[1],region_signal:null}];
       const result={badges:[...document.querySelectorAll('#laList .ms-row .listing-kb')].map(n=>n.innerText),
         hold:document.getElementById('laHoldSummary').textContent,popup:opt.label(rows[0]),expanded:opt.detail(rows[0]),
+        stale:opt.label({...rows[0],stale:true}),groupQuote:opt.popupQuote(rows[0]),
         grouped:opt.groupSummary(rows).sub,groupPopup:opt.groupSignal(rows),
         different:opt.groupSummary(mixed).sub+opt.groupSignal(mixed)};
       _laApplyResponse(types,original);
@@ -1794,9 +1801,62 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       assert.match(text,/지역 · 직전 매수/);
       assert.match(text,/KB 2026-09-28 기준/);
     }
+    assert.match(waiting.stale,/지난 호가 5억원/);
+    assert.match(waiting.groupQuote,/호가 5억원.*전용 59㎡.*8층/);
     assert.equal(waiting.hold,'');
     assert.doesNotMatch(waiting.expanded,/지역 신호 확인 전|KB 관측 지연/);
     assert.doesNotMatch(waiting.different,/직전 매수/);
+    // Keep the same active filter through a KB publication, without rewriting the underlying grade.
+    const rollover=await page.evaluate(()=>{
+      const original=_laDisplayed, types=_laCurrentTypes, oldBuy=_laBuyOnly;
+      const button=document.getElementById('laBuyQuick');
+      const snapshot=()=>({keys:_ms.laMap.items.map(x=>x.key).sort(),
+        count:document.getElementById('laBuyCount').textContent,pressed:button.getAttribute('aria-pressed'),
+        status:document.getElementById('laStatus').textContent,labels:document.getElementById('laList').innerText});
+      const sample=(grade,key)=>({...original.listings[0],key,단지명:key,시그널:'HELD',판정상태:'held',
+        지역코드:'11140',지역신호보류사유:'source_stale',asof:original.asof,
+        region_signal:{grade,previous:true,asof:original.asof,region_id:'kb:1114000000'}});
+      const items=[sample('BUY','급매:one'),sample('STRONG_BUY','급매:two'),sample('WATCH','급매:three'),
+        {...sample('BUY','급매:conflict'),source_conflict:true},
+        {...sample('BUY','급매:missing'),지역신호보류사유:'market_inputs_missing'}];
+      _laBuyOnly=false;
+      _laApplyResponse(types,{...original,listings:items});
+      const before=snapshot();
+      button.click();
+      const waiting=snapshot(), raw=_ms.laMap.items.map(x=>x.시그널), otherMenu=_mtBuyOnly;
+      const asof='2026-10-05';
+      _laApplyResponse(types,{...original,asof,listings:items});
+      const raced=snapshot();
+      const fresh=items.slice(0,3).map((row,i)=>{
+        const grade=i===2?'BUY':'WATCH';
+        return {...row,asof,시그널:grade,판정상태:'ready',지역신호보류사유:null,
+          region_signal:{...row.region_signal,previous:false,grade,asof}};
+      });
+      _laApplyResponse(types,{...original,asof,listings:fresh});
+      const current=snapshot();
+      _laApplyResponse(types,{...original,asof,listings:fresh.slice(0,2)});
+      const emptyText=document.getElementById('laEmpty').innerText;
+      document.querySelector('#laEmpty button').click();
+      const reset=snapshot();
+      _laBuyOnly=oldBuy;
+      _laApplyResponse(types,original);
+      return {before,waiting,raw,raced,current,emptyText,reset,otherMenu};
+    });
+    assert.equal(rollover.before.count,'2건');
+    assert.equal(rollover.waiting.pressed,'true');
+    assert.equal(rollover.otherMenu,false);
+    assert.deepEqual(rollover.waiting.keys,['급매:one','급매:two']);
+    assert.deepEqual(rollover.raw,['HELD','HELD']);
+    assert.match(rollover.waiting.status,/직전 지역 신호 · KB 2026-09-28 기준/);
+    assert.match(rollover.waiting.labels,/직전 강력매수/);
+    assert.deepEqual(rollover.raced.keys,[]);
+    assert.equal(rollover.current.pressed,'true');
+    assert.deepEqual(rollover.current.keys,['급매:three']);
+    assert.doesNotMatch(rollover.current.labels,/직전/);
+    assert.match(rollover.current.labels,/KB 2026-10-05 기준/);
+    assert.match(rollover.emptyText,/매수 필터 해제 · 2건 보기/);
+    assert.equal(rollover.reset.pressed,'false');
+    assert.equal(rollover.reset.keys.length,2);
     const scopedSignals=await page.evaluate(()=>{
       const original=mapSplit, originalSignal=safeMarketSignal, oldPresale=_presaleList;
       const oldBuyOnly=_mtBuyOnly, oldGrades=_mtGradeSet;

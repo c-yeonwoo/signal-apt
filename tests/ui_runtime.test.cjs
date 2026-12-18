@@ -683,7 +683,7 @@ test('dense listing maps cluster nearby pins without breaking viewport filtering
     renderMsList(){},hideMapCta(){},L:{divIcon:o=>o,latLng:(...c)=>c,DomEvent:{stopPropagation(){}},
       marker:(coord,opts)=>({coord,opts,events:{},bindPopup(){return this;},on(name,fn){this.events[name]=fn;return this;},
         getLatLng(){return coord;},openPopup(){this.opened=true;},getElement(){return null;}}),
-      markerClusterGroup:()=>{const members=new Set();const cluster={members,
+      markerClusterGroup:options=>{const members=new Set();const cluster={members,options,
         addLayers:ms=>ms.forEach(m=>members.add(m)),addLayer:m=>members.add(m),removeLayer:m=>members.delete(m),
         hasLayer:m=>members.has(m),zoomToShowLayer:(m,cb)=>{assert(members.has(m));cb();}};
         clusters.push(cluster);return cluster;}}});
@@ -703,6 +703,13 @@ test('dense listing maps cluster nearby pins without breaking viewport filtering
   assert.equal(st.sel,0);
   assert.equal(st.markers[0].opened,true);
   assert.equal(clusters[0].members.size,40);
+  st._vpLocked=false;
+  ctx.plotPins('laMap',[...items,items[0]],{...coords,81:coords[0]},{label:x=>x.단지명},{keepView:true});
+  const {members,options}=st.clusterLayer;
+  assert.equal(members.size,81);
+  const icon=options.iconCreateFunction({getAllChildMarkers:()=>[...members]});
+  assert.match(icon.html,/매물 82건/,'grouped pins count listings, not coordinates');
+  assert.strictEqual(st.markers[0],st.markers[81]);
 });
 
 test('general listing status distinguishes personal-only, source failure, and limited coverage', () => {
@@ -934,16 +941,30 @@ test('regional browsing can show issued grades without changing actionable signa
   assert.equal(ctx.regionGrade({...r,assessment_status:'ready',display_signal:'WATCH'}),'WATCH');
 });
 
-test('listing KB references cannot become a buy filter or cross region, date or status boundaries', () => {
+test('listing buy filter follows only dated KB references for the same region and stale-only holds', () => {
   const ctx=vm.createContext({esc:String});
   vm.runInContext(extract('const SIG_KO=', 'const won ='),ctx);
   const s={grade:'BUY',previous:true,asof:'2026-12-07',region_id:'kb:1114000000'};
   const row={region_signal:s,지역코드:'11140',시그널:'HELD',지역신호보류사유:'source_stale',asof:s.asof};
   assert.match(ctx.listingSignalHtml(row),/직전 매수.*KB 2026-12-07 기준/);
+  Object.assign(ctx,{_laBuyOnly:true,_mtBuyOnly:true,_mtGradeSet:new Set(['A','B','C','D','E']),_mtSelectedRegions:()=>[]});
+  vm.runInContext(extract('function _mtPass(', 'function renderMtFilter('),ctx);
+  const passes=(r,host='laMtFilter')=>ctx._mtPass(r.시그널,'A',r,host);
+  assert.equal(passes(row),true);
+  assert.equal(passes({...row,region_signal:{...s,grade:'STRONG_BUY'}}),true);
+  assert.equal(passes({...row,region_signal:{...s,grade:'WATCH'}}),false);
+  assert.equal(passes({...row,region_signal:null}),false);
+  assert.equal(passes({...row,시그널:undefined}),false);
+  assert.equal(passes(row,'psMtFilter'),false);
+  ctx._mtBuyOnly=false;
+  assert.equal(passes({...row,region_signal:null}),false,'other menus must not change the listing filter');
+  assert.equal(passes(row,'psMtFilter'),true);
+  assert.equal(passes({시그널:'BUY'}),true);
   assert.equal(row.시그널,'HELD');
   for(const change of [{지역코드:'11350'},{지역신호보류사유:'market_inputs_missing'},{asof:'2026-12-14'},
     {source_conflict:true},{지역식별상태:'held'},{region_signal:{...s,grade:'toString'}},{시그널:'BUY'}]){
     assert.equal(ctx.listingSignalHtml({...row,...change}),'');
+    assert.equal(passes({...row,...change}),false,JSON.stringify(change));
   }
   const fresh={...row,시그널:'WATCH',지역신호보류사유:null,region_signal:{...s,previous:false,grade:'WATCH'}};
   assert.match(ctx.listingSignalHtml(fresh),/지역 · 관망/);
@@ -1036,7 +1057,7 @@ test('quicksale status separates verified empty from upstream failure', () => {
 
 test('radar card never borrows a region badge after source province mismatch', () => {
   const ctx = vm.createContext({safeMarketSignal: () => 'STRONG_BUY'});
-  vm.runInContext(extract('function safeRadarSignal(listing){', 'function _mtPass(signal, grade){'), ctx);
+  vm.runInContext(extract('function safeRadarSignal(listing){', 'function _mtPass('), ctx);
   assert.equal(ctx.safeRadarSignal({지역: '중구', 시도: '인천', 시그널: ''}), 'HELD');
   assert.equal(ctx.safeRadarSignal({지역: '중구', 시도: '서울', 시그널: 'BUY'}), 'STRONG_BUY');
 });
