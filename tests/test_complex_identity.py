@@ -14,7 +14,7 @@ CODE = "11350"
 
 def trade(age, *, seq="11350-45", name="상계센트럴1단지", lot="51-2", floor=8,
           amount=80000, area="59.98", year="2009", dong="상계동", kind="중개거래"):
-    ym = transaction_months(13)[age]
+    ym = transaction_months(25)[age]
     return ET.fromstring(f"""<item><aptNm>{name}</aptNm><aptSeq>{seq}</aptSeq><sggCd>{CODE}</sggCd>
         <umdNm>{dong}</umdNm><jibun>{lot}</jibun><landCd>1</landCd>
         <excluUseAr>{area}</excluUseAr><dealAmount>{amount}</dealAmount><floor>{floor}</floor>
@@ -336,3 +336,89 @@ def test_fine_match_across_rounding_boundary_does_not_rewrite_raw_prices(monkeyp
     assert p["중앙값"] == 85000 and "rounded_area" not in p
     publish([trade(i, area="84.944") for i in (1, 2, 3)])
     assert "rounded_area" not in assess(row)["price"]
+
+
+def test_two_year_band_only_as_last_resort_and_never_a_discount(monkeypatch):
+    from realty_signal.services import price_adjustment as model
+    factors = {m[:4]+"-"+m[4:]: 1.0 for m in transaction_months(24)}
+    monkeypatch.setattr(model, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    sales = [trade(i, area="59.97") for i in (4, 23)]
+    cancelled = trade(14, area="59.97", amount=1000)
+    ET.SubElement(cancelled, "cdealType").text = "O"
+    book = publish(sales + [trade(17, area="59.97", kind="직거래", amount=1000), cancelled], 24)
+    assert book["history_months"] == 12 and book["available_months"] == 24
+    assert book["by_seq"]["11350-45"]["평형별"][0]["비교거래"]["건수"] == 1
+    price = assess(ad())["price"]
+    assert price["sparse"]["months"] == 24 and price["sparse"]["count"] == 2
+    assert price["sparse"]["extended"] and not price["sparse"]["similar"]
+    assert not price.get("가격대") and price["중앙값"] is price["호가차이율"] is None
+    assert not assess(ad())["listing"]["price_screen"]
+    for override in [{"stale": True}, {"refresh_failed": True}, {"_parcel_key": None},
+                     {"location_conflict": True}, {"_parcel_conflict": True}, {"refresh_due": True}]:
+        assert "sparse" not in assess({**ad(), **override})["price"]
+    publish(sales + [trade(i, area="59.97", amount=90000) for i in (0, 1, 2)], 24)
+    price = assess(ad())["price"]
+    assert price["표본수"] == 3 and price["중앙값"] == 90000 and "sparse" not in price
+    publish(sales + [trade(12, area="59.97", lot="999")], 24)
+    assert "sparse" not in assess(ad())["price"]
+
+
+def test_registry_match_requires_identical_title_address_and_approval(monkeypatch):
+    from realty_signal.services import parcel_registry as registry
+    today = registry.today_kst()
+    record = ["A123456", "행복", "20090102", 110]
+    token = ad()["_parcel_key"]
+    monkeypatch.setattr(registry, "index", lambda: (today, {token: record}))
+    sales = [trade(i, area="59.97") for i in (1, 2, 3)]
+    for t in sales:
+        for tag, value in (("umdCd", "10500"), ("bonbun", "0051"), ("bubun", "0002")):
+            ET.SubElement(t, tag).text = value
+    address = (CODE, "10500", "0051", "0002")
+    one = dict(sigunguCd=CODE, bjdongCd="10500", bun="0051", ji="0002", platGbCd="0",
+               mainPurpsCdNm="공동주택", hhldCnt="55", mgmBldrgstPk="a", useAprDay="20090102", bldNm="상계센트럴1단지")
+    two = dict(one, mgmBldrgstPk="b")
+    def verify(rows):
+        return registry.verify(rows, address, record, "상계센트럴1단지")
+    assert verify([one, two])
+    for change in ({"useAprDay":"20090103"}, {"bun":"0000"}, {"bldNm":"다른건물"},
+                   {"hhldCnt":"44"}, {"mgmBldrgstPk":"a"}, {"platGbCd":"1"}):
+        assert not verify([one, dict(two, **change)])
+    assert not verify([one]) and not verify([one, two]*50)
+    calls = []
+    def title(addr, rec, name, key):
+        calls.append(addr)
+        return registry.verify([one, two], addr, rec, name)
+    monkeypatch.setattr(registry, "_title", title)
+    book = publish(sales)
+    assert assess(ad("행복"))["price"]["상태"] == "보류"
+    for _ in range(2):
+        registry.enrich(book, sales, ["행복"], "key")
+    assert calls == [address]
+    db.kv_set(cx.listing_prices_key(CODE), book)
+    price = assess(ad("행복"))["price"]
+    assert price["match_method"] == "registry_alias" and price["표본수"] == 3
+    assert price["registry"] == {"checked": today.isoformat(), "asof": today.isoformat()}
+    assert "A123456" not in json.dumps(price)
+    assert "registry" not in assess(ad("행복", lot="54"))["price"]
+    book["by_seq"]["11350-45"]["registry"]["checked"] = "2000-01-01"
+    db.kv_set(cx.listing_prices_key(CODE), book)
+    assert assess(ad("행복"))["price"]["상태"] == "보류"
+
+
+def test_index_unique_lots_and_shared_boundaries():
+    from scripts.data.kapt_index import build
+    def item(kid, lot, name):
+        return ("서울특별시", "노원구", None, "상계동", kid, name, "아파트",
+                f"서울특별시 노원구 상계동 {lot} {name}", "", "", "분양", "20100801", "", "2", "120.0")
+    rows = [item("A1","51-2","주공1"), item("A2","51-2","주공2"), item("A3","57-","주공3")]
+    index = build(rows, {"노원구": CODE})
+    assert index == {ci.parcel_key(CODE, "상계동", "57"): ("A3", "주공3", "20100801", 120)}
+    assert not ci.compatible_phases("가람1단지","행복2단지")
+    assert not ci.compatible_phases("가람A동","행복B동")
+
+
+def test_packaged_registry_snapshot_is_nonempty_and_contains_no_raw_address():
+    from realty_signal.services import parcel_registry
+    stamp, data = parcel_registry.index()
+    assert stamp and len(data) >= 7000
+    assert all(len(k) == 32 and len(v) == 4 and v[0].startswith("A") for k, v in data.items())

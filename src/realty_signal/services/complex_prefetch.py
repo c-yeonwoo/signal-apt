@@ -6,7 +6,7 @@ import time
 
 from realty_signal import config, db
 from realty_signal.ingest import complex as cx, complex_grade, transaction_source
-from realty_signal.services import complex_identity, market_data as md
+from realty_signal.services import complex_identity, market_data as md, parcel_registry
 from realty_signal.time_kst import now_kst, transaction_months
 
 log = logging.getLogger("realty_signal")
@@ -77,7 +77,7 @@ def _listed_districts():
 
 
 def _prepare_listing_prices(listed, key, months):
-    """Retain 12 sale months separately from 24-month and rental deep dives."""
+    """Keep recent comparisons live even if historical backfill cannot finish."""
     from realty_signal.services.cycle_volume import FIRST_CONTRACT_MONTH
     completed = 0
     blocked = False
@@ -85,11 +85,12 @@ def _prepare_listing_prices(listed, key, months):
         cache_key = cx.listing_prices_key(code)
         cached = db.kv_get(cache_key, max_age=DISTRICT_REFRESH_SECONDS)
         wanted = [m for m in months[:complex_identity.HISTORY_MONTHS] if m >= FIRST_CONTRACT_MONTH.get(code, "")]
+        requested = len(wanted)
         if not wanted:
             continue
         if (cx.current_summary(cached) and cached.get("code") == code
                 and cached.get("book_version") == complex_identity.BOOK_VERSION
-                and cached.get("history_months") == len(wanted)
+                and cached.get("available_months") == len(wanted)
                 and isinstance(cached.get("by_seq"), dict)):
             completed += 1
             continue
@@ -97,7 +98,15 @@ def _prepare_listing_prices(listed, key, months):
             blocked = True
             continue
         try:
-            sales = cx._items_parallel(cx._TRADE, code, key, wanted, background=True)
+            primary = wanted[:complex_identity.PRIMARY_MONTHS]
+            sales = cx._items_parallel(cx._TRADE, code, key, primary, background=True)
+            if len(wanted) > len(primary):
+                try:
+                    sales += cx._items_parallel(cx._TRADE, code, key, wanted[len(primary):], background=True)
+                except cx.SourceUnavailable as exc:
+                    if str(exc) in {"prefetch_storage", "prefetch_quota", "quota_exhausted"}:
+                        blocked = True
+                    wanted = primary
             book = complex_identity.build_book(code, sales, wanted)
             if not book["by_seq"] and cached and (cached.get("by_seq") or cached.get("homes")):
                 continue
@@ -105,10 +114,14 @@ def _prepare_listing_prices(listed, key, months):
             if str(exc) in {"prefetch_storage", "prefetch_quota", "quota_exhausted"}:
                 blocked = True
             continue
+        try:
+            parcel_registry.enrich(book, sales, listed[code], key)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            pass  # A missing official cross-check cannot invalidate independent recent prices.
         if transaction_months(1)[0] != months[0] or not transaction_source.room_for_prefetch():
             break
         db.kv_set(cache_key, book)
-        completed += 1
+        completed += int(len(wanted) == requested)
     return completed
 
 

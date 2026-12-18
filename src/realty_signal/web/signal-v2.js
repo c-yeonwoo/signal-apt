@@ -125,7 +125,7 @@
       const position = !Number.isFinite(ask) || ask <= 0 ? '' :
         ask < band.low ? '호가가 범위 아래에 있어요' : ask > band.high ? '호가가 범위 위에 있어요' : '호가가 범위 안에 있어요';
       return `<b>${money(band.low)} ~ ${money(band.high)}</b>
-        <p>${position}</p><p class="v2-muted">전용 ${esc(band.area_m2)}㎡ · 중개거래 ${esc(band.count)}건 · ${esc(band.first)} ~ ${esc(band.last)}</p>
+        <p>${position}</p><p class="v2-muted">${band.similar?'유사 면적 환산 · ':''}전용 ${esc(band.area_m2)}㎡ · 중개거래 ${esc(band.count)}건 · ${esc(band.first)} ~ ${esc(band.last)}</p>
         ${band.missing_parcel?'<p class="v2-muted">매물 지번이 없어 법정동·단지명·세부 면적으로 대조했어요. 같은 단지인지 확인해 주세요.</p>':''}`;
     }
     const diff = Number(price?.['호가차이율']);
@@ -175,9 +175,12 @@
   function adjustmentDetails(price, item) {
     const r = listingSparse(price);
     if (r && !item.stale && !item.source_conflict) {
+      const source = r.similar
+        ? `전용 ${esc(r.min_m2)}${r.min_m2===r.max_m2?'':'~'+esc(r.max_m2)}㎡ 거래를 이 집의 면적으로 환산했어요. 전용면적 차이는 1% 이내, 최대 0.8㎡예요. 평면과 향은 다를 수 있어요.`
+        : '같은 단지에서 전용면적이 0.01㎡ 단위로 같은 거래를 사용했어요.';
       return `<details class="lr-adjustment"><summary>범위는 어떻게 계산했나요?</summary>
-        <p>거래가 적거나 최근 거래가 드물어 가격을 범위로 표시해요. 서로 다른 달에 거래된 같은 전용면적의 가격을 ${esc(price.입력층)}층 기준으로 맞추고 KB 지역 변동률(${esc(r.index_date)} 기준)을 반영했어요.</p>
-        <p class="v2-muted">보정한 거래의 중앙값에서 위아래 12%를 잡고 100만원 단위로 넓혀 표시해요. 실제 거래의 최저·최고가는 아니며 급매 판정과 가격 차이 순위에서 제외해요.</p></details>`;
+        <p>${source} ${r.extended?esc(r.months)+"개월 안에 ":""}서로 다른 달에 거래된 가격을 ${esc(price.입력층)}층 기준으로 맞추고 KB 지역 변동률(${esc(r.index_date)} 기준)${r.extended?'의 80%를':'을'} 반영했어요.</p>
+        <p class="v2-muted">보정한 거래의 중앙값에서 위아래 ${r.width_pct===18?18:r.width_pct===16?16:12}%를 잡고 100만원 단위로 넓혀 표시해요. 실제 거래의 최저·최고가는 아니며 급매 판정과 가격 차이 순위에서 제외해요.</p></details>`;
     }
     const a = listingAdjusted(price);
     if (!a || item.stale || item.source_conflict) return '';
@@ -194,7 +197,7 @@
 
   function listingPriceHeading(price) {
     if (listingAdjusted(price)) return '층과 거래 시점을 반영한 참고가';
-    if (listingSparse(price)) return '거래로 추정한 가격 범위';
+    if (listingSparse(price)) return price.sparse.similar ? '유사 면적으로 추정한 가격 범위' : '거래로 추정한 가격 범위';
     if (listingFloorReference(price)) return '최근 6개월 전체 층 거래 범위';
     if (!listingTradeSampleReady(price)) return '실거래 비교 근거';
     return price.비교개월 > 6 ? '호가와 과거 거래 비교' : '호가, 최근 거래와 비교하면?';
@@ -657,6 +660,7 @@
             : listingPriceSummary(price, report.partial_failures, item.stale)}</div>
           ${listingPriceChart(item, price)}
           ${price.rounded_area && !item.stale && !item.source_conflict ? '<p class="v2-muted">원자료의 소수 자릿수가 달라 전용면적을 0.01㎡까지 맞춰 대조했어요.</p>' : ''}
+          ${price.registry && !item.stale && !item.source_conflict ? `<p class="v2-muted">K-apt(${esc(price.registry.asof)})와 건축물대장(${esc(price.registry.checked)})에서 단지 지번·사용승인일·세대수가 일치해요.</p>` : ''}
           ${adjustmentDetails(price, item)}
           ${listingAdjusted(price) && listingTradeSampleReady(price)
             ? `<details class="lr-adjustment"><summary>보정 전 인근 층 실거래 · ${esc(price.표본수)}건</summary>${listingTradeFacts(price)}${priceBandFacts(item, price)}</details>`

@@ -16,7 +16,7 @@ from realty_signal.services import price_adjustment
 from realty_signal.services.price_adjustment import select_window
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v9"
+VERSION = "same-area-brokered-v10"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -82,6 +82,8 @@ def price_screen(price: dict, listing: dict) -> dict | None:
                                             "refresh_failed", "degraded", "preserved"))):
         return None
     ask = listing.get("asking_manwon")
+    if price.get("match_method") == "registry_alias":
+        return None
     if not ask or ask >= band["하단"] or ask * 100 > price["중앙값"] * 95:
         return None
     peers = listing.get("asking_comparison") or {}
@@ -322,6 +324,39 @@ def _recover_rounded_area(detail, result, area, floor, asking, code):
     result.update(rounded_area=True, 비교기준일=asof.isoformat(), 이유="0.01㎡ 기준으로 대조한 거래만 추정에 사용했어요.")
 
 
+def _recover_history(detail, result, area, floor, code):
+    from realty_signal.ingest.complex import current_summary
+
+    months = detail.get("available_months")
+    if (not months or not code or code != detail.get("district_code") or not current_summary(detail)
+            or not detail.get("price_only") or not detail.get("verified_seq") or not detail.get("apt_seq")
+            or detail.get("status") or detail.get("degraded") or not floor or result.get("evidence_status")
+            or detail.get("identity_status") != "single_observed"
+            or result.get("상태") != "보류" or result.get("adjusted") or result.get("sparse")):
+        return
+    rows, dates = [], set()
+    for block in detail["평형별"]:
+        evidence = block["비교거래"]
+        dates.add(evidence["기준일"])
+        if len(evidence["층별표본"]) != evidence["건수"]:
+            return
+        rows.extend(evidence["층별표본"])
+    if len(dates) != 1:
+        return
+    asof = date.fromisoformat(dates.pop())
+    if not 0 <= (today_kst() - asof).days <= MAX_SOURCE_AGE_DAYS:
+        return
+    for month, level, price, year, size in detail.get("older_sales", ()):
+        rows.append({"거래월": month, "층": level, "가격": price, "준공연도": year, "area100": size})
+    band = price_adjustment.history_band(rows, area, floor, asof, months,
+                                         price_adjustment.district_factors(today_kst()).get(code))
+    if band:
+        basis = "유사 전용면적" if band["similar"] else "동일 세부 면적"
+        result.update(sparse=band, 비교기준일=asof.isoformat(),
+                      비교기준=f"동일 단지 · {basis} · 최근 {band['months']}개월 중개거래 · 층과 시점 보정",
+                      이유="비교할 거래가 드물어 범위만 추정했어요.")
+
+
 def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = None) -> dict:
     """Shared listing/report contract; never treat a collected asking price as user input."""
     meta = {"comparison_version": VERSION, "price_kind": "source_asking",
@@ -361,6 +396,12 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
     if trusted and not listing.get("location_conflict"):
         try:
             _recover_rounded_area(detail, result, area, floor, asking, listing.get("region_code"))
+            _recover_history(detail, result, area, floor, listing.get("region_code"))
+            if detail.get("verified_seq") and detail.get("registry"):
+                verified = detail["registry"]
+                from realty_signal.services import parcel_registry
+                if parcel_registry.current(verified):
+                    result["registry"] = {k: verified[k] for k in ("asof", "checked")}
         except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError):
             pass  # Optional cross-bucket check must preserve the original decision.
     if detail.get("price_only"):
@@ -368,5 +409,5 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
         result["match_method"] = ("name_dong_area" if result.get("sparse", {}).get("missing_parcel")
                                   else detail.get("match_method"))
     if detail.get("history_months"):
-        result["history_months"] = detail["history_months"]
+        result["history_months"] = detail.get("available_months") or detail["history_months"]
     return {**result, **meta}

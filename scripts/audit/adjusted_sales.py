@@ -25,11 +25,18 @@ from realty_signal.time_kst import KST
 MONTHS = [shift_month("202509", i) for i in range(14)]
 
 
-def load(paths, kb, asof, *, identity=False, provisional=None):
+def load(paths, kb, asof, *, identity=False, provisional=None, start=None):
     """Deduplicate overlapping archives by source identity, not sale attributes."""
-    months = MONTHS + ([provisional] if provisional else [])
+    months = list(MONTHS)
+    if start:
+        if not "200601" <= start <= months[0] or datetime.strptime(start, "%Y%m").strftime("%Y%m") != start:
+            raise ValueError("invalid first contract month")
+        while months[0] > start:
+            months.insert(0, shift_month(months[0], -1))
+    if provisional:
+        months.append(provisional)
     keys = {sha256(f"{source.SCHEMA_VERSION}:{_TRADE}:{code}:{ym}".encode()).hexdigest(): (code, ym)
-            for code in districts(kb).values() if FIRST_CONTRACT_MONTH.get(code, "") <= MONTHS[0]
+            for code in districts(kb).values() if FIRST_CONTRACT_MONTH.get(code, "") <= months[0]
             for ym in months}
     revisions = {}
     for path in paths:

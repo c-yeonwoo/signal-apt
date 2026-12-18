@@ -168,7 +168,7 @@ def test_favorite_district_and_exact_name_get_slots_before_popular_samples(monke
     assert db.kv_get("complex:11350:인기주공") is None
 
 
-def test_inventory_prepares_twelve_month_evidence_without_deep_dive_or_private_fields(monkeypatch):
+def test_inventory_prepares_two_year_evidence_without_deep_dive_or_private_fields(monkeypatch):
     from realty_signal.services import listing_prices, property_analysis
     _setup(monkeypatch)
     monkeypatch.setattr(warm, "_targets", lambda: {})
@@ -176,13 +176,16 @@ def test_inventory_prepares_twelve_month_evidence_without_deep_dive_or_private_f
     calls = []
     def fetch(base, code, key, months, *, background):
         calls.append((base, code, months, background))
+        if months[0] != warm.transaction_months(1)[0]:
+            return []
         trades = [_row("주공1", 73.55) for _ in range(3)]
         for t in trades:
             ET.SubElement(t, "floor").text = "9"
         return trades + [_row("동명"), _row("동명", seq="2")]
     monkeypatch.setattr(cx, "_items_parallel", fetch)
     assert warm.run()["ok"] and warm.run()["ok"]
-    assert calls == [(cx._TRADE, "11350", warm.transaction_months(12), True)]
+    assert calls == [(cx._TRADE, "11350", warm.transaction_months(12), True),
+                     (cx._TRADE, "11350", warm.transaction_months(24)[12:], True)]
     assert db.kv_get("complex:11350:주공1") is None
     assert db.kv_get("health:listing_prices")["completed"] == 1
     book = db.kv_get(cx.listing_prices_key("11350"))
@@ -273,3 +276,20 @@ def test_old_counters_expire_without_touching_observation_or_personal_history():
         c.executemany("INSERT INTO kv(k,v,ts) VALUES(?,'42',?)", [(k, old) for k in keys])
     assert source._claim_request("new")
     assert [db.kv_get(key) for key in keys] == [None, None, None, 42, 42, 42]
+
+
+def test_history_limit_keeps_recent_months_and_retries_supplement(monkeypatch):
+    _setup(monkeypatch)
+    monkeypatch.setattr(warm, "_targets", lambda: {})
+    monkeypatch.setattr(warm, "_listed_districts", lambda: {"11350":["주공1"]})
+    calls = []
+    def fetch(base, code, key, months, *, background):
+        calls.append(months)
+        if len(calls) == 2:
+            raise cx.SourceUnavailable("prefetch_quota")
+        return [_row("주공1")] if months[0] == warm.transaction_months(1)[0] else []
+    monkeypatch.setattr(cx, "_items_parallel", fetch)
+    assert not warm.run()["ok"]
+    assert db.kv_get(cx.listing_prices_key("11350"))["available_months"] == 12
+    assert warm.run()["ok"] and warm.run()["ok"] and len(calls) == 4
+    assert db.kv_get(cx.listing_prices_key("11350"))["available_months"] == 24
