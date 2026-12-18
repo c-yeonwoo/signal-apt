@@ -299,11 +299,16 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
     building = building or {}
     samples = []
     price_detail = detail
-    if (listing["kind"] in PRIVATE and detail.get("status") in {"unavailable", "stale", "failed"}
-            and detail.get("identity_status") != "ambiguous"):
+    if listing["kind"] in PRIVATE and (
+            (detail and listing["source"] == "hanbang" and listing.get("complex_source_id"))
+            or (detail.get("status") in {"unavailable", "stale", "failed"}
+                and detail.get("identity_status") != "ambiguous")):
         from realty_signal.services.listing_prices import cached_price_detail
         price_detail = cached_price_detail(row) or detail
     price = quote_check.assess_listing(price_detail, listing, samples=samples)
+    if ((price_detail.get("verified_seq") and price_detail.get("apt_seq") != detail.get("apt_seq"))
+            or price.get("evidence_status") in ("ambiguous", "locality_mismatch")):
+        detail, building = {}, {}
     listing["price_comparison"] = price
     listing["price_screen"] = quote_check.price_screen(price, listing)
     trades = [
@@ -325,7 +330,10 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
                          "url": "https://www.data.go.kr/data/15136560/openapi.do",
                          "asof": None, "grain": "건물·대지", "status": "조회 결과"})
     pros, cautions = [], []
-    if price.get("상태") == "관측비교":
+    if price.get("historical_reference"):
+        cautions.append({"text": f"최근 6개월 거래가 적어 {price['비교개월']}개월까지 넓혔습니다. 급매 판정에서는 제외합니다.",
+                         "evidence": "trades"})
+    elif price.get("상태") == "관측비교":
         diff = price.get("호가차이율")
         if isinstance(diff, (int, float)):
             sentence = f"호가가 비교거래 중앙값보다 {abs(diff):g}% {'낮습니다' if diff < 0 else '높습니다' if diff > 0 else '같습니다'} (거래 {price['표본수']}건)."

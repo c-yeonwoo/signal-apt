@@ -142,8 +142,8 @@ def _day_of(it) -> int:
         return 0
 
 
-def comparison_evidence(trades: list[dict], *, asof: date | None = None) -> dict:
-    """같은 전용면적의 최근 6개월 신고거래 분포. 현재 호가나 미래 적정가가 아니다."""
+def comparison_evidence(trades: list[dict], *, asof: date | None = None, months=6) -> dict:
+    """Same-area brokered sales. Listing books may retain a longer sample for explicit fallback."""
     today = asof or today_kst()
     anchor = today.year * 12 + today.month
     recent = []
@@ -152,7 +152,7 @@ def comparison_evidence(trades: list[dict], *, asof: date | None = None) -> dict
             y, m = (int(x) for x in t["ym"].split("-"))
         except (AttributeError, KeyError, ValueError):
             continue
-        if 1 <= m <= 12 and 0 <= anchor - (y * 12 + m) < 6:
+        if 1 <= m <= 12 and 0 <= anchor - (y * 12 + m) < months:
             recent.append(t)
     direct = [t for t in recent if t.get("dealing") == "직거래"]
     usable = [t for t in recent if t.get("dealing") == "중개거래"]
@@ -240,7 +240,7 @@ def aggregate_many(trades, rents, names, *, through=None):
     return results
 
 
-def _aggregate(apt_name, trade_items, rent_items):
+def _aggregate(apt_name, trade_items, rent_items, *, comparison_months=6):
     identities = {(it.findtext("aptSeq") or "").strip() for it in trade_items}
     identities.discard("")
     addresses = {((it.findtext("umdNm") or "").strip(), (it.findtext("jibun") or "").strip())
@@ -319,7 +319,7 @@ def _aggregate(apt_name, trade_items, rent_items):
             "평형": py, "전용㎡": area,
             "최근매매": recent_amt and round(recent_amt), "평단가": round(sum(t["ppy"] for t in ts) / len(ts)),
             "매매건수": len(ts), "최근전세": recent_dep and round(recent_dep),
-            "비교거래": (comparison_evidence(ts) if identity_confirmed else
+            "비교거래": (comparison_evidence(ts, months=comparison_months) if identity_confirmed else
                        {"상태": "단지미확인", "건수": 0, "중앙값": None, "층미통제": True}),
             "전세가율": jeonse_ratio, "갭": (recent_amt and recent_dep) and round(recent_amt - recent_dep),
             "비교기준": "전용면적 0.1㎡ 반올림 일치·최근 거래월 차이 3개월 이내; 층·상태는 미통제",
@@ -332,6 +332,7 @@ def _aggregate(apt_name, trade_items, rent_items):
     return {
         "단지명": apt_name, "매매추이": 추이, "평형별": 평형별, "schema_version": SCHEMA_VERSION,
         "trade_dong": next(iter(dongs)) if len(dongs) == 1 else None,
+        "apt_seq": next(iter(identities), None),
         "exact_name": bool(trade_items) and all(
             _canon(it.findtext("aptNm") or "") == _canon(apt_name) for it in trade_items),
         "identity_status": "single_observed" if identity_confirmed else "unverified",

@@ -47,6 +47,9 @@ def test_normalize_apartment_sale_only_and_whitelists_private_fields():
     assert row["단지명"] == "상계주공" and row["호가"] == 53_000
     assert row["hanbang_id"] == "1" and row["평형"] == 25.6
     assert row["동"] == "상계동"
+    for dong in ("당산동6가", "매산로2가", "성북동1가", "성수동2가"):
+        assert hanbang.normalize(_raw(hsmpNm=f"단지\n서울 노원구 {dong}"))["동"] == dong
+    assert hanbang.normalize(_raw(hsmpInfoPk="null"))["hanbang_complex_id"] is None
     assert row["방수"] == 3
     assert all(word not in json.dumps(row, ensure_ascii=False)
                for word in ("010-0000-0000", "010-1111-1111", "원문 설명"))
@@ -232,7 +235,7 @@ def test_private_cache_and_integrated_listings_do_not_leak(tmp_path, monkeypatch
     monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "owner@example.com")
     cache = tmp_path / "hanbang.json"
     cache.write_text(json.dumps({"ready": True, "listings": [
-        {**hanbang.normalize(_raw()), "지역": "노원구", "시도": "서울", "fetched_at": time.time()}],
+        {**hanbang.normalize(_raw()), "지역": "노원구", "시도": "서울", "_parcel_key": "private-test-token", "fetched_at": time.time()}],
         "regions": ["노원구"], "_scan_ver": api._HANBANG_SCAN_VER}, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(api, "HANBANG_FILE", cache)
     monkeypatch.setattr(api, "_regime", lambda: {"regions": {"노원구": {"급지": "C"}}})
@@ -242,6 +245,8 @@ def test_private_cache_and_integrated_listings_do_not_leak(tmp_path, monkeypatch
     monkeypatch.setattr(api, "_code_of", lambda region: "1135000000" if region == "노원구" else "")
     owner, guest = _client("owner@example.com"), _client("guest@example.com")
     assert len(owner.get("/api/general-listings").json()["listings"]) == 1
+    assert "private-test-token" not in owner.get("/api/general-listings").text
+    assert "private-test-token" not in owner.get("/api/listings/all?types=일반매물&view=card").text
     assert guest.get("/api/general-listings").json()["listings"] == []
     public = guest.get("/api/listings/all?types=일반매물").json()
     assert public["listings"] == [] and public["meta"]["private_access"] is False

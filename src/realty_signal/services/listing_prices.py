@@ -7,7 +7,7 @@ from realty_signal import db
 from realty_signal.area import area_group
 from realty_signal.ingest.complex import current_summary, listing_prices_key, _canon
 from realty_signal.services import quote_check, property_analysis
-from realty_signal.services import listing_price_history
+from realty_signal.services import complex_identity, listing_price_history
 from realty_signal.services.listing_inventory import SALE_KINDS, ad_identity, source_id
 
 
@@ -27,7 +27,7 @@ def _asking_group(row):
         return None
     if (row.get("유형") not in SALE_KINDS or source not in _SOURCE_COMPLEX_FIELDS
             or not complex_id or row.get("지역식별상태") != "matched"
-            or row.get("source_conflict") or row.get("stale") or row.get("degraded")
+            or row.get("source_conflict") or row.get("_parcel_conflict") or row.get("stale") or row.get("degraded")
             or row.get("refresh_failed") or row.get("preserved") or row.get("refresh_due")
             or not isinstance(code, str) or len(code) != 5 or not code.isdigit()
             or row.get("price_kind") != "asking"):
@@ -89,62 +89,113 @@ def _cache_key(row):
     return f"complex:{code}:{name}"
 
 
-def _cached_details(keys):
+def _provider_id(row):
+    if row.get("source") == "hanbang":
+        return source_id((row.get("ref") or {}).get("hanbang_complex_id"))
+    return None
+
+
+def _resolve(row, previous, book):
+    """Resolve each provider complex independently, even when names coincide."""
+    ambiguous = {"identity_status": "ambiguous"}
+    if row.get("_parcel_conflict"):
+        return ambiguous
+    prior_hold = quote_check.ambiguous_identity(previous)
+    previous = ambiguous if prior_hold else previous if current_summary(previous) else None
+    code = row.get("지역코드")
+    if (not current_summary(book) or book.get("code") != code
+            or not isinstance(book.get("homes"), dict)):
+        return previous
+    name = row["단지명"]
+    canonical = _canon(name)
+    if not canonical:
+        return previous
+    base = {"schema_version": book["schema_version"], "through_month": book["through_month"]}
+    home = book["homes"].get(canonical)
+    verified = False
+    if book.get("book_version") == complex_identity.BOOK_VERSION:
+        records, parcels = book.get("by_seq"), book.get("parcels")
+        if not isinstance(records, dict) or not isinstance(parcels, dict):
+            return previous
+        base["history_months"] = book.get("history_months")
+        token = row.get("_parcel_key") if _provider_id(row) and row.get("동") else None
+        seq = home if isinstance(home, str) else None
+        if token and token in parcels:
+            matched = parcels[token]
+            if not matched or (seq and seq != matched):
+                return ambiguous
+            candidate = records.get(matched)
+            if (not isinstance(candidate, dict) or candidate.get("apt_seq") != matched
+                    or candidate.get("parcel_key") != token
+                    or not quote_check._same_locality(row["동"], candidate.get("trade_dong"))
+                    or (seq != matched and not complex_identity.compatible_names(
+                        name, candidate.get("단지명") or ""))):
+                return ambiguous
+            verified, home = True, candidate
+        else:
+            if prior_hold or canonical in (book.get("ambiguous_names") or {}):
+                return ambiguous
+            home = records.get(seq)
+            if token and home and home.get("parcel_key") and token != home["parcel_key"]:
+                return ambiguous
+        if (previous and previous.get("apt_seq") and home and home.get("apt_seq")
+                and previous["apt_seq"] != home["apt_seq"]):
+            return ambiguous
+    elif previous or book.get("book_version") is not None:
+        return previous
+    if not home:
+        return previous or {**base, "status": "no_exact_trade"}
+    if (not isinstance(home, dict) or not isinstance(home.get("단지명"), str)
+            or not isinstance(home.get("평형별"), list)):
+        return previous
+    exact = _canon(home["단지명"]) == canonical
+    if not verified and not exact and not (home.get("apt_seq") and
+            book["homes"].get(canonical) == home["apt_seq"]):
+        return previous
+    return {**home, **base, "identity_status": "single_observed", "exact_name": exact or not verified,
+            "verified_seq": verified, "match_method": "parcel_apt_seq" if verified else "exact_name",
+            "price_only": True}
+
+
+def _cached_details(rows):
+    """Load each district once and release unrelated complexes before reading the next."""
     ttl = quote_check.MAX_SOURCE_AGE_DAYS * 86400
+    keys = {_cache_key(row) for row in rows if row.get("유형") in SALE_KINDS}
+    keys.discard(None)
     details = db.kv_get_many(sorted(keys), max_age=ttl, keep_identity_holds=True)
-    missing = []
-    for key in keys:
+    pending, result = {}, {}
+    for row in rows:
+        key = _cache_key(row)
+        if not key or key not in keys:
+            continue
         previous = details.get(key)
-        if quote_check.ambiguous_identity(previous):
-            details[key] = {"identity_status": "ambiguous"}
-        elif not current_summary(previous):
-            missing.append(key)
-    if not missing:
-        return details
-    try:
-        books = db.kv_get_many(sorted({listing_prices_key(key.split(":", 2)[1])
-                                       for key in missing}), max_age=ttl)
-    except Exception:
-        return details
-    for key in missing:
-        _, code, name = key.split(":", 2)
-        book = books.get(listing_prices_key(code))
-        if not current_summary(book) or book.get("code") != code or not isinstance(book.get("homes"), dict):
-            continue
-        canonical = _canon(name)
-        if canonical and canonical not in book["homes"]:
-            # Successfully checked this district, but no unique, exact identity.
-            # This is neither an upstream failure nor proof of zero sales.
-            details[key] = {"schema_version": book["schema_version"], "through_month": book["through_month"],
-                            "status": "no_exact_trade"}
-            continue
-        home = book["homes"].get(canonical)
-        if (not canonical or not isinstance(home, dict) or not isinstance(home.get("단지명"), str)
-                or _canon(home["단지명"]) != canonical or not isinstance(home.get("평형별"), list)):
-            continue
-        details[key] = {**home, "schema_version": book["schema_version"], "through_month": book["through_month"],
-                        "identity_status": "single_observed", "exact_name": True, "price_only": True}
-    return details
+        if _provider_id(row) or not current_summary(previous):
+            pending.setdefault(row["지역코드"], []).append(row)
+        else:
+            result[id(row)] = previous
+    for code, group in pending.items():
+        key = listing_prices_key(code)
+        try:
+            book = db.kv_get_many([key], max_age=ttl).get(key)
+        except Exception:
+            book = None
+        for row in group:
+            result[id(row)] = _resolve(row, details.get(_cache_key(row)), book)
+    return result
 
 
 def cached_price_detail(row):
     """Price evidence only. Never use this snapshot to infer rents or long-term trends."""
-    key = _cache_key(row)
-    if not key:
-        return None
     try:
-        detail = _cached_details([key]).get(key)
+        return _cached_details([row]).get(id(row))
     except Exception:
         return None
-    return detail if current_summary(detail) or quote_check.ambiguous_identity(detail) else None
 
 
 def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[dict]:
     """Read each complex once in bounded batches, then use the report's exact assessor."""
-    keys = {_cache_key(row) for row in rows if row.get("유형") in SALE_KINDS}
-    keys.discard(None)
     try:
-        details = _cached_details(keys)
+        details = _cached_details(rows)
     except Exception:  # Cache failure must not hide collected listings.
         details = {}
     out = []
@@ -152,7 +203,7 @@ def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[d
         if row.get("유형") not in SALE_KINDS:
             out.append(row)
             continue
-        detail = details.get(_cache_key(row))
+        detail = details.get(id(row))
         if not current_summary(detail) and not quote_check.ambiguous_identity(detail):
             detail = {"status": "unavailable"}
         comparison = quote_check.assess_listing(detail, property_analysis.snapshot(row))

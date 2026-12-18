@@ -168,7 +168,7 @@ def test_favorite_district_and_exact_name_get_slots_before_popular_samples(monke
     assert db.kv_get("complex:11350:인기주공") is None
 
 
-def test_inventory_prepares_six_month_evidence_without_deep_dive_or_private_fields(monkeypatch):
+def test_inventory_prepares_twelve_month_evidence_without_deep_dive_or_private_fields(monkeypatch):
     from realty_signal.services import listing_prices, property_analysis
     _setup(monkeypatch)
     monkeypatch.setattr(warm, "_targets", lambda: {})
@@ -182,7 +182,7 @@ def test_inventory_prepares_six_month_evidence_without_deep_dive_or_private_fiel
         return trades + [_row("동명"), _row("동명", seq="2")]
     monkeypatch.setattr(cx, "_items_parallel", fetch)
     assert warm.run()["ok"] and warm.run()["ok"]
-    assert calls == [(cx._TRADE, "11350", warm.transaction_months(6), True)]
+    assert calls == [(cx._TRADE, "11350", warm.transaction_months(12), True)]
     assert db.kv_get("complex:11350:주공1") is None
     assert db.kv_get("health:listing_prices")["completed"] == 1
     book = db.kv_get(cx.listing_prices_key("11350"))
