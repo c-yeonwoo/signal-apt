@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 import time
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from functools import lru_cache
@@ -2179,11 +2180,20 @@ def _hanbang_stale() -> bool:
     # Allow one recovery scan for interrupted legacy pages after the same cooldown
     # as manual refresh. Keep backoff for outages and all current-version scans.
     attempted = prior.get("attempted_at")
-    if (prior.get("ok") is True and prior.get("scope_version") == 4
+    if (prior.get("ok") is True and prior.get("scope_version") in (4, 5)
             and prior.get("interrupted_regions") and not prior.get("failed_requests")
             and type(attempted) in (int, float) and time.time() - attempted >= 600):
         return True
-    return _radar_due(HANBANG_FILE, _HANBANG_SCAN_VER, scope_version=_HANBANG_SCOPE_VER)
+    if _radar_due(HANBANG_FILE, _HANBANG_SCAN_VER, scope_version=_HANBANG_SCOPE_VER):
+        return True
+    # Refresh once when a KB publication adds a district. Failed attempts count
+    # as attempted too, so a partial source outage keeps its retry schedule.
+    regions = prior.get("regions")
+    if (prior.get("ok") is True and prior.get("scope_version") == _HANBANG_SCOPE_VER
+            and isinstance(regions, list) and type(attempted) in (int, float)
+            and time.time() - attempted >= 600 and not prior.get("failed_requests")):
+        return bool(set(_hanbang_buy_targets()) - set(regions))
+    return False
 
 
 def _radar_refresh_file(path):
@@ -4201,13 +4211,13 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     general_scope = None
     if general_refresh.get("ok") is True:
         failed = general_refresh.get("failed_requests")
-        failed = max(0, min(_HANBANG_REGION_CAP, failed)) if type(failed) is int else 0
+        failed = max(0, min(1000, failed)) if type(failed) is int else 0
         limited = general_refresh.get("limited_regions")
-        limited = min(_HANBANG_REGION_CAP, len(limited)) if isinstance(limited, list) else 0
+        limited = min(1000, len(limited)) if isinstance(limited, list) else 0
         if general_refresh.get("empty_reason") == "no_favorite_complexes":
             general_scope = {"failed_regions": 0, "page_limited_regions": 0,
                              "no_favorite_complexes": True}
-        elif general_refresh.get("scope_version") in (4, _HANBANG_SCOPE_VER):
+        elif general_refresh.get("scope_version") in (4, 5, _HANBANG_SCOPE_VER):
             general_scope = {"failed_regions": failed, "page_limited_regions": limited,
                              "successful_regions": general_refresh.get("successful_requests"),
                              "complete_regions": len(general_refresh.get("complete_regions") or []),
@@ -4215,6 +4225,10 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                              "max_pages": general_refresh.get("max_pages"),
                              "interrupted_regions": len(general_refresh.get("interrupted_regions") or []),
                              "fresh_count": general_refresh.get("fresh_count")}
+            extra = general_refresh.get("buy_only_regions")
+            if isinstance(extra, list) and extra:
+                general_scope["buy_only_regions"] = len(extra)
+                general_scope["buy_max_pages"] = general_refresh.get("buy_max_pages")
             skipped = general_refresh.get("skipped_listings")
             if type(skipped) is int and skipped > 0:
                 general_scope["skipped_listings"] = skipped
@@ -4260,7 +4274,7 @@ def certified():
 
 
 def hanbang():
-    """한방 일반 아파트 매매 — 개인 계정의 관심지역과 관심단지 소재지."""
+    """한방 일반 아파트 매매 — 개인 계정의 관심지역과 검증된 매수 권역."""
     out = _radar_cached_response(HANBANG_FILE, _HANBANG_SCAN_VER)
     if out.get("last_success_at") is not None and out.get("_scan_ver", 0) < _HANBANG_SCAN_VER:
         out["listings"] = []
@@ -4349,8 +4363,9 @@ def _scan_region_current(region: str) -> bool:
     return bool(code and identity and identity[0] == region and identity[2] == code[:5])
 
 
-_HANBANG_REGION_CAP = 16
-_HANBANG_SCOPE_VER = 5
+_HANBANG_FAVORITE_CAP = 16
+_HANBANG_DISCOVERY_PAGES = 2
+_HANBANG_SCOPE_VER = 6
 
 
 def _complex_name_key(name: str) -> str:
@@ -4394,7 +4409,7 @@ def _hanbang_complex_targets() -> dict[str, set[str]]:
             continue
         if region not in known or not _scan_region_current(region):
             continue
-        if region not in grouped and len(grouped) >= _HANBANG_REGION_CAP:
+        if region not in grouped and len(grouped) >= _HANBANG_FAVORITE_CAP:
             continue
         names = grouped.setdefault(region, set())
         if name:
@@ -4402,13 +4417,56 @@ def _hanbang_complex_targets() -> dict[str, set[str]]:
     return grouped
 
 
+def _hanbang_buy_targets() -> list[str]:
+    """Expand verified city signals into provider districts, never inheriting the city's grade."""
+    from realty_signal.services.signal_assessment import INCHEON_RETIRED_CODES, listing_reference
+
+    email = config.personal_listing_email()
+    if not email or not db.user_by_email(email):
+        return []
+    try:
+        source = _kb()
+        if not source.identity_verified:
+            return []
+        labels = md.assessed_signal_labels(today_kst().isoformat())
+        asof = _timing_asof()
+        present = set(source.regions)
+        codes = {name: str(code) for name, code in source.codes.items() if name in present}
+        counts = Counter(codes.values())
+        districts = {name: code for name, code in codes.items()
+                     if len(code) == 10 and code.isdigit() and code.endswith("00000")
+                     and code[2:5] != "000" and code[:5] not in INCHEON_RETIRED_CODES
+                     and code[:2] in _SIDO and counts[code] == 1 and _scan_region_current(name)}
+        targets = {}
+        for name in _buy_scan_regions():
+            code = districts.get(name)
+            ref = listing_reference(labels.get(name, {}), asof)
+            if (not code or not ref or ref["region_id"] != "kb:" + code
+                    or ref["grade"] not in {"BUY", "STRONG_BUY"}):
+                continue
+            children = [district for district, child in districts.items()
+                        if name.endswith("시") and district.startswith(name + " ")
+                        and district.endswith("구") and child[:4] == code[:4]]
+            for district in children or [name]:
+                targets[district] = None
+        return list(targets)
+    except Exception as exc:  # Preserve the owner's normal scan during a KB outage.
+        log.warning("한방 매수 지역 검증 보류: %s", type(exc).__name__)
+        return []
+
+
+def _hanbang_scope() -> tuple[list[str], list[str]]:
+    favorites = list(_hanbang_complex_targets())
+    discovery = [name for name in _hanbang_buy_targets() if name not in favorites]
+    return favorites + discovery, discovery
+
+
 def _hanbang_regions() -> list[str]:
-    """지정 계정의 관심 시군구만 조회한다."""
-    return list(_hanbang_complex_targets())
+    return _hanbang_scope()[0]
 
 
-def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | None = None
-                              ) -> tuple[list[dict], dict]:
+def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | None = None,
+                              *, discovery=()) -> tuple[list[dict], dict]:
     from realty_signal.ingest.hanbang import fetch_region_with_status, fetch_named_region_with_status
 
     try:
@@ -4421,17 +4479,19 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
     skipped_listings = 0
     withdrawn = set()
     queryable = 0
-    for region in regions[:_HANBANG_REGION_CAP]:
+    for region in regions:
         point = _bundled_centroids().get(region)
-        if not point:
+        if not point and region not in discovery:
             failures.append({"region": region, "error": "지원하는 시군구 중심좌표 없음"})
             continue
         queryable += 1
         expected_sido = _sido_of(region)
-        rows, status = fetch_region_with_status(*point)
+        options = {"max_pages": _HANBANG_DISCOVERY_PAGES} if region in discovery else {}
+        rows, status = (fetch_region_with_status(*point, **options) if point
+                        else ([], {"phase": "location", "ok": False}))
         used_named = False
         if not status.get("ok") and status.get("phase") == "location" and expected_sido:
-            rows, named_status = fetch_named_region_with_status(expected_sido, region)
+            rows, named_status = fetch_named_region_with_status(expected_sido, region, **options)
             if named_status.get("ok"):
                 status = named_status
                 used_named = True
@@ -4439,7 +4499,8 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
                 status = {"ok": False, "error": f"좌표 조회 실패; 이름 조회 실패: {named_status.get('error', '원천 오류')}"}
         source_region = (status.get("source_sgg") or "").replace(" ", "")
         source_sido = (status.get("source_ctpv") or "").strip()
-        if (not status.get("ok") or not source_region or not region.replace(" ", "").endswith(source_region)
+        expected_region = region.removeprefix(f"{expected_sido} ").replace(" ", "")
+        if (not status.get("ok") or not source_region or source_region != expected_region
                 or not expected_sido or not source_sido.startswith(expected_sido)):
             failures.append({"region": region,
                              "error": status.get("error") or "원천 시도·시군구와 요청 지역이 다름"})
@@ -4476,7 +4537,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
     from realty_signal.ingest.hanbang import MAX_PAGES, PAGE_SIZE
     return [r for r in listings if r["hanbang_id"] not in withdrawn], {
         "_withdrawn": sorted(withdrawn), "page_size": PAGE_SIZE, "max_pages": MAX_PAGES,
-        "requested_regions": len(regions[:_HANBANG_REGION_CAP]), "queryable_regions": queryable,
+        "requested_regions": len(regions), "queryable_regions": queryable,
         "successful_requests": len(succeeded), "successful_regions": succeeded,
         "complete_regions": complete, "limited_regions": limited,
         "named_lookup_regions": named, "interrupted_regions": interrupted,
@@ -4584,6 +4645,7 @@ def hanbang_refresh(data: dict = Body(default={})):
     if type(last) in (int, float) and 0 <= time.time() - last < 600:
         return {"ok": False, "reason": "cooldown", "message": "10분 후 다시 수집할 수 있습니다."}
     requested = data.get("regions")
+    discovery = []
     known = set(_bundled_centroids())
     if requested is not None:
         if (not isinstance(requested, list) or len(requested) > 3
@@ -4591,7 +4653,7 @@ def hanbang_refresh(data: dict = Body(default={})):
             raise HTTPException(422, "수집 지역은 지원 시군구 최대 3곳만 지정할 수 있습니다.")
         regions = list(dict.fromkeys(requested))
     else:
-        regions = _hanbang_regions()
+        regions, discovery = _hanbang_scope()
         if not regions:
             scan = {
                 "requested_regions": 0, "queryable_regions": 0, "successful_requests": 0,
@@ -4606,7 +4668,11 @@ def hanbang_refresh(data: dict = Body(default={})):
                                        "count": 0, "_scan_ver": _HANBANG_SCAN_VER})
             _record_radar_refresh(HANBANG_FILE, status)
             return {"ok": True, "count": 0, "regions": 0, "scan": status}
-    listings, scan = _hanbang_scan_with_status(regions)
+    if discovery:
+        listings, scan = _hanbang_scan_with_status(regions, discovery=set(discovery))
+        scan.update(buy_only_regions=discovery, buy_max_pages=_HANBANG_DISCOVERY_PAGES)
+    else:
+        listings, scan = _hanbang_scan_with_status(regions)
     withdrawn = set(scan.pop("_withdrawn", ()))
     scan["regions"] = regions
     status = {"attempted_at": time.time(), "ok": bool(scan["usable"]), **scan}

@@ -426,13 +426,16 @@
       const supply=drivers.find(item=>item.reason_id==='jeonse_pressure');
       const priceDriver=drivers.find(item=>item.reason_id==='sale_momentum');
       const commonMet=drivers.filter(item=>item.reason_id!=='sale_momentum').every(item=>item.passing);
-      const why=gradedBuy
+      const watch=(previous?previous.grade==='WATCH':!held&&a.raw_grade==='WATCH')?(previous||a).watch_detail:null;
+      const watchTitle=watch && watchLabel(watch.code)?gradeText('WATCH',watch.code):'';
+      const why=watchTitle?watch.reason:gradedBuy
         ? supply?.inherited&&supply.source_region&&commonMet&&priceDriver
           ? `${supply.source_region} 공통 지표인 전세수급과 매수심리는 기준을 충족했어요. ${region} 자체의 최근 4주 매매 흐름은 상승 기준에 ${priceDriver.passing?'도달했어요.':'못 미쳤어요.'}`
           : `전세수급·매수심리·최근 4주 매매 흐름 중 ${met}개가 앱의 강세 관찰선을 넘었습니다.`
         : '';
       const limits=(report.cautions||[]).filter(item=>item.role!=='driver');
-      const lead=previous?'직전 신호 · '+historicalGradeLabel(previous.grade):
+      const lead=watchTitle?(previous?'직전 신호 · ':'')+watchTitle:
+        previous?'직전 신호 · '+historicalGradeLabel(previous.grade):
         gradedBuy?a.display_grade:a.summary;
       target.innerHTML = `<section class="signal-assessment" aria-label="지역 시그널 요약과 근거">
         <div class="signal-assessment-heading">

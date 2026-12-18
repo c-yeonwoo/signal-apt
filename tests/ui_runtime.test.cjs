@@ -941,6 +941,30 @@ test('regional browsing can show issued grades without changing actionable signa
   assert.equal(ctx.regionGrade({...r,assessment_status:'ready',display_signal:'WATCH'}),'WATCH');
 });
 
+test('watch details are readable but do not become actionable or cross an identity boundary', () => {
+  const ctx=vm.createContext({meta:{last_date:'2026-12-14'},esc:String});
+  vm.runInContext(extract('const SIG_KO=', 'const won =')+
+    extract('function briefExplanation(row)', 'async function showDistrictAsks('),ctx);
+  const region_id='kb:1114000000', asof='2026-12-14';
+  for(const [code,title] of Object.entries({near:'매수 근접',cooling:'상승세 둔화',decline:'하락 경계',neutral:'중립 관망'})){
+    const watch_detail={code,reason:'최근 4주 근거'};
+    const region={region_id,asof,assessment_status:'ready',display_signal:'WATCH',watch_detail};
+    assert.equal(ctx.regionGrade(region),'WATCH');
+    assert.ok(ctx.regionBadge(region).includes(title));
+    assert.match(ctx.briefExplanation(region),/최근 4주 근거/);
+    const stale={...region,assessment_status:'held',display_signal:'HELD',risk_flags:['source_stale'],
+      last_published:{region_id,asof,grade:'WATCH',assessment_id:'old',watch_detail}};
+    assert.ok(ctx.regionBadge(stale,true).includes(title));
+    assert.ok(!ctx.regionBadge({...stale,region_id:'kb:4111000000'}).includes(title));
+    const r={시그널:'WATCH',지역코드:'11140',asof,region_signal:{region_id,grade:'WATCH',watch_code:code,asof,previous:false}};
+    assert.ok(ctx.listingSignalHtml(r).includes(title));
+    assert.equal(ctx.isListingBuy(r),false);
+    assert.equal(ctx.groupSignalHtml([r,{...r,region_signal:{...r.region_signal,watch_code:null}}]),'');
+  }
+  assert.equal(ctx.gradeText('WATCH','__proto__'),'관망');
+  assert.equal(ctx.gradeText('BUY','near'),'매수');
+});
+
 test('listing buy filter follows only dated KB references for the same region and stale-only holds', () => {
   const ctx=vm.createContext({esc:String});
   vm.runInContext(extract('const SIG_KO=', 'const won ='),ctx);

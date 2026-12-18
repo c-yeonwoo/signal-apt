@@ -166,6 +166,7 @@ def assessed_signal_labels(today: str) -> dict[str, dict]:
             "asof": assessment["asof"],
             "region_id": assessment["region_id"],
             "risk_flags": assessment["risk_flags"],
+            **({"watch_detail": assessment["watch_detail"]} if assessment.get("watch_detail") else {}),
             # Use the same verified criteria as the full report. Do not round and re-grade in JS.
             "passed_drivers": ([r["reason_id"] for r in assessment.get("reasons", [])
                                 if r.get("role") == "driver" and r.get("passing")]

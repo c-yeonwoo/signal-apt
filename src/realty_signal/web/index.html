@@ -7,7 +7,7 @@
 <title>Signal APT</title>
 <meta name="theme-color" content="#ffffff" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2211%22%20fill%3D%22%23006859%22/%3E%0A%20%20%20%20%20%20%3Cpath%20d%3D%22M8%2019%2020%209l8%206.7M10%2023v7m7-11v11m7-8v8m7-11v11%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2231%22%20cy%3D%2214%22%20r%3D%223.1%22%20fill%3D%22%23a7f0ce%22/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -24,7 +24,9 @@
     --space:8px; --space-xs:4px; --space-sm:8px; --space-md:12px; --space-lg:16px; --space-xl:24px; --space-xxl:32px;
     --page-inset:clamp(16px,3vw,40px); --section-gap:clamp(24px,3vw,32px);
     --type-meta:13px; --type-small:14px; --type-body:15px; --type-section:17px;
-    --type-title:clamp(22px,2vw,26px); --type-price:clamp(24px,2.5vw,30px);
+    --font-sans:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+    --type-name:16px; --type-ask:18px;
+    --type-title:clamp(22px,2vw,23px); --type-price:clamp(24px,2.3vw,28px);
     --touch:44px;
   }
   * { box-sizing:border-box; }
@@ -34,8 +36,8 @@
     border-radius:var(--r-md); background:var(--panel); color:var(--txt); }
   select:focus, input:focus, .ctrl:focus { border-color:var(--accent); }
   .bigsearch { padding:12px 15px; font-size:var(--type-body); background:var(--panel); }
-  .page-head { font-size:var(--type-title); font-weight:720; line-height:1.32; letter-spacing:-.035em; margin:0 0 var(--space-sm); color:var(--txt); }
-  .page-sub { color:var(--dim); font-size:var(--type-small); margin:0 0 var(--space-lg); line-height:1.5; max-width:54em; }
+  .page-head { font-size:var(--type-title); font-weight:700; line-height:1.32; letter-spacing:-.035em; margin:0 0 var(--space-sm); color:var(--txt); }
+  .page-sub { color:var(--dim); font-size:var(--type-small); margin:0 0 var(--space-lg); line-height:1.55; max-width:70ch; text-wrap:pretty; }
   .dash-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"complex market"; align-items:start; gap:var(--space-xl); }
   .dash-col-me { grid-area:complex; }
   .dash-col-market { grid-area:market; }
@@ -120,7 +122,7 @@
   .ov-ctl button[data-gtx].on { background:#1d4ed8; color:#fff; }
   .gtx-legend { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:8px 10px;
     width:min(238px,calc(100vw - 88px)); max-height:38vh; overflow-y:auto; box-shadow:0 2px 10px #0002;
-    color:var(--txt); font:11px/1.45 "Pretendard",sans-serif; }
+    color:var(--txt); font:var(--type-meta)/1.45 var(--font-sans); }
   .gtx-legend b { font-size:12px; }
   .gtx-legend p { margin:5px 0; color:var(--dim); }
   .gtx-legend a { color:#1d4ed8; }
@@ -130,7 +132,7 @@
     background:#fff; border:1px solid var(--line); border-radius:10px; padding:11px 14px; margin-bottom:14px; }
   .filterbar label { font-size:13px; color:var(--dim); display:flex; align-items:center; gap:7px; white-space:nowrap; }
   .filterbar .status { color:var(--dim); font-size:12.5px; margin-left:auto; }
-  body { margin:0; font:var(--type-body)/1.55 "Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;
+  body { margin:0; font:var(--type-body)/1.55 var(--font-sans);
          background:var(--bg); color:var(--txt); -webkit-font-smoothing:antialiased; }
   header { padding:var(--space-md) var(--page-inset); border-bottom:1px solid var(--line); display:flex;
            align-items:center; gap:var(--space-xxl); flex-wrap:wrap; min-height:68px;
@@ -190,7 +192,7 @@
                 color:inherit; font:inherit; text-align:left; cursor:pointer; display:flex;
                 align-items:center; gap:8px; flex-wrap:wrap; }
   .row-select:focus-visible { outline:3px solid var(--accent); outline-offset:3px; border-radius:4px; }
-  .row .nm { font-weight:700; font-size:16px; }
+  .row .nm { font-weight:600; font-size:var(--type-name); }
   .row .mn { width:100%; color:var(--dim); font-size:14px; line-height:1.45; }
   .row .fav { border:0; background:transparent; font-size:20px; line-height:1; min-width:44px; min-height:44px; padding:4px 2px; }
   .badge { font-size:13px; padding:4px 8px; border-radius:6px; font-weight:700; white-space:nowrap;
@@ -869,6 +871,13 @@
   }
   /* 공통 화면 구성 · 내비게이션, 컨트롤, 매물 목록 */
   button,input,select,textarea { font-family:inherit; }
+  .leaflet-container { font-family:var(--font-sans); }
+  .page-head, #marketBrief h2, .v2-report-lead { text-wrap:balance; }
+  .signal-assessment-why, .brief-reason, .v2-report-copy { max-inline-size:70ch; overflow-wrap:anywhere; text-wrap:pretty; }
+  .listing-kb, .la-price, .v2-report-price, .signal-assessment { font-variant-numeric:tabular-nums; }
+  @media (max-width:760px) {
+    body :is(select,textarea,input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit])) { font-size:16px !important; }
+  }
   :where(button,a,select,input,summary,[tabindex]):focus-visible { outline:3px solid var(--ring); outline-offset:3px; }
   :is(input,select,.ctrl):focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
   :is(input,select,textarea) { accent-color:var(--accent); }
@@ -1395,7 +1404,7 @@
     display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--text-gap) var(--group-gap); }
   #marketBrief,.personal-head,#cxPricing { font-variant-numeric:tabular-nums; letter-spacing:-.02em; word-break:keep-all; overflow-wrap:anywhere; }
   #marketBrief :is(h2,h3,h4,p,figure),.personal-head h2,#cxPricing :is(h4,p) { margin:0; }
-  #marketBrief h2 { font-size:var(--type-title); letter-spacing:-.05em; }
+  #marketBrief h2 { font-size:var(--type-title); letter-spacing:-.035em; }
   .brief-head h3,.personal-head h2 { font-size:clamp(18px,1.6vw,20px); letter-spacing:-.04em; line-height:1.35; }
   .brief-head h4 { font-size:var(--type-section); }
   #briefScopes,.area-choices { display:flex; align-items:center; gap:var(--space-xs); flex-wrap:wrap; }
@@ -1435,7 +1444,8 @@
   .district-row { scroll-margin-top:var(--group-gap); background:transparent; border:0; border-bottom:1px solid var(--line); padding:var(--group-gap);
     color:var(--txt); font-size:var(--type-body); letter-spacing:inherit; line-height:1.5; font-variant-numeric:tabular-nums; }
   .district-row small { color:var(--dim); font-size:var(--type-meta); font-weight:500; margin-left:var(--space-sm); }
-  .district-row .district-signal { font-weight:700; justify-self:end; background:none; }
+  .district-row .district-signal { font-weight:600; justify-self:end; background:none; word-break:keep-all; }
+  .district-signal .watch-context { display:block; font-size:var(--type-meta); font-weight:500; }
   .district-signal.STRONG_BUY,.district-signal.BUY { color:var(--sig-buy); }
   .district-signal.WATCH { color:var(--sig-watch); }
   .district-signal.SELL_RISK { color:var(--sig-sell); }
@@ -1527,7 +1537,7 @@
     .brief-chart svg { height:80px; }
     .brief-chart { padding-top:var(--space-md); border-top:1px solid var(--line); }
     #marketBrief .brief-lead p { margin-top:var(--text-gap); }
-    .district-grid { grid-template-columns:minmax(0,1fr) 60px repeat(2,minmax(60px,1fr)) 14px;
+    .district-grid { grid-template-columns:minmax(0,1fr) 70px repeat(2,minmax(60px,1fr)) 14px;
       gap:var(--space-xs); padding-inline:0; font-size:var(--type-meta); }
     .district-row b { font-size:var(--type-small); }
     .district-row small { display:block; margin:0; }
@@ -1967,9 +1977,9 @@
 
 <div id="view-general" style="display:none">
   <h2 class="page-head">일반 아파트 매매 <span class="pill">한방 · 개인용</span></h2>
-  <p class="page-sub">관심지역과 관심단지 소재지의 일반매매를 하루 한 번 확인합니다. 최대 16곳을 최신순으로 조회합니다.</p>
+  <p class="page-sub">관심지역·관심단지 소재지 최대 16곳과 매수·강력매수 지역의 최신 매물을 매일 확인해요. 추가 지역은 시군구별 최대 180건이에요.</p>
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
-    <button class="btn" id="hbRefreshBtn" onclick="refreshGeneralListings()">관심단지 다시 수집</button>
+    <button class="btn" id="hbRefreshBtn" onclick="refreshGeneralListings()">일반매물 다시 수집</button>
     <span id="hbStatus" style="color:var(--dim);font-size:var(--type-meta)"></span>
   </div>
   <div class="mapsplit"><div class="ms-list" id="hbList"></div><div class="ms-map" id="hbMap"></div></div>
@@ -2910,10 +2920,21 @@ function previousSignal(row,asof=meta?.last_date){
     && p.assessment_id && ['STRONG_BUY','BUY','WATCH','NEUTRAL','SELL_RISK'].includes(p.grade) ? p : null;
 }
 function regionGrade(row){return previousSignal(row)?.grade||displaySignal(row);}
+const WATCH_LABELS={near:'매수 근접',cooling:'상승세 둔화',neutral:'중립 관망',decline:'하락 경계'};
+function watchLabel(code){
+  return typeof code==='string' && Object.hasOwn(WATCH_LABELS,code)?WATCH_LABELS[code]:'';
+}
+function gradeText(grade,code){
+  const note=grade==='WATCH' && watchLabel(code);
+  return note && code!=='neutral'?'관망 · '+note:note||SIG_KO[grade];
+}
+function regionText(row){
+  return gradeText(regionGrade(row),(previousSignal(row)||row)?.watch_detail?.code);
+}
 function regionBadge(row,withDate=false){
   const p=previousSignal(row);
-  if(!p)return badge(displaySignal(row));
-  const label='<span class="badge '+p.grade+'" title="KB '+esc(p.asof)+' 기준">직전 '+SIG_KO[p.grade]+'</span>';
+  if(!p)return displaySignal(row)==='WATCH'?'<span class="badge WATCH">'+regionText(row)+'</span>':badge(displaySignal(row));
+  const label='<span class="badge '+p.grade+'" title="KB '+esc(p.asof)+' 기준">직전 '+regionText(row)+'</span>';
   return withDate?'<span class="published-badge">'+label+' <span>KB '+esc(p.asof.slice(5).replace('-','.'))+' 기준</span></span>':label;
 }
 // A listing and its report carry the same KB reference. Never use the quote date or a name lookup.
@@ -2946,13 +2967,13 @@ function isListingBuy(row){
 function listingSignalHtml(item){
   const s=listingRegionSignal(item);
   if(!s)return '';
-  return `<span class="listing-kb"><span class="badge ${s.grade}">지역 · ${s.previous?'직전 ':''}${SIG_KO[s.grade]}</span><time datetime="${s.asof}">KB ${s.asof} 기준</time></span>`;
+  return `<span class="listing-kb"><span class="badge ${s.grade}">지역 · ${s.previous?'직전 ':''}${gradeText(s.grade,s.watch_code)}</span><time datetime="${s.asof}">KB ${s.asof} 기준</time></span>`;
 }
 function groupSignalHtml(group){
   const first=listingRegionSignal(group[0]);
   return first && group.every(item=>{
     const s=listingRegionSignal(item);
-    return s && s.region_id===first.region_id && s.grade===first.grade && s.asof===first.asof && s.previous===first.previous;
+    return s && s.region_id===first.region_id && s.grade===first.grade && s.asof===first.asof && s.previous===first.previous && s.watch_code===first.watch_code;
   })?listingSignalHtml(group[0]):'';
 }
 const won = n => n==null ? '–' : (n>=10000 ? (n/10000).toFixed(1)+'억' : Math.round(n)+'만');
@@ -3728,10 +3749,12 @@ function renderBriefDistricts(){
   host.innerHTML='<div class="district-grid district-columns"><span>지역</span><span>'+(previous?'직전 신호':'신호')+'</span><span>매매 '+weeks+'</span><span>전세 '+weeks+'</span><span></span></div>'+
     shown.map((row,i)=>{
       const sig=regionGrade(row), open=row.region===brief.selected;
+      const detail=sig==='WATCH' && watchLabel((previousSignal(row)||row).watch_detail?.code);
+      const signalText=detail&&detail!=='중립 관망'?'<span class="watch-context">관망</span>'+detail:detail||SIG_KO[sig];
       const value=prefix=>sig==='HELD'?'—':briefPct(row[prefix+weeks],3);
       return '<button type="button" class="district-grid district-row" data-index="'+i+'" data-ref="'+esc(row.region_id||'')+'" aria-expanded="'+open+'">'+
         '<b>'+esc(row.region)+(_favs.has('region:'+row.region)?'<small>관심</small>':'')+'</b>'+
-        '<span class="district-signal '+sig+'">'+SIG_KO[sig]+'</span><span>'+value('매매')+'</span><span>'+value('전세')+
+        '<span class="district-signal '+sig+'">'+signalText+'</span><span>'+value('매매')+'</span><span>'+value('전세')+
         '</span><i class="chevron" aria-hidden="true"></i></button>'+(open?'<section id="districtDetail"></section>':'');
     }).join('')+
     '<div class="brief-foot"><p>KB '+esc(meta?.last_date||'')+' · 최근 '+weeks+' 주간 변동률 평균<br>관심 지역 우선 · 신호별 가나다순</p>'+
@@ -3761,6 +3784,9 @@ function briefExplanation(row){
     const reasons=[...new Set(flags.map(_laHoldLabel))].slice(0,2);
     return '<p class="brief-reason"><b>판단 보류</b> · '+esc(reasons.join(' · ')||'판정 근거를 확인해 주세요')+'</p>';
   }
+  const watch=(previous||row).watch_detail;
+  if(signal==='WATCH' && watchLabel(watch?.code) && watch.reason)
+    return '<p class="brief-reason"><b>'+(previous?'직전 ':'')+regionText(row)+'</b><br>'+esc(watch.reason)+'</p>';
   const criteria=previous?previous.passed_drivers:row.passed_drivers;
   if(!['STRONG_BUY','BUY'].includes(signal)||!Array.isArray(criteria))return '';
   const drivers={jeonse_pressure:'전세 수급',buyer_interest:'매수 심리',sale_momentum:'매매 상승세'};
@@ -5175,7 +5201,7 @@ async function loadGeneralListings(force=false){
 }
 async function refreshGeneralListings(){
   const btn=document.getElementById('hbRefreshBtn'), status=document.getElementById('hbStatus');
-  btn.disabled=true; status.textContent='관심단지 수집 중… (수십 초)';
+  btn.disabled=true; status.textContent='일반매물 수집 중…';
   try{ const r=await fetch('/api/general-listings/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const data=await r.json(); if(!r.ok||!data.ok) throw new Error(data.message||data.scan?.error||data.detail||'수집 실패');
     _laInvalidateCache();
@@ -5407,11 +5433,11 @@ function _laApplyResponse(types,d){
   sourceWarning.style.display=info.private_access===true && info.general_refresh_failed===true?'flex':'none';
   document.getElementById('laSourceWarningText').textContent='일반매물 갱신 실패. 현재 목록은 전체가 아니며, 이전 자료가 포함될 수 있습니다.';
   const scopeNote=document.getElementById('laSourceScope'), scope=info.general_scope||{};
-  const scopeCount=n=>Number.isInteger(n)&&n>0&&n<=16?n:0;
+  const scopeCount=n=>Number.isInteger(n)&&n>0&&n<=1000?n:0;
   const scopeReasons=[];
   if(info.private_access===true && info.general_refresh_failed!==true && scope.no_favorite_complexes){
     scopeNote.style.display='block';
-    scopeNote.textContent='관심지역이나 관심단지를 등록하면 해당 지역의 일반매물을 매일 확인합니다.';
+    scopeNote.textContent='수집할 지역을 확인하지 못했어요. 관심지역을 등록하면 해당 지역도 매일 확인해요.';
   }else{
   if(info.private_access===true && info.general_refresh_failed!==true){
     if(scopeCount(scope.successful_regions)&&Number.isInteger(scope.fresh_count)&&scope.fresh_count>=0)
@@ -5427,7 +5453,10 @@ function _laApplyResponse(types,d){
     scopeReasons.push(scope.complete_regions+'곳 끝까지 조회');
   const pageLimit=[scope.max_pages,scope.page_size].every(v=>Number.isInteger(v)&&v>0&&v<=1000)?
     scope.max_pages*scope.page_size:0;
-  scopeNote.textContent=scopeReasons.join(' · ')+(pageLimit&&scopeCount(scope.page_limited_regions)&&scopeReasons.length?
+  const buyLimit=scopeCount(scope.buy_only_regions)&&scopeCount(scope.buy_max_pages)&&pageLimit?
+    scope.buy_max_pages*scope.page_size:0;
+  if(buyLimit&&scopeReasons.length)scopeReasons.push('매수 지역 추가 '+scope.buy_only_regions+'곳 · 지역당 최대 '+buyLimit+'건');
+  scopeNote.textContent=scopeReasons.join(' · ')+(pageLimit&&!buyLimit&&scopeCount(scope.page_limited_regions)&&scopeReasons.length?
     ' (지역당 최대 '+pageLimit.toLocaleString('ko-KR')+'건)':'')
     +(scope.retry_scheduled&&scopeReasons.length?' · 자동 재시도 예정':'');
   }
@@ -5928,7 +5957,7 @@ function renderAllListings(){
           power_changed:'매수력 다시 확인',region_mismatch:'확정 지역과 달라 비교 제외'})[fit.reason_code]||'내 조건 확인 전';
       const price=listingPriceLine(x.price_comparison)||x.price_comparison?.['이유']||'같은 면적 실거래 근거 확인 전';
       const kb=listingRegionSignal(x);
-      const market=kb?`${kb.previous?'직전 ':''}${SIG_KO[kb.grade]} · KB ${kb.asof} 기준`:
+      const market=kb?`${kb.previous?'직전 ':''}${gradeText(kb.grade,kb.watch_code)} · KB ${kb.asof} 기준`:
         x['시그널']==='HELD'?`지역 신호 확인 전 · ${_laHoldLabel(x['지역신호보류사유'])}`:
         `지역 신호 ${SIG_KO[x['시그널']]||'확인 전'}`;
       const caseNo=x['유형']==='경매'&&x['사건번호']?`<div class="la-detail-hint">물건번호 ${esc(x['사건번호'])}</div>`:'';
@@ -6377,7 +6406,7 @@ function _choTip(mode, name, gl, sido, sl, code){
   if(mode==='signal'){
     const row=_geoRow(sl,name,code);
     const past=previousSignal(row);
-    const ko=row?(past?'직전 '+SIG_KO[past.grade]+' · KB '+esc(past.asof):SIG_KO[regionGrade(row)]):'자료 없음';
+    const ko=row?(past?'직전 '+regionText(row)+' · KB '+esc(past.asof):regionText(row)):'자료 없음';
     const src=row&&row['수급출처']?` · ${row['수급출처']} 공통`:'';
     return `${name} · ${ko}${src}`;
   }
@@ -8206,7 +8235,7 @@ function rowEl(r, lv){
   const faved = _favs.has('region:'+r.region);
   const favRef = _favRegionKeyByName.get(r.region) || (r.region_id?.startsWith('kb:')?r.region_id:null);
   const past=previousSignal(r);
-  row.innerHTML = `<button type="button" class="row-select" ${selected===r.region?'aria-current="true"':''} aria-label="${esc(r.group)} ${esc(r.region)} · ${past?'KB '+esc(past.asof)+' 기준 직전 ':''}${esc(SIG_KO[regionGrade(r)])} 보기"><span class="nm">${esc(disp)}</span>${regionBadge(r)}
+  row.innerHTML = `<button type="button" class="row-select" ${selected===r.region?'aria-current="true"':''} aria-label="${esc(r.group)} ${esc(r.region)} · ${past?'KB '+esc(past.asof)+' 기준 직전 ':''}${esc(regionGrade(r)==='WATCH'?regionText(r):SIG_KO[regionGrade(r)])} 보기"><span class="nm">${esc(disp)}</span>${regionBadge(r)}
     <span class="mn">${gtag?gtag+' · ':''}${diff?`<b style="color:var(--txt)">${esc(diff)}</b> · `:''}<span style="color:var(--dim)">${esc(shared)}</span>${gwonLabel(r['수급출처'])}</span></button>
     <button type="button" class="fav" aria-label="${unresolvedFav&&favRef?`${esc(r.group)} ${esc(r.region)}를 관심지역으로 재선택`:unresolvedFav?'기존 관심지역의 구분 확인':favRef?`${esc(r.group)} ${esc(r.region)} 관심지역 ${faved?'해제':'저장'}`:'지역 코드 확인 후 저장 가능'}" aria-pressed="${faved?'true':'false'}" title="${unresolvedFav&&favRef?`${esc(r.group)} ${esc(r.region)}로 새 관심지역 저장`:unresolvedFav?'기존 관심지역의 구분이 필요합니다':favRef?'즐겨찾기':'지역 코드 확인 후 저장할 수 있습니다'}" style="cursor:pointer;color:${unresolvedFav?'var(--danger)':faved?'#b45309':'var(--dim)'};margin-left:auto;${unresolvedFav?'font-size:11px':''}">${unresolvedFav&&favRef?'재선택':unresolvedFav||!favRef?'확인 필요':faved?'★':'☆'}</button>`;
   row.querySelector('.fav').onclick = (e)=>{ e.stopPropagation();
@@ -8428,13 +8457,13 @@ function wrapKo(s, n){
 function reasonGraphic(region, sig){
   // 차트 위: 시그널 + 종합 해설(문장)
   const shown = regionGrade(sig), past=previousSignal(sig);
-  const head = `${region}  ▸  ${past?'직전 ':''}${SIG_KO[shown]||shown}`;
+  const head = `${region}  ▸  ${past?'직전 ':''}${regionText(sig)||shown}`;
   const lines = wrapKo(past?'KB '+past.asof+' 기준':shown==='HELD'?'자료·가격 방향 확인이 필요합니다. 원래 규칙의 신호를 현재 판정으로 사용하지 마세요.':(sig['해설']||''), 28);
   const W = 366;
   const H = 32 + lines.length * 18 + 12;
   return [{ type:'group', left:56, top:30, z:100, silent:true, children:[
     {type:'rect', shape:{width:W, height:H, r:8}, style:{fill:'rgba(15,17,21,0.88)', stroke:'#e2e8f0', lineWidth:1}},
-    {type:'text', left:12, top:9, style:{text:head, fill:SIGCOLOR[shown]||'#fff', font:'bold 14px sans-serif'}},
+    {type:'text', left:12, top:9, style:{text:head, fill:SIGCOLOR[shown]||'#fff', font:'600 14px "Pretendard Variable",sans-serif'}},
     {type:'text', left:12, top:34, style:{text:lines.join('\n'), fill:'#334155', fontSize:12, lineHeight:18}},
   ]}];
 }
@@ -9012,6 +9041,7 @@ function renderNbhd(d){
   const b=document.getElementById('nbhdBody');
   const row=allSignals.find(r=>r.region===_nbhdCur);
   const previous=d['기준일']===meta?.last_date && previousSignal(row);
+  const explained=previous||(row?.asof===d['기준일'] && row?.watch_detail && displaySignal(row)==='WATCH');
   const money=v=>v?(v>=10000?(v/10000).toFixed(1)+'억':v.toLocaleString()+'만'):'–';
   const vol=d['거래량']||{}, loc=d['입지상세']||{}, mac=d['거시']||{}, ext=d['외부확인']||{};
   let h='';
@@ -9024,11 +9054,11 @@ function renderNbhd(d){
   }
   // 1차: 요약 · 가격(+거래량비 1개) · 매물만
   h+=_nbSec('요약',
-    `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">${previous?regionBadge(row,true):badge(safeMarketSignal(_nbhdCur))}
+    `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">${explained?regionBadge(row,true):badge(safeMarketSignal(_nbhdCur))}
       ${d['급지']?`<span class="pill">${regionGradeText(d['급지'])}</span>`:''}${d['국면']&&d['국면'].phase?`<span class="pill">국면 ${d['국면'].phase}</span>`:''}
       ${d['규제검증상태']==='verified'?(d['규제지역']||[]).map(x=>`<span class="pill" style="border-color:var(--danger);color:var(--danger)">${x}</span>`).join('')
         :'<span class="pill">규제 지정 최신성 미확인 · 계약 전 공식 고시 확인</span>'}</div>
-     ${previous?briefExplanation(row):d['해설']?`<div style="font-size:12.5px;line-height:1.55;color:var(--txt)">${(d['해설']||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div>`:''}`);
+     ${explained?briefExplanation(row):d['해설']?`<div style="font-size:12.5px;line-height:1.55;color:var(--txt)">${(d['해설']||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div>`:''}`);
   h+=_nbSec('가격 · 거래', `<div style="display:flex;gap:8px;flex-wrap:wrap">
      ${_nbStat('평단가', money(d['평단가']))}${d['저평가도']!=null?_nbStat('입지 모형 차이', uvVerdict(d['저평가도']).label):''}${d['공급압력']!=null?_nbStat('입주물량', d['공급압력']+'x'):''}
      ${vol['거래량비']!=null?_nbStat('거래량비', vol['거래량비']+'x'):''}</div>

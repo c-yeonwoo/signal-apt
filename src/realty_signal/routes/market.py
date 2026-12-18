@@ -223,7 +223,7 @@ def freshness(request: Request):
          "cycle": "하루 1회 자동", "note": "바로이집에 등록된 인증 매물의 호가입니다."},
         {"key": "hanbang", "label": "일반 아파트 매매", "ts": _file_mtime(hanbang),
          "cycle": "하루 1회 · 지역별 최신순",
-         "note": "관심지역과 관심단지 소재지 최대 16곳의 한방 매매 호가입니다. 현재 판매 여부는 중개사에게 확인하세요."},
+         "note": "관심지역·관심단지 소재지 최대 16곳과 매수·강력매수 지역의 한방 매매 호가입니다. 추가 지역은 시군구별 최대 180건입니다. 현재 판매 여부는 중개사에게 확인하세요."},
         {"key": "auction", "label": "경매 물건 · 행크옥션", **auction,
          "cycle": "12시간", "note": "서울·경기 진행 아파트 중 유찰 1회 이하 목록입니다. 직접 등록한 물건은 제외합니다."},
         {"key": "presale", "label": "청약", "ts": db.kv_ts("presale_snapshot_v2"),
