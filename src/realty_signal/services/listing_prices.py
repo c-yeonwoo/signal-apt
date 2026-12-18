@@ -112,9 +112,9 @@ def _resolve(row, previous, book):
         return previous
     base = {"schema_version": book["schema_version"], "through_month": book["through_month"]}
     home = book["homes"].get(canonical)
-    verified = False
-    building_match = False
-    if book.get("book_version") in (2, 3, complex_identity.BOOK_VERSION):
+    verified = name_size = False
+    building_match = area_match = False
+    if book.get("book_version") in (2, 3, 4, complex_identity.BOOK_VERSION):
         records, parcels = book.get("by_seq"), book.get("parcels")
         if not isinstance(records, dict) or not isinstance(parcels, dict):
             return previous
@@ -127,6 +127,13 @@ def _resolve(row, previous, book):
             if not matched and row.get("_building_key"):
                 matched = (book.get("buildings") or {}).get(row["_building_key"])
                 building_match = bool(matched)
+            elif (not matched and seq and not prior_hold and not row.get("location_conflict")
+                  and row.get("지역식별상태") == "matched"):
+                # Never bypass an unresolved building, conflicting ID or parcel.
+                sizes = (book.get("shared_sizes") or {}).get(token, {})
+                area = (row.get("ref") or {}).get("전용면적")
+                if area and sizes.get(str(area_hundredths(area))) == seq:
+                    matched, area_match = seq, True
             if not matched:
                 return {**ambiguous, "identity_reason": "parcel_unresolved"}
             if seq and seq != matched:
@@ -145,6 +152,15 @@ def _resolve(row, previous, book):
             home = records.get(seq)
             if token and home and home.get("parcel_key") and token != home["parcel_key"]:
                 return {**ambiguous, "identity_reason": "parcel_mismatch"}
+            # Never substitute a name for a conflicting or explicit parcel.
+            # With a missing lot, allow only a separate range, not a point estimate.
+            if (not token and seq and home and _provider_id(row) and not row.get("location_conflict")
+                    and not row.get("_building_key") and row.get("동출처") != "직접 입력"
+                    and row.get("동") and row["동"] == home.get("trade_dong")
+                    and row.get("지역식별상태") == "matched" and home.get("apt_seq") == seq
+                    and _canon(home["단지명"]) == canonical and home.get("parcel_key")
+                    and parcels.get(home["parcel_key"]) == seq):
+                name_size = True  # reference() additionally requires exact size across distinct months.
         if (previous and previous.get("apt_seq") and home and home.get("apt_seq")
                 and previous["apt_seq"] != home["apt_seq"]):
             return ambiguous
@@ -162,8 +178,10 @@ def _resolve(row, previous, book):
     if not verified and not exact and not (home.get("apt_seq") and
             book["homes"].get(canonical) == home["apt_seq"]):
         return previous
-    return {**home, **base, "identity_status": "single_observed", "exact_name": exact or not verified,
-            "verified_seq": verified, "match_method": ("building_apt_seq" if building_match else
+    return {**home, **base, "range_only": name_size, "identity_status": "single_observed",
+            "exact_name": exact or not verified,
+            "verified_seq": verified, "match_method": ("parcel_area_apt_seq" if area_match else
+                                                       "building_apt_seq" if building_match else
                                                        "parcel_apt_seq" if verified else "exact_name"),
             "price_only": True}
 

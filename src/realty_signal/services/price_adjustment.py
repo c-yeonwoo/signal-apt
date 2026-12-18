@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from functools import lru_cache
-from math import isfinite, prod
+from math import ceil, isfinite, prod
 from statistics import median
 
 from realty_signal.area import area_hundredths
@@ -80,10 +80,26 @@ def district_factors(today):
         return {}  # Keep raw evidence usable while the shared market cache is unavailable.
 
 
-def reference(rows, area, floor, asof, months, factors):
+def select_window(rows: list[dict], asof: date, *, months=6) -> tuple[list[dict], int]:
+    """Shortest supported window with three matches. Never use old trades alone."""
+    pairs = []
+    for row in rows:
+        month = date.fromisoformat(row["거래월"] + "-01")
+        age = (asof.year - month.year) * 12 + asof.month - month.month
+        if age < 0 or age >= months:
+            raise ValueError("comparison_month_outside_window")
+        pairs.append((row, age))
+    for window in sorted({min(n, months) for n in (3, 6, 9, 12)}):
+        recent = [row for row, age in pairs if age < window]
+        if len(recent) >= 3 or (window == 6 and not recent):
+            return recent, window
+    return rows, months
+
+
+def reference(rows, area, floor, asof, months, factors, *, sparse=False, blend=True):
     """Only use fine-area matches and complete, recent, same-vintage evidence."""
     target = floor_factor(floor)
-    if not target or not factors:
+    if not target or not factors or not 1 <= months <= 12:
         return None
     index_date, ratios = factors
     size = area_hundredths(area)
@@ -102,12 +118,15 @@ def reference(rows, area, floor, asof, months, factors):
                 or type(year) is not int or not 1900 <= year <= day.year):
             continue
         matched.append((age, row))
-    if len(matched) < 3 or min(i for i, _ in matched) >= 6:
+    minimum, freshness = (2, 9) if sparse else (3, 6)
+    if len(matched) < minimum or min(i for i, _ in matched) >= freshness:
         return None
-    for window in sorted({min(m, months) for m in (3, 6, 9, 12)}):
+    # A sparse range must use ALL observations, never cherry-pick a tight pair.
+    windows = [months] if sparse else sorted({min(m, months) for m in (3, 6, 9, 12)})
+    for window in windows:
         selected = [r for age, r in matched if age < window]
         dates = {r["거래월"] for r in selected}
-        if len(selected) >= 3 and len(dates) >= 2:
+        if len(selected) >= minimum and len(dates) >= 2:
             break
     else:
         return None
@@ -117,9 +136,29 @@ def reference(rows, area, floor, asof, months, factors):
     leveled = [r["가격"] * target / floor_factor(r["층"]) for r in selected]
     aligned = [p * ratios[r["거래월"]] for p, r in zip(leveled, selected)]
     estimate = median(aligned)
-    if not isfinite(estimate) or estimate <= 0 or max(aligned) > min(aligned) * 1.5:
+    spread = 1.12 if sparse else 1.50
+    if (not all(isfinite(p) and p > 0 for p in aligned) or max(aligned) > min(aligned) * spread
+            or not all(0.8 <= ratios[m] <= 1.25 for m in dates)):
         return None
-    return {"price": round(estimate), "raw_median": round(median(raw)),
-            "floor_median": round(median(leveled)), "area_m2": size / 100,
-            "count": len(selected), "months": window, "index_date": index_date,
-            "first": min(dates), "last": max(dates)}
+    info = {"area_m2": size / 100, "count": len(selected), "months": window,
+            "index_date": index_date, "first": min(dates), "last": max(dates)}
+    if sparse:
+        # A numerical gap or screening score must not be inferred from the midpoint.
+        # Outward rounding to 100만원. This is a descriptive band, not a confidence level.
+        low = int(estimate * .88 / 100) * 100
+        high = ceil(estimate * 112 / 10000) * 100
+        return {**info, "low": low, "high": high} if low > 0 else None
+    if blend and median(ratios[r["거래월"]] for r in selected) < 1:
+        # A district decline may not describe the complex. Give two parts to
+        # observed nearby floors and one to the district-adjusted estimate.
+        near, _ = select_window([r for _, r in matched if abs(r["층"] - floor) <= 2],
+                                asof, months=months)
+        if (len(near) >= 3 and len({r["거래월"] for r in near}) >= 2
+                and all(r["준공연도"] == selected[0]["준공연도"] for r in near)):
+            anchor = median(r["가격"] for r in near)
+            if abs(anchor / estimate - 1) <= .12:
+                info.update(index_price=round(estimate), nearby_price=round(anchor), nearby_count=len(near),
+                            nearby_first=min(r["거래월"] for r in near), nearby_last=max(r["거래월"] for r in near))
+                estimate = (estimate + 2 * anchor) / 3
+    return {**info, "price": round(estimate), "raw_median": round(median(raw)),
+            "floor_median": round(median(leveled))}

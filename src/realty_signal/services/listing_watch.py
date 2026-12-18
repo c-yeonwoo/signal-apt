@@ -52,7 +52,7 @@ def public_fields(row: dict) -> dict:
             "timing_score": row.get("기회도"),
             "price_comparison": {k: comparison.get(k) for k in
                                  ("상태", "이유", "표본수", "중앙값", "호가차이율", "비교개월",
-                                  "mixed_area", "adjusted") if k in comparison},
+                                  "mixed_area", "adjusted", "sparse", "match_method") if k in comparison},
             "budget_fit": {k: budget_fit.get(k) for k in
                            ("status", "reason", "budget_manwon", "gap_manwon")},
             "dday": _dday(ref) if row.get("유형") == "청약" else ref.get("Dday"),

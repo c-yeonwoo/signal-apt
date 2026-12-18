@@ -104,3 +104,31 @@ def test_month_replay_excludes_late_contracts_and_the_whole_target_month():
     assert early["targets"] == early["additional"]["n"] == 2
     assert "previous" not in early
     assert replay(data, market(), 65, months=["202611"])["all"] == {"targets": 2}
+
+
+def test_blend_requires_decline_consistent_recent_fine_area_nearby_trades():
+    rows = [dict(r, 층=8, 가격=100000) for r in samples()]
+    def price(data, ratio):
+        return adj.reference(data, 59.98, 8, TODAY, 12,
+                             ("2026-12-14", {"2026-11":ratio, "2026-10":ratio, "2026-05":ratio}))
+    blended = price(rows, .94)
+    assert blended["price"] == 98000 and blended["index_price"] == 94000
+    assert blended["nearby_price"] == 100000 and blended["nearby_count"] == 3
+    assert price(rows, 1.06)["price"] == 106000
+    assert "nearby_price" not in price(rows, .85)
+    assert "nearby_price" not in price([dict(rows[0], 층=15), *rows[1:]], .94)
+    assert "nearby_price" not in price([dict(rows[0], 층=15), *rows[1:], dict(rows[0], area100=5999)], .94)
+
+
+def test_sparse_requires_close_prices_distinct_months_same_vintage_and_complete_index():
+    rows = [dict(r, 층=8, 가격=100000) for r in samples()[:2]]
+    index = ("2026-12-14", {"2026-11":1., "2026-10":1., "2026-02":1., "2026-01":1.})
+    def band(data):
+        return adj.reference(data, 59.98, 8, TODAY, 12, index, sparse=True)
+    assert band(rows)["low"] == 88000 and band(rows)["high"] == 112000
+    assert not band(rows[:1])
+    for change in [{"거래월":"2026-10"}, {"거래월":"2026-09"}, {"거래월":"2027-01"},
+                   {"가격":112001}, {"area100":5997}, {"층":0}, {"준공연도":2011}]:
+        assert not band([dict(rows[0], **change), rows[1]])
+    assert not band([dict(rows[0], 거래월="2026-01"), dict(rows[1], 거래월="2026-02")])
+    assert not band([*rows, dict(rows[0], 가격=60000)])

@@ -263,3 +263,76 @@ def test_no_mixed_area_screen_or_index_error_changing_raw_prices(monkeypatch):
     assert price["중앙값"] == 80000 and price["표본수"] == 6
     assert price["mixed_area"] and not price["가격대"] and "adjusted" not in price
     assert quote_check.price_screen({**price, "가격대":{"하단":75000}}, property_analysis.snapshot(ad())) is None
+
+
+def test_shared_parcel_requires_both_unique_name_and_independent_area():
+    first = [trade(i, area="59.97") for i in (1, 2, 3)]
+    other = trade(2, seq="11350-88", name="상계센트럴2단지", area="84.98")
+    row = ad("상계센트럴1단지")
+    book = publish(first + [other])
+    result = assess(row)["price"]
+    assert result["match_method"] == "parcel_area_apt_seq" and result["중앙값"] == 80000
+    assert assess(ad("센트럴"))["price"]["중앙값"] is None
+    assert assess({**row, "_building_key": "unresolved"})["price"]["중앙값"] is None
+    assert listing_prices._resolve(row, {"identity_status": "ambiguous"}, book)["identity_status"] == "ambiguous"
+    for extra in [trade(1, seq="", area="74.77"), trade(1, seq="11350-88", area="59.97", kind="직거래",
+                                                      name="상계센트럴2단지"),
+                  trade(2, seq="11350-99", area="74.77", lot="89")]:
+        publish(first + [other, extra])
+        assert assess(row)["price"]["중앙값"] is None
+
+
+def test_sparse_range_is_separate_from_raw_prices_and_screening(monkeypatch):
+    from realty_signal.services import listing_compare, listing_watch, price_adjustment as model
+    factors = {m[:4] + "-" + m[4:]: 1.0 for m in transaction_months(12)}
+    monkeypatch.setattr(model, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    publish([trade(i, area="59.97") for i in (1, 7)])
+    first = ad()
+    second = {**ad("상계센트럴1단지", lot=None), "key": "일반매물:901"}
+    for row, missing in [(first, False), (second, True)]:
+        report = assess(row)
+        price = report["price"]
+        band = price["sparse"]
+        assert bool(band.get("missing_parcel")) == missing
+        assert (band["low"], band["high"], band["count"]) == (70400, 89600, 2)
+        assert price["상태"] == "보류" and price["중앙값"] is price["호가차이율"] is None
+        assert "adjusted" not in price and "gap_pct" not in band and "price" not in band
+        assert not report["listing"]["price_screen"] and not report["trades"] and not report["pros"]
+        assert listing_watch.public_fields(report["listing"] | {"price_comparison": price})["price_comparison"]["sparse"] == band
+    table = listing_compare.build([first, second], lambda *a, **kw: {})
+    assert "참고 범위" in table["basis"]
+    assert all(item["price"]["sparse"] for item in table["items"])
+    assert not any("가격 근거가 부족" in w for w in table["warnings"])
+    for row in [ad(lot="52"), ad(lot=None), ad(cid="unknown"), ad(floor=None),
+                {**first, "refresh_due": True}, {**first, "stale": True}, {**first, "_parcel_conflict": True},
+                {**second, "동출처": "직접 입력"}, {**second, "location_conflict": True}]:
+        assert "sparse" not in assess(row)["price"]
+    publish([trade(i, area="59.97") for i in (6, 7, 8)])
+    assert assess(first)["price"]["sparse"]["count"] == 3
+    publish([trade(i, area="59.97", floor=15) for i in (1, 2, 3)])
+    assert "adjusted" not in assess(second)["price"]
+    assert assess(second)["price"]["sparse"]["missing_parcel"]
+    assert "sparse" not in assess(first)["price"]
+
+
+def test_fine_match_across_rounding_boundary_does_not_rewrite_raw_prices(monkeypatch):
+    from realty_signal.services import price_adjustment as model
+    factors = {m[:4] + "-" + m[4:]: 1.0 for m in transaction_months(12)}
+    monkeypatch.setattr(model, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    row = ad()
+    row["ref"]["전용면적"] = 84.95
+    records = [trade(age, area="84.949") for age in (1, 2, 3)]
+    publish(records + [trade(0, area="84.944", amount=50000)])
+    p = assess(row)["price"]
+    assert p["rounded_area"] and p["adjusted"]["count"] == 3 and p["adjusted"]["price"] == 80000
+    assert p["중앙값"] is p["호가차이율"] is None and p["상태"] == "보류"
+    for alt in [{**row, "_parcel_key": None}, {**row, "stale": True}, {**row, "refresh_due": True},
+                {**row, "location_conflict": True}, {**row, "_parcel_conflict": True}]:
+        assert "rounded_area" not in assess(alt)["price"]
+    publish(records[:1] + [trade(2, area="84.95")])
+    assert assess(row)["price"]["sparse"]["count"] == 2
+    publish(records + [trade(i, area="84.95", amount=85000) for i in (0, 1, 2)])
+    p = assess(row)["price"]
+    assert p["중앙값"] == 85000 and "rounded_area" not in p
+    publish([trade(i, area="84.944") for i in (1, 2, 3)])
+    assert "rounded_area" not in assess(row)["price"]

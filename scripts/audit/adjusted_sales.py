@@ -25,11 +25,12 @@ from realty_signal.time_kst import KST
 MONTHS = [shift_month("202509", i) for i in range(14)]
 
 
-def load(paths, kb, asof):
+def load(paths, kb, asof, *, identity=False, provisional=None):
     """Deduplicate overlapping archives by source identity, not sale attributes."""
+    months = MONTHS + ([provisional] if provisional else [])
     keys = {sha256(f"{source.SCHEMA_VERSION}:{_TRADE}:{code}:{ym}".encode()).hexdigest(): (code, ym)
             for code in districts(kb).values() if FIRST_CONTRACT_MONTH.get(code, "") <= MONTHS[0]
-            for ym in MONTHS}
+            for ym in months}
     revisions = {}
     for path in paths:
         with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True)) as conn:
@@ -38,12 +39,12 @@ def load(paths, kb, asof):
                     continue
                 _, ym = keys[key]
                 next_month = datetime.strptime(shift_month(ym, 1), "%Y%m").date()
-                if (datetime.fromtimestamp(ts, KST).date() - next_month).days < 44:
+                if ym != provisional and (datetime.fromtimestamp(ts, KST).date() - next_month).days < 44:
                     continue
                 if key not in revisions or revisions[key][0] < ts:
                     revisions[key] = ts, path, digest
     present = set(keys[k] for k in revisions)
-    complete = {code for code in districts(kb).values() if all((code, ym) in present for ym in MONTHS)}
+    complete = {code for code in districts(kb).values() if all((code, ym) in present for ym in months)}
     data = defaultdict(list)
     for path in paths:
         with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True)) as conn:
@@ -67,7 +68,8 @@ def load(paths, kb, asof):
                     if trade:
                         group, (day, floor, price) = trade
                         loc = (node.findtext("umdNm"), node.findtext("jibun"))
-                        data[group + loc].append((day, {"층": floor, "가격": price, "준공연도": group[3],
+                        names = {"name": node.findtext("aptNm")} if identity else {}
+                        data[group + loc].append((day, {**names, "층": floor, "가격": price, "준공연도": group[3],
                             "거래월": day.strftime("%Y-%m"), "area100": area_hundredths(node.findtext("excluUseAr"))}))
     return data, len(complete)
 
@@ -119,7 +121,7 @@ def replay(data, kb, lag, months=MONTHS[-3:]):
                 near, _ = select_window([r for r in history if abs(floor-r["층"]) <= 2], day, months=12)
                 old = median(r["가격"] for r in near) if len(near) >= 3 else None
                 factors_for_code = factors[ym].get(code)
-                ref = model.reference(history, t["area100"]/100, floor, day, 12, factors_for_code)
+                ref = model.reference(history, t["area100"]/100, floor, day, 12, factors_for_code, blend=False)
                 for bucket in ("all", ym, code[:2], code, cohort(size), "floor1-5" if floor<=5 else "floor6+"):
                     counts[bucket] += 1
                     group = scores[bucket]
