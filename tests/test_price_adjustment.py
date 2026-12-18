@@ -203,3 +203,58 @@ def test_replay_masks_registration_on_or_after_cutoff(monkeypatch):
     for stamp in ("", "26.03.01", "26.08.01", "26.12.01", "26.04.31"):
         assert _known(dict(tower="abc", registered=stamp), sale, day)["tower"] is None
     assert _known(dict(tower="abc", registered="26.07.31"), sale, day)["tower"] == "abc"
+
+
+def _extra(rows, area=59.98, floor=8):
+    ratios = {row["거래월"]: 1. for row in rows}
+    return adj.supported_band(rows, area, floor, TODAY, 24, ("2026-12-14", ratios))
+
+
+def test_sparse_only_uses_nearby_floors_and_does_not_extrapolate_tower_premiums():
+    sales = [dict(r, 층=i, 가격=100000) for i, r in zip((29, 30, 34), samples())]
+    assert _extra(sales, floor=35)["support"] == "upper"
+    assert not _extra(sales, floor=37)
+    assert not _extra(sales[:2], floor=35)
+    assert not _extra([dict(r, 거래월="2026-10") for r in sales], floor=35)
+    assert not _extra([dict(r, area100=6001) for r in sales], floor=35)
+    assert not _extra(sales, floor=101)
+    assert _extra([dict(r, 층=9, 가격=100000) for r in samples()[:2]])["support"] == "near_floor"
+
+
+def test_adjacent_and_pooled_do_not_cross_segment_or_exclude_inconvenient_prices():
+    sales = [dict(r, area100=5500, 층=8, 가격=90000) for r in samples()]
+    assert _extra(sales)["support"] == "adjacent_size"
+    assert not _extra(sales, 60.01)
+    assert not _extra(sales, 85.01)
+    assert not _extra(sales + [dict(sales[0], 가격=50000)])
+    assert not _extra(sales + [dict(sales[0], 준공연도=2011)])
+    more = [dict(r, area100=5100) for r in sales] + [dict(sales[0], area100=5100, 거래월=m)
+                                                       for m in ("2026-09", "2026-08")]
+    assert _extra(more)["support"] == "pooled"
+    assert not _extra(more[:-1])
+    assert not _extra([dict(r, area100=4600) for r in more])
+
+
+def test_single_anchor_requires_independent_peer_market_and_price_agreement():
+    peers = [dict(r, 층=10, 가격=90000, area100=5999) for r in samples()]
+    target = dict(peers[0], 거래월="2025-10", 가격=80000, area100=5199)
+    assert not _extra([target], 51.99)
+    assert not _extra(peers, 51.99)
+    assert not _extra(peers[:-1] + [target], 51.99)
+    band = _extra(peers + [target], 51.99)
+    assert band["count"] == 4 and band["support"] == "corroborated"
+    assert band["anchor_month"] == "2025-10" and band["peer_min_m2"] == 59.99
+    assert not _extra(peers + [dict(target, 가격=60000)], 51.99)
+    for override in ({"area100": 6001}, {"거래월": "2026-01"}, {"준공연도": 2014}):
+        assert not _extra([dict(r, **override) for r in peers] + [target], 51.99)
+    assert not adj.supported_band(peers + [target], 51.99, 8, TODAY, 24, ("2026-12-14", {}))
+
+
+def test_two_old_low_floor_trades_shrink_weights_without_discarding_a_sale():
+    rows = [dict(samples()[0], 거래월="2026-05", 가격=90000), dict(samples()[1], 거래월="2025-07", 가격=110000)]
+    args = rows, 59.98, 17, TODAY, 24, ("2026-12-14", {r["거래월"]: 1. for r in rows})
+    old = adj.local_band(*args, stabilize=False)
+    stable = adj.local_band(*args)
+    assert stable["stabilized"] and stable["count"] == old["count"] == 2
+    assert old["low"] < stable["low"] < adj.history_band(*args)["low"]
+    assert adj.local_band(list(reversed(rows)), *args[1:]) == stable

@@ -311,12 +311,14 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
         from realty_signal.services.listing_prices import cached_price_detail
         cached = cached_price_detail(row)
         # Without a report snapshot, never promote a name-only cache hit.
-        if cached and (detail or cached.get("verified_seq") or cached.get("range_only")):
+        if cached and (detail or cached.get("verified_seq") or cached.get("range_only") or cached.get("_range_candidate")):
             price_detail = cached
     price = quote_check.assess_listing(price_detail, listing, samples=samples)
     if ((price_detail.get("verified_seq") and price_detail.get("apt_seq") != detail.get("apt_seq"))
-            or price.get("evidence_status") in ("ambiguous", "locality_mismatch")):
+            or price.get("evidence_status") in ("ambiguous", "locality_mismatch", "address_check")):
         detail, building = {}, {}
+    if price.get("evidence_status") == "address_check":
+        samples = []
     listing["price_comparison"] = price
     listing["price_screen"] = quote_check.price_screen(price, listing)
     trades = [
@@ -354,7 +356,9 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
                          "asof": price["sparse"]["index_date"],
                          "grain": "단지·유사 면적·시군구" if price["sparse"].get("similar") else "단지·세부 면적·시군구",
                          "status": "추정"})
-        cautions.append({"text": "거래가 드물어 참고 범위만 표시합니다. 실제 계약가는 범위를 벗어날 수 있어요.",
+        caution = ("단지 후보의 거래입니다. 지번과 단지명을 다시 확인하세요." if price["sparse"].get("address_check")
+                   else "참고 범위만 표시합니다. 실제 계약가는 범위를 벗어날 수 있어요.")
+        cautions.append({"text": caution,
                          "evidence": "sparse"})
     elif price.get("mixed_area"):
         cautions.append({"text": "0.1㎡ 단위로 묶은 거래에는 세부 면적이 다른 집이 있어요.",

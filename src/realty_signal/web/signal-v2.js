@@ -122,10 +122,13 @@
     const band = listingSparse(price);
     if (band) {
       const ask = price.입력호가;
-      const position = !Number.isFinite(ask) || ask <= 0 ? '' :
+      const address = band.address_check==='different' ? '매물과 거래 지번이 달라요.' :
+        band.address_check==='alias' ? '매물과 거래 단지명이 달라요.' : '매물 지번이 없어요.';
+      const position = band.address_check ? address+' 같은 단지인지 먼저 확인하세요.' : !Number.isFinite(ask) || ask <= 0 ? '' :
         ask < band.low ? '호가가 범위 아래에 있어요' : ask > band.high ? '호가가 범위 위에 있어요' : '호가가 범위 안에 있어요';
       return `<b>${money(band.low)} ~ ${money(band.high)}</b>
-        <p>${position}</p><p class="v2-muted">${band.similar?'유사 면적 환산 · ':''}전용 ${esc(band.area_m2)}㎡ · 중개거래 ${esc(band.count)}건 · ${esc(band.first)} ~ ${esc(band.last)}</p>
+        <p>${position}</p><p class="v2-muted">${['corroborated','adjacent_size','pooled'].includes(band.support)?'다른 평형 환산 · ':band.similar?'유사 면적 환산 · ':''}전용 ${esc(band.area_m2)}㎡ · 중개거래 ${esc(band.count)}건 · ${esc(band.first)} ~ ${esc(band.last)}</p>
+        ${band.address_check?'<p class="v2-muted">'+(band.registry_name?'K-apt 단지명과 준공연도, 실거래 면적을 대조했어요.':'법정동·단지명과 두 가지 이상 전용면적이 일치하는 후보예요.')+'</p>':''}
         ${band.missing_parcel?'<p class="v2-muted">매물 지번이 없어 법정동·단지명·세부 면적으로 대조했어요. 같은 단지인지 확인해 주세요.</p>':''}`;
     }
     const diff = Number(price?.['호가차이율']);
@@ -175,9 +178,22 @@
   function adjustmentDetails(price, item) {
     const r = listingSparse(price);
     if (r && !item.stale && !item.source_conflict) {
+      if (r.support) {
+        const peers = r.support==='corroborated', high = r.support==='upper';
+        const method = peers
+          ? `가까운 면적의 거래는 ${esc(r.anchor_month)} 전용 ${esc(r.anchor_m2)}㎡ 한 건이에요. 같은 단지 ${esc(r.peer_min_m2)}${r.peer_min_m2===r.peer_max_m2?'':'~'+esc(r.peer_max_m2)}㎡ 거래 ${esc(r.count-1)}건을 환산해 대조했어요. 두 값의 차이가 13% 이내라 각각 60%, 40% 반영했어요.`
+          : high ? '위아래 7층 이내의 거래만 비교했어요. 30층을 넘으면 층별 할증을 추정하지 않아요.'
+          : r.support==='near_floor' ? '위아래 3층 이내에서 면적 차이가 1%와 0.8㎡ 이내인 거래를 골랐어요.'
+          : r.support==='pooled' ? '면적 차이 20% 이내 거래가 5건 이상이고 환산 가격이 서로 가까워요.'
+          : '면적 차이가 10%와 8㎡ 이내인 거래를 이 집 면적으로 환산했어요.';
+        return `<details class="lr-adjustment"><summary>범위는 어떻게 계산했나요?</summary>
+          <p>${method}</p>
+          <p>${esc(r.months)}개월 안의 전용 ${esc(r.min_m2)}${r.min_m2===r.max_m2?'':'~'+esc(r.max_m2)}㎡ 거래에 ${high?'':'층별 가격 차이의 90%와 '}KB 지역 변동률의 75%를 반영했어요. 기준일은 ${esc(r.index_date)}이에요.</p>
+          <p class="v2-muted">${peers?'두 가격을 합친 값':'최근 거래에 더 큰 비중을 둔 평균'}에서 위아래 18%로 넓혀 표시해요. 평면·향은 다를 수 있어요. 급매와 가격 순위에서 제외해요.</p></details>`;
+      }
       const source = r.similar
         ? `전용 ${esc(r.min_m2)}${r.min_m2===r.max_m2?'':'~'+esc(r.max_m2)}㎡ 거래를 이 집의 면적으로 환산했어요. 전용면적 차이는 1% 이내, 최대 0.8㎡예요. 평면과 향은 다를 수 있어요.`
-        : '같은 단지에서 전용면적이 0.01㎡ 단위로 같은 거래를 사용했어요.';
+        : '전용면적이 0.01㎡ 단위로 같은 거래를 사용했어요.';
       if (r.weighted) {
         const trend = r.trend_pairs && Number.isFinite(r.trend_pp)
           ? `이 단지에서 같은 면적끼리 가격 변화를 비교해 지역 보정폭을 평균 ${r.trend_pp>0?'+':''}${esc(r.trend_pp)}%p 조정했어요. 비교 기간은 ${esc(r.trend_months)}개월이에요.`
@@ -188,7 +204,8 @@
         return `<details class="lr-adjustment"><summary>범위는 어떻게 계산했나요?</summary>
           <p>${source} ${esc(r.months)}개월 안의 중개거래 ${esc(r.count)}건 중 최근 거래에 더 큰 비중을 뒀어요. ${tower}</p>
           <p>${esc(price.입력층)}층과의 통상적인 가격 차이는 90%, KB 지역 변동률(${esc(r.index_date)} 기준)은 75% 반영했어요. ${trend}</p>
-          <p class="v2-muted">가중평균에서 위아래 ${r.width_pct===18?18:16}%를 잡아 100만원 단위로 넓혔어요. 향·평면은 계약에서 확인되지 않아 가격을 조정하지 않았어요. 급매·가격 순위에서 제외해요.</p></details>`;
+          ${r.stabilized?'<p>오래된 거래 두 건만 있고 저층과 일반층 차이가 커서, 위 결과와 두 건에 같은 비중을 둔 보정값을 절반씩 반영했어요.</p>':''}
+          <p class="v2-muted">${r.stabilized?'최종 보정값':'가중평균'}에서 위아래 ${r.width_pct===18?18:16}%를 잡아 100만원 단위로 넓혔어요. 향·평면은 계약에서 확인되지 않아 가격을 조정하지 않았어요. 급매·가격 순위에서 제외해요.</p></details>`;
       }
       return `<details class="lr-adjustment"><summary>범위는 어떻게 계산했나요?</summary>
         <p>${source} ${r.extended?esc(r.months)+"개월 안에 ":""}서로 다른 달에 거래된 가격을 ${esc(price.입력층)}층 기준으로 맞추고 KB 지역 변동률(${esc(r.index_date)} 기준)${r.extended?'의 80%를':'을'} 반영했어요.</p>
@@ -209,6 +226,9 @@
 
   function listingPriceHeading(price) {
     if (listingAdjusted(price)) return '층과 거래 시점을 반영한 참고가';
+    if (listingSparse(price) && price.sparse.address_check) return '주소 재확인 · 단지 후보의 가격 범위';
+    if (listingSparse(price) && ['pooled','adjacent_size','corroborated'].includes(price.sparse.support))
+      return '다른 평형을 참고한 가격 범위';
     if (listingSparse(price)) return price.sparse.similar ? '유사 면적으로 추정한 가격 범위' : '거래로 추정한 가격 범위';
     if (listingFloorReference(price)) return '최근 6개월 전체 층 거래 범위';
     if (!listingTradeSampleReady(price)) return '실거래 비교 근거';

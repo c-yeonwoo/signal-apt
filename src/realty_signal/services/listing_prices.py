@@ -1,12 +1,13 @@
 """Cached same-area evidence for listing cards; no source I/O or LLM calls."""
 
 from bisect import bisect_left
+from collections import defaultdict
 from math import isfinite
 
 from realty_signal import db
 from realty_signal.area import area_hundredths
 from realty_signal.ingest.complex import current_summary, listing_prices_key, _canon
-from realty_signal.services import quote_check, property_analysis
+from realty_signal.services import quote_check, property_analysis, price_adjustment
 from realty_signal.services import complex_identity, listing_price_history, parcel_registry
 from realty_signal.services.listing_inventory import DIRECTIONS, SALE_KINDS, ad_identity, source_id
 
@@ -124,7 +125,7 @@ def _provider_id(row):
     return None
 
 
-def _resolve(row, previous, book):
+def _resolve_primary(row, previous, book):
     """Resolve each provider complex independently, even when names coincide."""
     ambiguous = {"identity_status": "ambiguous"}
     if row.get("_parcel_conflict"):
@@ -242,6 +243,117 @@ def _resolve(row, previous, book):
             "price_only": True}
 
 
+def _range_index(book, registry):
+    """Transient lookup. Never persist provider identifiers or per-user values in the book."""
+    index = defaultdict(set)
+    for seq, home in book["by_seq"].items():
+        dong, token = home.get("trade_dong"), home.get("parcel_key")
+        if not dong or not token or home.get("apt_seq") != seq:
+            continue
+        name = complex_identity.comparison_name(home["단지명"])
+        index[dong, name].add(seq)
+        record = registry.get(token)
+        if record:
+            index[dong, complex_identity.comparison_name(record[1])].add(seq)
+    return index
+
+
+def _range_candidate(row, previous, book, primary, indexes):
+    """Alternative address evidence can justify a labelled range only, never an observed price."""
+    if (not _provider_id(row) or not row.get("동") or row.get("동출처") == "직접 입력"
+            or row.get("지역식별상태") != "matched" or quote_check.ambiguous_identity(previous)
+            or any(row.get(k) for k in ("source_conflict", "_parcel_conflict", "location_conflict",
+                                        "refresh_due", "refresh_failed", "degraded", "preserved", "stale"))
+            or not current_summary(book) or book.get("code") != row.get("지역코드")
+            or book.get("book_version") != complex_identity.BOOK_VERSION
+            or primary.get("identity_reason") in {"name_id_conflict", "provider_conflict", "parcel_unresolved"}
+            or row.get("_parcel_key") in (book.get("road_parcels") or {})):
+        return None
+    token, dong = row.get("_parcel_key"), row["동"]
+    name = complex_identity.comparison_name(row["단지명"])
+    if len(name) < 4 or _canon(row["단지명"]) in book.get("ambiguous_names", {}):
+        return None
+    stamp, registry = parcel_registry.index()
+    if not stamp or not 0 <= (parcel_registry.today_kst() - stamp).days <= 90:
+        return None
+    if "names" not in indexes:
+        indexes["names"] = _range_index(book, registry)
+    choices = indexes["names"].get((dong, name), ())
+    seq = book["parcels"].get(token)
+    # An exact public parcel plus matching phase, registry and area signature
+    # can resolve e.g. phase numbers repeated inside the transaction name.
+    alias = False
+    if not choices and seq and registry.get(token):
+        alias = complex_identity.parcel_alias(row["단지명"], registry[token][1], dong)
+        if alias:
+            choices = {seq}
+    if len(choices) != 1:
+        return None
+    seq = next(iter(choices))
+    home = book["by_seq"][seq]
+    lot, parcels = home["parcel_key"], book["parcels"]
+    if (home.get("trade_dong") != dong or (alias and not complex_identity.parcel_alias(
+            row["단지명"], home["단지명"], dong))):
+        return None
+    if (parcels.get(lot) != seq or (token in parcels and parcels[token] != seq)
+            or (previous or {}).get("apt_seq") not in (None, seq)
+            or book["homes"].get(_canon(row["단지명"])) not in (None, seq)
+            or (not alias and not complex_identity.compatible_phases(row["단지명"], home["단지명"]))):
+        return None
+    official = registry.get(lot)
+    listed = registry.get(token)
+    if listed and official and listed[0] != official[0]:
+        return None
+    record = listed or official
+    sales = [(r["area100"], r["준공연도"]) for block in home["평형별"]
+             for r in block["비교거래"]["층별표본"]]
+    sales.extend((t[4], t[3]) for t in home.get("older_sales", ()))
+    years = {year for _, year in sales}
+    areas = {area for area, _ in sales}
+    size = area_hundredths(row["ref"]["전용면적"])
+    overlap = areas.intersection(row.get("_observed_sizes", ()))
+    exact = name == complex_identity.comparison_name(home["단지명"])
+    # With just one observed size require both public sources to agree
+    # on the full name, vintage, and an exact size with repeated sales.
+    registry_only = len(overlap) < 2
+    if registry_only and not (exact and len(name) >= 6 and official and size in overlap
+                              and sum(a == size for a, _ in sales) >= 3):
+        return None
+    if len(years) != 1 or None in years:
+        return None
+    if size not in areas and not (exact and (len(overlap) >= 3 or official) and
+                                  any(price_adjustment._close_area(size, a) for a in areas)):
+        return None
+    if record and (years != {int(record[2][:4])} or (not alias and complex_identity.comparison_name(record[1]) != name)):
+        return None
+    if token and token != lot and not record:
+        return None
+    if not exact and (not official or (token != lot and not complex_identity.compatible_names(
+            row["단지명"], home["단지명"]))):
+        return None
+    return {**home, "schema_version": book["schema_version"], "through_month": book["through_month"],
+            "district_code": book["code"], "available_months": book["available_months"],
+            "history_months": book["history_months"], "price_only": True, "range_only": True,
+            "identity_status": "single_observed", "match_method": "area_signature",
+            "registry_only": registry_only,
+            "alternative_address": "missing" if not token else "different" if token != lot else "alias",
+            "verified_seq": False, "exact_name": False}
+
+
+def _resolve(row, previous, book, indexes=None):
+    primary = _resolve_primary(row, previous, book)
+    if (primary and row.get("_observed_sizes") and not primary.get("verified_seq")
+            and (primary.get("range_only") or primary.get("status") == "no_exact_trade"
+                 or quote_check.ambiguous_identity(primary))):
+        try:
+            alternate = _range_candidate(row, previous, book, primary, indexes if indexes is not None else {})
+            if alternate:
+                return {**primary, "_range_candidate": alternate}
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError, OSError):
+            pass
+    return primary
+
+
 def _cached_details(rows):
     """Load each district once and release unrelated complexes before reading the next."""
     ttl = quote_check.MAX_SOURCE_AGE_DAYS * 86400
@@ -264,9 +376,10 @@ def _cached_details(rows):
             book = db.kv_get_many([key], max_age=ttl).get(key)
         except Exception:
             book = None
+        indexes = {}
         for row in group:
             try:
-                result[id(row)] = _resolve(row, details.get(_cache_key(row)), book)
+                result[id(row)] = _resolve(row, details.get(_cache_key(row)), book, indexes)
             except (AttributeError, KeyError, TypeError, ValueError):
                 # A malformed index entry cannot invalidate unrelated districts.
                 result[id(row)] = None
