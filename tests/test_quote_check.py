@@ -82,6 +82,7 @@ def test_comparison_reference_requires_current_single_identified_trade_sample(mo
         (_detail(asof=(today_kst() - timedelta(days=8)).isoformat()), False),
         (_detail(asof=(today_kst() + timedelta(days=1)).isoformat()), False),
         ({**_detail(), "degraded": True}, False),
+        ({**_detail(), "exact_name": False}, False),
         ({**_detail(), "status": "stale"}, False),
     ]:
         monkeypatch.setattr(api, "complex_detail", lambda *_: detail)

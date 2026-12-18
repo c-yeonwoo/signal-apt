@@ -1117,8 +1117,8 @@ def put_complex_batch(updates: dict, *, samples: dict | None = None) -> None:
         c.close()
 
 
-def kv_get_many(keys: list[str], *, max_age: int) -> dict:
-    """Bounded batch reads; absent, expired or malformed cache entries are omitted."""
+def kv_get_many(keys: list[str], *, max_age: int, keep_identity_holds: bool = False) -> dict:
+    """Expired prices are never returned. Optionally preserve only known identity conflicts."""
     keys = list(dict.fromkeys(keys))
     if not keys:
         return {}
@@ -1133,12 +1133,18 @@ def kv_get_many(keys: list[str], *, max_age: int) -> dict:
                     age = now - float(ts)
                 except (ValueError, TypeError, OverflowError):
                     continue
-                if not 0 <= age <= max_age:
+                conflict_only = keep_identity_holds and key.startswith("complex:") and age > max_age
+                if not conflict_only and not 0 <= age <= max_age:
                     continue
                 try:
-                    out[key] = json.loads(value)
+                    data = json.loads(value)
                 except (ValueError, TypeError):
                     continue
+                if conflict_only:
+                    if isinstance(data, dict) and "ambiguous" in (data.get("status"), data.get("identity_status")):
+                        out[key] = {"identity_status": "ambiguous"}
+                else:
+                    out[key] = data
     finally:
         c.close()
     return out

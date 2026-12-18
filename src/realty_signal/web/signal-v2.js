@@ -118,10 +118,15 @@
         diff > 0 ? `비슷한 조건의 최근 거래보다 ${diff.toLocaleString('ko-KR',{maximumFractionDigits:1})}% 높아요` : '비슷한 조건의 최근 거래와 비슷해요';
       return `<b>${esc(verdict)}</b>`;
     }
-    const loading = (failures || []).includes('trade_cache_unavailable');
-    return `<b>${loading ? '같은 면적 실거래를 확인하고 있어요' : '가격 비교에 필요한 거래가 부족해요'}</b>
-      <p class="v2-muted">${esc(loading ? '처음 조회한 단지는 공식 거래 자료를 확인한 뒤 결과를 갱신합니다.' : price?.['이유'] || '같은 단지·면적의 최근 거래가 확인되지 않았습니다.')}</p>
-      ${loading ? '<button type="button" class="btn" id="v2RefreshTrades">실거래 다시 확인</button><p id="v2RefreshTradesStatus" class="v2-muted" role="status"></p>' : ''}`;
+    const refreshable = (failures || []).includes('trade_cache_unavailable');
+    const checked = price?.evidence_status;
+    const identityHeld = ['ambiguous','locality_mismatch','no_exact_trade'].includes(checked);
+    const heading = identityHeld ? '같은 단지의 거래인지 확인이 필요해요'
+      : refreshable && !checked ? '같은 면적 실거래를 확인하고 있어요' : '가격 비교에 필요한 거래가 부족해요';
+    const reason = refreshable && !checked ? '공식 거래 자료를 확인한 뒤 결과를 갱신합니다.'
+      : price?.['이유'] || '같은 단지·면적의 최근 거래가 확인되지 않았습니다.';
+    return `<b>${esc(heading)}</b><p class="v2-muted">${esc(reason)}</p>
+      ${refreshable ? '<button type="button" class="btn" id="v2RefreshTrades">실거래 다시 확인</button><p id="v2RefreshTradesStatus" class="v2-muted" role="status"></p>' : ''}`;
   }
 
   function listingTradeSampleReady(price) {
@@ -743,7 +748,9 @@
         };
         refreshTrades.onclick = refresh;
         const attemptKey = `${key}|${item.collected_at || ''}`;
-        if (!item.stale && !tradeEnrichmentAttempted.has(attemptKey)) {
+        if (!item.stale && !report.price?.evidence_status && !tradeEnrichmentAttempted.has(attemptKey)) {
+          if (tradeEnrichmentAttempted.size >= 128)
+            tradeEnrichmentAttempted.delete(tradeEnrichmentAttempted.values().next().value);
           tradeEnrichmentAttempted.add(attemptKey);
           refresh();
         }

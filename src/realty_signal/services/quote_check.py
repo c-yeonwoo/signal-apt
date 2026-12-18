@@ -105,6 +105,10 @@ def price_screen(price: dict, listing: dict) -> dict | None:
     return {"candidate": True, "reasons": reasons} if reasons else None
 
 
+def ambiguous_identity(detail) -> bool:
+    return isinstance(detail, dict) and "ambiguous" in (detail.get("status"), detail.get("identity_status"))
+
+
 def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | None = None,
            samples: list[dict] | None = None) -> dict:
     """표본 3건 미만·오래된/불명확한 근거는 비교 수치 없이 보류한다."""
@@ -124,15 +128,19 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
                 "호가차액": None, "호가차이율": None, "표본수": 0}
 
     from realty_signal.ingest.complex import SCHEMA_VERSION
+    if ambiguous_identity(detail):
+        return {**hold("같은 이름에 여러 단지나 주소가 있어 거래를 합치지 않았습니다."),
+                "evidence_status": "ambiguous"}
     if detail.get("through_month") and detail["through_month"] != today_kst().strftime("%Y-%m"):
         return hold("이번 달 실거래가 갱신되면 비교할 수 있습니다.")
     if detail.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
         return hold("거래유형을 구분한 최신 실거래를 다시 확인해 주세요.")
     if detail.get("status") == "no_exact_trade":
-        return hold("최근 6개월 자료에서 같은 단지로 확인된 거래를 찾지 못했습니다.")
+        return {**hold("최근 6개월 자료에서 같은 단지로 확인된 거래를 찾지 못했습니다."),
+                "evidence_status": "no_exact_trade"}
     if detail.get("status") == "unavailable":
         return hold("이 단지의 실거래 자료가 아직 준비되지 않았습니다.")
-    if detail.get("status") in {"failed", "ambiguous", "stale"} or detail.get("degraded"):
+    if detail.get("status") in {"failed", "stale"} or detail.get("degraded"):
         return hold("단지 실거래 원천이 지연되거나 식별이 불명확합니다.")
     if detail.get("exact_name") is False:
         return hold("단지명이 정확히 일치하지 않아 실거래를 연결하지 않았습니다.")
@@ -219,9 +227,10 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
                 "price_kind": "non_sale_price"}
     if listing.get("source_conflict") or listing.get("region_identity_status") == "held":
         return held("매물의 단지·지역·면적 식별을 먼저 확인해야 합니다.")
-    if (listing.get("dong") and detail.get("trade_dong")
+    if (not ambiguous_identity(detail) and listing.get("dong") and detail.get("trade_dong")
             and not _same_locality(listing["dong"], detail["trade_dong"])):
-        return held("매물과 실거래의 읍·면·동이 달라 가격을 연결하지 않았습니다.")
+        return {**held("매물과 실거래의 읍·면·동이 달라 가격을 연결하지 않았습니다."),
+                "evidence_status": "locality_mismatch"}
     if listing.get("stale"):
         return held("지난 수집 호가입니다. 현재 호가를 확인한 뒤 비교하세요.")
     try:
@@ -236,4 +245,6 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
         result = assess(detail, asking=asking, exclusive_m2=area, floor=floor, samples=samples)
     except (ValueError, TypeError, KeyError, OverflowError, AttributeError):
         return held("비교거래 자료의 형식을 확인할 수 없습니다. 리포트에서 자료를 다시 확인하세요.")
+    if detail.get("price_only"):
+        result.setdefault("evidence_status", "district_checked")
     return {**result, **meta}

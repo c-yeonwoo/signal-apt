@@ -342,6 +342,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         data.subject.source_conflict=true;
         data.price={상태:'보류',이유:'원천 정보 충돌'};
       }
+      if(url.pathname==='/api/v2/listings/report' && url.searchParams.get('key')==='일반매물:ambiguous-cache'){
+        data.partial_failures=['trade_cache_unavailable'];
+        data.price={상태:'보류',이유:'같은 이름에 여러 단지나 주소가 있어 거래를 합치지 않았습니다.',evidence_status:'ambiguous'};
+      }
       if(url.pathname==='/api/v2/listings/report' && url.searchParams.get('key')==='일반매물:trade-missing' && !tradeEnriched)
         data.partial_failures=['trade_cache_unavailable'];
       if(url.pathname==='/api/v2/listings/report') {
@@ -2346,6 +2350,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.evaluate(()=>SignalV2.openListing('일반매물:profile-fail'));
     await page.locator('#v2ReportBody').getByText(/내 예산 정보를 지금 불러오지 못했어요/).waitFor();
     assert.match(await page.locator('#lrPrice').textContent(),/가격 비교에 필요한 거래가 부족해요/);
+    await page.evaluate(()=>SignalV2.openListing('일반매물:ambiguous-cache'));
+    await page.locator('#v2RefreshTrades').waitFor();
+    assert.match(await page.locator('#lrPrice').textContent(),/여러 단지나 주소/);
+    assert.doesNotMatch(await page.locator('#lrPrice').textContent(),/확인하고 있어요/);
+    assert.equal(await page.locator('#v2RefreshTrades').isEnabled(),true);
+    assert.equal(calls.filter(path=>path==='/api/v2/listings/report-enrich').length,0);
     await page.evaluate(()=>SignalV2.openListing('일반매물:trade-missing',true));
     await page.waitForFunction(()=>!document.querySelector('#v2RefreshTrades'));
     assert.equal(calls.filter(path=>path==='/api/v2/listings/report-enrich').length,1);
