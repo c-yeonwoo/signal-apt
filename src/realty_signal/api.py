@@ -4265,6 +4265,10 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                              "max_pages": general_refresh.get("max_pages"),
                              "interrupted_regions": len(general_refresh.get("interrupted_regions") or []),
                              "fresh_count": general_refresh.get("fresh_count")}
+            from realty_signal.services.complex_prefetch import history_status
+            history = history_status(public_rows)
+            if history:
+                general_scope["history"] = history
             extra = general_refresh.get("buy_only_regions")
             if isinstance(extra, list) and extra:
                 general_scope["buy_only_regions"] = len(extra)

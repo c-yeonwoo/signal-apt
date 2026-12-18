@@ -358,9 +358,14 @@ def test_owner_region_and_coded_complex_expand_to_other_asks_only_for_owner(tmp_
     monkeypatch.setattr(hanbang, "fetch_region_with_status", fetch)
     assert api.hanbang_refresh({})["count"] == 2
     assert not api._hanbang_stale()
+    from realty_signal.services import complex_prefetch
+    history = {"eligible": 2, "new_districts": 0, "pause": "daily_limit"}
+    monkeypatch.setattr(complex_prefetch, "history_status", lambda rows: history)
     rows = owner.get("/api/listings/all?types=일반매물&view=card").json()
     assert {row["지역"] for row in rows["listings"]} == {"노원구", "강남구"}
     assert rows["meta"]["general_scope"]["fresh_count"] == 2
+    assert rows["meta"]["general_scope"]["history"] == history
+    assert guest.get("/api/listings/all?types=일반매물&view=card").json()["meta"]["general_scope"] is None
     version = owner.get("/api/listings/sale-version")
     assert "no-store" in version.headers["cache-control"]
     assert version.json()["version"] == rows["meta"]["sale_version"]

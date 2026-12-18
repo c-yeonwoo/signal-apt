@@ -1689,4 +1689,9 @@ test('long history shows size conversion, age, band width and separate registry 
   const row={source:'hanbang',유형:'일반매물',지역코드:'11350',price_comparison:p};
   assert.match(ctx.listingPriceCoverage([row,{...row,price_comparison:{registry:p.registry}}]),
     /2건 중 1건\(50.00%\).*24개월 조회 1개 지역.*1년 초과 이력 사용 1건.*대조 일치 2건/);
+  const history={eligible:2,new_districts:4,pause:'daily_limit'};
+  assert.match(ctx.listingPriceCoverage([row,row],history),
+    /24개월 조회 1개 지역 · 1곳 추가 이력 대기 .*자동 수집 한도.*신설 4곳/);
+  assert.doesNotMatch(ctx.listingPriceCoverage([row],{...history,eligible:1}),/대기|한도/);
+  assert.doesNotMatch(ctx.listingPriceCoverage([row],{...history,pause:'sensitive'}),/sensitive|한도/);
 });

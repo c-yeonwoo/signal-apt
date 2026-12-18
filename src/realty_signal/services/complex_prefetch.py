@@ -2,6 +2,7 @@
 from collections import defaultdict
 import logging
 import os
+import sqlite3
 import time
 
 from realty_signal import config, db
@@ -80,7 +81,7 @@ def _prepare_listing_prices(listed, key, months):
     """Keep recent comparisons live even if historical backfill cannot finish."""
     from realty_signal.services.cycle_volume import FIRST_CONTRACT_MONTH
     completed = 0
-    blocked = False
+    cache_only = transaction_source.prefetch_pause(key) == "daily_limit"
     for code in listed:
         cache_key = cx.listing_prices_key(code)
         cached = db.kv_get(cache_key, max_age=DISTRICT_REFRESH_SECONDS)
@@ -94,28 +95,39 @@ def _prepare_listing_prices(listed, key, months):
                 and isinstance(cached.get("by_seq"), dict)):
             completed += 1
             continue
-        if blocked or transaction_source.quota_blocked(key) or not transaction_source.room_for_prefetch():
-            blocked = True
-            continue
+        if not transaction_source.room_for_prefetch():
+            break
+        # Hitting the upstream limit for one month must not discard complete,
+        # unexpired monthly archives for the remaining districts.
+        cache_only = cache_only or transaction_source.quota_blocked(key)
+        mode = {"cache_only": True} if cache_only else {}
         try:
             primary = wanted[:complex_identity.PRIMARY_MONTHS]
-            sales = cx._items_parallel(cx._TRADE, code, key, primary, background=True)
+            sales = cx._items_parallel(cx._TRADE, code, key, primary, background=True, **mode)
             if len(wanted) > len(primary):
                 try:
-                    sales += cx._items_parallel(cx._TRADE, code, key, wanted[len(primary):], background=True)
+                    sales += cx._items_parallel(cx._TRADE, code, key, wanted[len(primary):], background=True, **mode)
                 except cx.SourceUnavailable as exc:
-                    if str(exc) in {"prefetch_storage", "prefetch_quota", "quota_exhausted"}:
-                        blocked = True
+                    if str(exc) == "prefetch_storage":
+                        break
+                    if str(exc) in {"prefetch_quota", "quota_exhausted"}:
+                        cache_only = True
+                    if (cache_only and cx.current_summary(cached)
+                            and cached.get("book_version") == complex_identity.BOOK_VERSION
+                            and cached.get("code") == code and cached.get("by_seq")):
+                        continue
                     wanted = primary
             book = complex_identity.build_book(code, sales, wanted)
             if not book["by_seq"] and cached and (cached.get("by_seq") or cached.get("homes")):
                 continue
         except cx.SourceUnavailable as exc:
-            if str(exc) in {"prefetch_storage", "prefetch_quota", "quota_exhausted"}:
-                blocked = True
+            if str(exc) == "prefetch_storage":
+                break
+            if str(exc) in {"prefetch_quota", "quota_exhausted"}:
+                cache_only = True
             continue
         try:
-            parcel_registry.enrich(book, sales, listed[code], key)
+            parcel_registry.enrich(book, sales, listed[code], key, limit=0 if cache_only else 3)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             pass  # A missing official cross-check cannot invalidate independent recent prices.
         if transaction_months(1)[0] != months[0] or not transaction_source.room_for_prefetch():
@@ -123,6 +135,26 @@ def _prepare_listing_prices(listed, key, months):
         db.kv_set(cache_key, book)
         completed += int(len(wanted) == requested)
     return completed
+
+
+def history_status(rows):
+    """Current inventory only, with no district names, keys or raw counters."""
+    from realty_signal.services.cycle_volume import FIRST_CONTRACT_MONTH
+    codes = {code for r in rows if r.get("source") == "hanbang" and r.get("유형") == "일반매물"
+             and r.get("지역식별상태") == "matched" and not r.get("stale") and not r.get("source_conflict")
+             and isinstance(code := r.get("지역코드"), str) and len(code) == 5 and code.isdigit()}
+    if not codes:
+        return None
+    start = transaction_months(complex_identity.HISTORY_MONTHS)[-1]
+    eligible = sum(FIRST_CONTRACT_MONTH.get(code, "") <= start for code in codes)
+    result = {"eligible": eligible, "new_districts": len(codes) - eligible}
+    try:
+        reason = transaction_source.prefetch_pause(config.public_data_key())
+        if reason:
+            result["pause"] = reason
+    except (OSError, TypeError, ValueError, sqlite3.Error):
+        pass
+    return result
 
 
 def prices_key(code, area, month):

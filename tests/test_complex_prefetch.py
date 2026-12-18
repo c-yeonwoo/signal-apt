@@ -293,3 +293,44 @@ def test_history_limit_keeps_recent_months_and_retries_supplement(monkeypatch):
     assert db.kv_get(cx.listing_prices_key("11350"))["available_months"] == 12
     assert warm.run()["ok"] and warm.run()["ok"] and len(calls) == 4
     assert db.kv_get(cx.listing_prices_key("11350"))["available_months"] == 24
+
+
+def test_exhausted_allowance_still_uses_later_complete_archives_without_network(monkeypatch):
+    from hashlib import sha256
+    _setup(monkeypatch)
+    months = warm.transaction_months(24)
+    monkeypatch.setattr(warm, "_targets", lambda: {})
+    monkeypatch.setattr(warm, "_listed_districts", lambda: {"11680": ["미수집"], "11350": ["주공1"]})
+    calls = []
+    def forbidden(*args, **kwargs):
+        raise AssertionError("cache-only lookup attempted a network call")
+    monkeypatch.setattr(source.urllib.request, "urlopen", forbidden)
+    monkeypatch.setattr(source, "_claim_request", forbidden)
+    monkeypatch.setattr(warm.parcel_registry, "enrich", lambda *a, limit: calls.append(limit))
+    db.kv_set(source._quota_key("key").replace(":blocked:", ":prefetch:"), source.PREFETCH_DAILY_LIMIT)
+    assert source.prefetch_pause("key") == "daily_limit"
+    for ym in months:
+        identity = sha256(f"{source.SCHEMA_VERSION}:{cx._TRADE}:11350:{ym}".encode()).hexdigest()
+        rows = [ET.tostring(_row("주공1"), encoding="unicode")] if ym == months[1] else []
+        db.kv_set("molit:z1:" + identity, source._pack({
+            "valid_until": time.time()+60, "status": "ok", "observed_month": ym,
+            "schema_version": source.SCHEMA_VERSION, "items": rows, "cancelled": 0, "api_total": len(rows)}))
+    assert not warm.run()["ok"]
+    assert db.kv_get(cx.listing_prices_key("11680")) is None
+    assert db.kv_get(cx.listing_prices_key("11350"))["available_months"] == 24
+    assert calls == [0] and db.kv_get("health:listing_prices")["pending"] == 1
+    db.kv_set("molit:z1:" + identity, {"valid_until": time.time()-1})
+    assert source.fetch_items(cx._TRADE, "11350", "key", ym, cache_only=True)["error"] == "cache_miss"
+
+
+def test_history_status_separates_new_districts_and_omits_private_details(monkeypatch):
+    _setup(monkeypatch)
+    monkeypatch.setattr(warm, "transaction_months", lambda n: ["202612", "202501"])
+    monkeypatch.setenv("MOLIT_DAILY_REQUEST_LIMIT", "4")
+    db.kv_set(source._quota_key("key").replace(":blocked:", ":calls:"), 2)
+    row = {"source": "hanbang", "유형": "일반매물", "지역식별상태": "matched", "지역코드": "11350"}
+    assert warm.history_status([row, row, {**row,"지역코드":"41593"}, {**row,"지역코드":"11680","stale":True}]) == {
+        "eligible": 1, "new_districts": 1, "pause": "daily_limit"}
+    assert warm.history_status([{**row,"source":"baroezip"}]) is None
+    monkeypatch.setattr(source, "room_for_prefetch", lambda: False)
+    assert warm.history_status([row])["pause"] == "storage"
