@@ -142,6 +142,7 @@ def complex_detail(region: str, name: str):
                 and (sample.get("건수") or 0) >= 3 and (sample.get("중앙값") or 0) > 0)
 
     if (detail.get("identity_status") == "single_observed" and not detail.get("degraded")
+            and detail.get("exact_name") is not False
             and detail.get("status") in (None, "ready", "ok") and detail.get("평형별")):
         return {**detail, "평형별": [{**p, "reference_ready": usable(p)} for p in detail["평형별"]]}
     return detail

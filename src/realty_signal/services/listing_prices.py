@@ -91,8 +91,14 @@ def _cache_key(row):
 
 def _cached_details(keys):
     ttl = quote_check.MAX_SOURCE_AGE_DAYS * 86400
-    details = db.kv_get_many(sorted(keys), max_age=ttl)
-    missing = [key for key in keys if not current_summary(details.get(key))]
+    details = db.kv_get_many(sorted(keys), max_age=ttl, keep_identity_holds=True)
+    missing = []
+    for key in keys:
+        previous = details.get(key)
+        if quote_check.ambiguous_identity(previous):
+            details[key] = {"identity_status": "ambiguous"}
+        elif not current_summary(previous):
+            missing.append(key)
     if not missing:
         return details
     try:
@@ -104,10 +110,6 @@ def _cached_details(keys):
         _, code, name = key.split(":", 2)
         book = books.get(listing_prices_key(code))
         if not current_summary(book) or book.get("code") != code or not isinstance(book.get("homes"), dict):
-            continue
-        previous = details.get(key)
-        if isinstance(previous, dict) and (previous.get("identity_status") == "ambiguous"
-                                           or previous.get("status") == "ambiguous"):
             continue
         canonical = _canon(name)
         if canonical and canonical not in book["homes"]:
@@ -134,7 +136,7 @@ def cached_price_detail(row):
         detail = _cached_details([key]).get(key)
     except Exception:
         return None
-    return detail if current_summary(detail) else None
+    return detail if current_summary(detail) or quote_check.ambiguous_identity(detail) else None
 
 
 def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[dict]:
@@ -151,7 +153,7 @@ def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[d
             out.append(row)
             continue
         detail = details.get(_cache_key(row))
-        if not current_summary(detail):
+        if not current_summary(detail) and not quote_check.ambiguous_identity(detail):
             detail = {"status": "unavailable"}
         comparison = quote_check.assess_listing(detail, property_analysis.snapshot(row))
         out.append({**row, "price_comparison": comparison})

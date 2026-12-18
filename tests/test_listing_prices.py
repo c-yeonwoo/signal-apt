@@ -437,3 +437,27 @@ def test_checked_district_without_exact_home_is_distinct_from_no_source():
     assert property_analysis.build(source, {"status":"unavailable"})["price"] == price
     db.kv_set(cx.listing_prices_key("11350"), {**book, "through_month":"2001-01"})
     assert "준비되지" in listing_prices.attach([source])[0]["price_comparison"]["이유"]
+
+
+@pytest.mark.parametrize("age", [0, 8 * 86400])
+def test_legacy_ambiguous_detail_vetoes_shorter_snapshot_without_reusing_prices(age):
+    from contextlib import closing
+    from realty_signal.ingest import complex as cx
+    source = row()
+    key = "complex:11350:비교단지"
+    previous = {**detail(), "schema_version":6, "identity_status":"ambiguous", "status":"ambiguous"}
+    db.kv_set(key, previous)
+    if age:
+        with closing(db.conn()) as c, c:
+            c.execute("UPDATE kv SET ts=? WHERE k=?", (time.time()-age, key))
+        assert db.kv_get_many([key], max_age=86400) == {}
+        assert db.kv_get_many([key], max_age=86400, keep_identity_holds=True) == {
+            key: {"identity_status":"ambiguous"}}
+    db.kv_set(cx.listing_prices_key("11350"), {**detail(), "code":"11350",
+              "homes":{"비교단지":{**detail(), "단지명":"비교단지"}}})
+    card = listing_prices.attach([source])[0]["price_comparison"]
+    report = property_analysis.build(source, {**previous, "status":"stale", "degraded":True})
+    assert card == report["price"] and card["evidence_status"] == "ambiguous"
+    assert not report["trades"] and not card["중앙값"] and "여러 단지" in card["이유"]
+    db.kv_set(key, detail())
+    assert listing_prices.attach([source])[0]["price_comparison"]["상태"] == "관측비교"
