@@ -236,3 +236,39 @@ def test_hold_summary_names_identity_and_price_conflict():
     falling = sa.build(_kb((-0.15,) * 4), _row(), SignalConfig(),
                        asof=date(2026, 9, 28), today=date(2026, 9, 28))
     assert "가격 하락" in falling["summary"]
+
+
+def test_watch_detail_uses_consecutive_weeks_and_never_promotes_watch():
+    def build(change, prior=None, ratio=None, gap=False, today=date(2026, 9, 28), js=180):
+        kb = _kb((change,) * 4)
+        kb.long.loc[kb.long.metric == "buyer_superiority", "value"] = 45
+        kb.long.loc[kb.long.metric == "jeonse_supply", "value"] = js
+        if prior is not None:
+            day = "2026-08-24" if gap else "2026-08-31"
+            kb.long.loc[len(kb.long)] = [pd.Timestamp(day), "중구", "sale_change", prior]
+        return sa.build(kb, {**_row("WATCH"), "매수우위지수": 45, "전세수급": js,
+                             "거래량비": ratio}, SignalConfig(), asof=date(2026, 9, 28), today=today)
+
+    for assessment, code in [
+        (build(.18), "near"), (build(.19998), "near"), (build(.1799), "neutral"),
+        (build(.19, js=150), "neutral"), (build(.14, prior=.4), "cooling"),
+        (build(.14, prior=.4, gap=True), "neutral"), (build(-.20), "decline"),
+        (build(-.01, ratio=.8), "decline"), (build(-.01, ratio=.81), "neutral"),
+        (build(-.01), "neutral"), (build(.15, ratio=.6), "neutral"),
+    ]:
+        assert assessment["watch_detail"]["code"] == code
+        assert assessment["watch_detail"]["reason"]
+        assert assessment["raw_grade"] == "WATCH" and assessment["display_grade"] == "관망"
+        ref = sa.listing_reference({**assessment, "display_signal": "WATCH"}, assessment["asof"])
+        assert ref["watch_code"] == code and ref["grade"] == "WATCH" and not ref["previous"]
+    boundary = build(.19998)
+    assert not boundary["reasons"][2]["passing"] and boundary["buy_rule"]["passed"] == 1
+    assert "0.0001%p 미만" in boundary["watch_detail"]["reason"]
+    expired = build(.19, today=date(2026, 10, 26))
+    assert "watch_detail" not in expired
+    assert "watch_detail" not in sa.build(_kb(), _row(), SignalConfig(),
+                                           asof=date(2026, 9, 28), today=date(2026, 9, 28))
+    issued = {**build(.19), "grade": "WATCH"}
+    label = {**expired, "display_signal": "HELD", "last_published": issued}
+    assert sa.listing_reference(label, expired["asof"])["watch_code"] == "near"
+    assert sa.listing_reference({**label, "risk_flags": ["market_inputs_missing"]}, expired["asof"]) is None

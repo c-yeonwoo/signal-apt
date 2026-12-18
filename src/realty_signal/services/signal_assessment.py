@@ -38,8 +38,7 @@ def _hash(value: object) -> str:
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
-def _last_four(kb: KBWeekly, region: str, asof: date) -> tuple[list[dict], bool]:
-    series = kb.series(region, "sale_change")
+def _last_four(series: pd.Series, asof: date) -> tuple[list[dict], bool]:
     if series.empty:
         return [], False
     series = series[series.index <= pd.Timestamp(asof)].tail(4)
@@ -48,6 +47,43 @@ def _last_four(kb: KBWeekly, region: str, asof: date) -> tuple[list[dict], bool]
         return items, False
     days = [pd.Timestamp(item["date"]) for item in items]
     return items, days[-1].date() == asof and all((b - a).days == 7 for a, b in zip(days, days[1:]))
+
+
+def _watch_detail(sales, inputs, asof, config, volume_ratio) -> dict:
+    """Explain WATCH using unrounded KB observations. This never grants a buy vote."""
+    end = pd.Timestamp(asof)
+    current = float(sales.loc[:end].tail(4).mean())
+    js, bs = (float(inputs[key].loc[end]) for key in ("jeonse_supply", "buyer_superiority"))
+    votes = int(js >= config.jeonse_crunch) + int(bs >= config.buyeridx_strong) + int(current >= config.momentum_up)
+    price = f"매매가격이 최근 4주 동안 주당 평균 {abs(current):.3f}%"
+    if current <= config.momentum_down:
+        return {"code": "decline", "label": "하락 경계",
+                "reason": f"{price} 내렸어요. 하락 기준은 주당 {abs(config.momentum_down):g}%예요."}
+    if current < 0 and volume_ratio is not None and 0 <= volume_ratio <= .8:
+        return {"code": "decline", "label": "하락 경계",
+                "reason": f"{price} 내렸어요. 최근 3개월 월평균 거래량은 직전 12개월의 {volume_ratio:.2f}배예요."}
+    # Proximity is limited to one missing vote, never two near misses.
+    if votes == 1 and 0 <= current < config.momentum_up and current >= config.momentum_up - .02 - 1e-12:
+        gap = config.momentum_up - current
+        distance = "0.0001%p 미만" if gap < .0001 else f"{gap:.4f}%p"
+        driver = "전세수급" if js >= config.jeonse_crunch else "매수심리"
+        return {"code": "near", "label": "매수 근접",
+                "reason": f"{driver} 조건만 충족했어요. 최근 4주 매매가격의 주당 평균 상승률은 "
+                          f"기준 +{config.momentum_up:g}%까지 {distance} 남았어요."}
+    prior = end - pd.Timedelta(days=7)
+    window = sales.loc[:end].tail(5)
+    if (current > 0 and votes < 2 and len(window) == 5
+            and window.index.equals(pd.date_range(end=end, periods=5, freq="7D"))
+            and all(prior in series.index for series in inputs.values())):
+        prev = float(window.iloc[:4].mean())
+        prev_votes = (int(inputs["jeonse_supply"].loc[prior] >= config.jeonse_crunch)
+                      + int(inputs["buyer_superiority"].loc[prior] >= config.buyeridx_strong)
+                      + int(prev >= config.momentum_up))
+        if prev_votes >= 2 and prev > current:
+            return {"code": "cooling", "label": "상승세 둔화",
+                    "reason": f"지난주에는 매수 조건 {prev_votes}개를 충족했어요. 4주 평균 상승률이 주당 {prev:.3f}%에서 {current:.3f}%로 낮아졌어요."}
+    return {"code": "neutral", "label": "중립 관망",
+            "reason": f"매수 조건 3개 중 {votes}개를 충족했어요. 최근 4주 매매가격 변동률은 주당 평균 {current:+.3f}%예요."}
 
 
 def _metric(reason_id: str, label: str, value: float | None, unit: str,
@@ -94,7 +130,8 @@ def build(kb: KBWeekly, row: dict, config: SignalConfig, *,
     ambiguous = parent_conflict or (collision_sensitive and not kb.identity_verified)
     region_id = (f"ambiguous:{region}" if ambiguous else
                  f"kb:{code}" if code and kb.identity_verified else f"unverified:{region}")
-    weeks, complete = _last_four(kb, region, asof)
+    sales = kb.series(region, "sale_change")
+    weeks, complete = _last_four(sales, asof)
     momentum = round(sum(x["value"] for x in weeks) / 4, 4) if complete else None
     js, bs = _finite(row.get("전세수급")), _finite(row.get("매수우위지수"))
     source = row.get("수급출처")
@@ -124,6 +161,13 @@ def build(kb: KBWeekly, row: dict, config: SignalConfig, *,
         _metric("sale_momentum", "최근 4주 주간 매매변동률 평균", momentum, "%/주", config.momentum_up,
                 momentum is not None and momentum >= config.momentum_up, region),
     ]
+    # Do not print a rounded-up pass in the checklist next to a near-miss.
+    if row.get("signal") == "WATCH" and complete and input_values_match:
+        for reason, value in zip(reasons, (source_values["jeonse_supply"],
+                                           source_values["buyer_superiority"],
+                                           float(sales.loc[:pd.Timestamp(asof)].tail(4).mean()))):
+            if reason["passing"] != (value >= reason["threshold"]):
+                reason.update(value=value, passing=value >= reason["threshold"])
     for reason in reasons[:2]:
         reason["inherited"] = source != region
     if bs is not None and bs < 100:
@@ -178,6 +222,8 @@ def build(kb: KBWeekly, row: dict, config: SignalConfig, *,
                             "source_region": "전국" if factor_id == "national_rate_rising" else region,
                             "inherited": False})
     status = "held" if risk_flags else "ready"
+    watch = (_watch_detail(sales, source_series, asof, config, _finite(row.get("거래량비")))
+             if status == "ready" and raw == "WATCH" else None)
     config_hash = _hash(asdict(config))
     basis = {"version": VERSION, "guard_version": GUARD_VERSION, "region_id": region_id,
              "asof": asof.isoformat(), "config_hash": config_hash, "raw_grade": raw,
@@ -198,6 +244,7 @@ def build(kb: KBWeekly, row: dict, config: SignalConfig, *,
                      f"지역 시장 신호는 {LABELS.get(raw, '판단 보류')}입니다. "
                      "개별 매물의 적정 가격이나 미래 수익을 뜻하지 않습니다.")
     return {**basis, "assessment_id": _hash(basis), "region": region,
+            **({"watch_detail": watch} if watch else {}),
             "display_grade": LABELS.get(raw, "판단 보류") if status == "ready" else "판단 보류",
             "assessment_status": status,
             "summary": _held_summary(risk_flags, asof, today) if status == "held" else ready_summary,
@@ -250,6 +297,8 @@ def last_published(assessments: list[dict]) -> dict[str, dict]:
             result[ref] = {"assessment_id": key, "region_id": ref, "asof": asof, "grade": grade,
                            "passed_drivers": [r["reason_id"] for r in issued["reasons"]
                                               if r["role"] == "driver" and r["passing"]]}
+            if grade == "WATCH" and isinstance(issued.get("watch_detail"), dict):
+                result[ref]["watch_detail"] = issued["watch_detail"]
     finally:
         c.close()
     return result
@@ -275,7 +324,11 @@ def listing_reference(label: dict, asof: str) -> dict | None:
         return None
     if not isinstance(grade, str) or grade not in LABELS:
         return None
-    return {"region_id": ref, "asof": asof, "grade": grade, "previous": previous}
+    result = {"region_id": ref, "asof": asof, "grade": grade, "previous": previous}
+    watch = (issued if previous else label).get("watch_detail")
+    if grade == "WATCH" and isinstance(watch, dict) and watch.get("code"):
+        result["watch_code"] = watch["code"]
+    return result
 
 
 def _previous(c, region_id: str, asof: str, current_id: str) -> dict | None:

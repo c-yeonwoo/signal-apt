@@ -727,11 +727,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const row=allSignals.find(r=>r.region==='광진구');
       window.__previousDistrict={...row};
       Object.assign(row,{display_signal:'HELD',risk_flags:['source_stale'],last_published:{
-        grade:'WATCH',assessment_id:'issued',region_id:row.region_id,asof:meta.last_date}});
+        grade:'WATCH',watch_detail:{code:'cooling',reason:'주당 상승률 둔화'},assessment_id:'issued',region_id:row.region_id,asof:meta.last_date}});
       renderBriefDistricts();
     });
     assert.match(await page.locator('#districtAsOf').textContent(),/직전 발표분.*2026-09-21/);
-    assert.match(await heldDistrict.textContent(),/관망.*0.200/);
+    assert.match(await heldDistrict.textContent(),/관망.*상승세 둔화.*0.200/);
+    assert(await heldDistrict.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     assert.equal(await page.evaluate(()=>safeMarketSignal('광진구')),'HELD');
     await page.evaluate(()=>{
       allSignals=allSignals.map(row=>row.region==='광진구'?window.__previousDistrict:row);
@@ -1167,6 +1168,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#laSourceWarning').isVisible(),false);
     assert.match(await page.locator('#laSourceScope').textContent(),/한방 10곳에서 1,700건 확인 · 1곳 조회 실패 · 2곳 페이지 제한/);
     assert.match(await page.locator('#laSourceScope').textContent(),/8곳 끝까지 조회.*지역당 최대 1,080건/);
+    await page.evaluate(()=>_laApplyResponse('일반매물',{
+      listings:[],asof:'2026-09-28',meta:{private_access:true,
+        general_scope:{successful_regions:29,fresh_count:9000,buy_only_regions:17,buy_max_pages:2,
+          page_limited_regions:21,page_size:90,max_pages:12}}}));
+    const expandedScope=await page.locator('#laSourceScope').textContent();
+    assert.match(expandedScope,/한방 29곳에서 9,000건 확인.*매수 지역 추가 17곳.*최대 180건/);
+    assert.doesNotMatch(expandedScope,/1,080건/);
     assert.equal(await page.locator('#laSourceScope').isVisible(),true);
     assert(await page.locator('#laSourceScope').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=13),
       'partial collection notice must not be tiny body text');
@@ -1819,6 +1827,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const items=[sample('BUY','급매:one'),sample('STRONG_BUY','급매:two'),sample('WATCH','급매:three'),
         {...sample('BUY','급매:conflict'),source_conflict:true},
         {...sample('BUY','급매:missing'),지역신호보류사유:'market_inputs_missing'}];
+      items[2].region_signal.watch_code='near';
       _laBuyOnly=false;
       _laApplyResponse(types,{...original,listings:items});
       const before=snapshot();
@@ -1845,6 +1854,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       return {before,waiting,raw,raced,current,emptyText,scopeStatus,reset,otherMenu};
     });
     assert.equal(rollover.before.count,'2건');
+    assert.match(rollover.before.labels,/직전 관망 · 매수 근접/);
+    assert.doesNotMatch(rollover.waiting.labels,/매수 근접/);
     assert.equal(rollover.waiting.pressed,'true');
     assert.equal(rollover.otherMenu,false);
     assert.deepEqual(rollover.waiting.keys,['급매:one','급매:two']);

@@ -461,3 +461,71 @@ def test_conflicting_hanbang_page_repeat_cannot_be_used_as_one_ad(monkeypatch):
     assert status["interrupted"]
     assert {r["층"] for r in rows if r.get("source_conflict")} == {10, 14}
     assert len(rows) == 3 and not rows[1].get("source_conflict")
+
+
+def test_hanbang_scope_includes_verified_buy_without_replacing_favorites(monkeypatch):
+    from types import SimpleNamespace
+    codes = {"경기": "4100000000", "수원시": "4111000000", "수원시 장안구": "4111100000",
+             "수원시 영통구": "4111700000", "구리시": "4131000000", "군포시": "4141000000",
+             "의왕시": "4143000000", "노원구": "1135000000", "인천 중구": "2811000000"}
+    kb = SimpleNamespace(codes=codes, regions=list(codes), identity_verified=True)
+    monkeypatch.setattr(api, "_kb", lambda: kb)
+    monkeypatch.setattr(api, "_code_of", codes.get)
+    monkeypatch.setattr(api, "_timing_asof", lambda: "2026-12-14")
+    monkeypatch.setattr(api, "_scan_region_current", lambda name: True)
+    monkeypatch.setattr(api.config, "personal_listing_email", lambda: "owner@example.com")
+    monkeypatch.setattr(api.db, "user_by_email", lambda email: {"id": 7})
+    favs = {"수원시 장안구": set(), **{str(i): set() for i in range(15)}}
+    monkeypatch.setattr(api, "_hanbang_complex_targets", lambda: favs)
+    labels = {name: {"assessment_status": "ready", "display_signal": "BUY",
+                     "region_id": "kb:" + code, "asof": "2026-12-14"} for name, code in codes.items()}
+    labels["수원시 영통구"]["display_signal"] = "WATCH"
+    labels["노원구"].update(display_signal="WATCH", watch_detail={"code": "near"})
+    labels["구리시"]["display_signal"] = "STRONG_BUY"
+    labels["의왕시"]["region_id"] = "kb:1111000000"
+    labels["군포시"].update(assessment_status="held", display_signal="HELD", risk_flags=["source_stale"],
+                          last_published={"grade": "BUY", "assessment_id": "ok", "asof": "2026-12-14",
+                                          "region_id": "kb:4141000000"})
+    monkeypatch.setattr(api.md, "assessed_signal_labels", lambda day: labels)
+    extra = ["수원시 영통구", "구리시", "군포시"]
+    assert api._hanbang_scope() == (list(favs) + extra, extra)
+    assert labels["수원시 영통구"]["display_signal"] == "WATCH"
+    labels["군포시"]["last_published"]["asof"] = "2026-12-07"
+    assert "군포시" not in api._hanbang_regions()
+    kb.identity_verified = False
+    assert api._hanbang_regions() == list(favs)
+    kb.identity_verified = True
+    monkeypatch.setattr(api.db, "user_by_email", lambda email: None)
+    assert not api._hanbang_buy_targets()
+
+
+def test_automatic_hanbang_scan_keeps_normal_pages_and_adds_buy_sample(tmp_path, monkeypatch):
+    path = tmp_path / "hanbang.json"
+    monkeypatch.setattr(api, "HANBANG_FILE", path)
+    monkeypatch.setattr(api, "_hanbang_complex_targets", lambda: {"군포시": set()})
+    monkeypatch.setattr(api, "_hanbang_buy_targets", lambda: ["군포시", "구리시", "화성시 효행구"])
+    monkeypatch.setattr(api, "_bundled_centroids", lambda: {"군포시": (1, 1), "구리시": (2, 2)})
+    monkeypatch.setattr(api, "_sido_of", lambda region: "경기")
+    monkeypatch.setattr(api, "_signal_map", lambda: {"군포시": "BUY", "구리시": "STRONG_BUY",
+                                                    "화성시 효행구": "WATCH"})
+    monkeypatch.setattr(api, "_record_listing_price_history", lambda *a: None)
+    calls = []
+
+    def response(name, opts):
+        calls.append((name, opts))
+        row = {"hanbang_id": str(len(calls)), "지역": name}
+        return [row], {"ok": True, "complete": False, "source_sgg": name, "source_ctpv": "경기도"}
+
+    monkeypatch.setattr(hanbang, "fetch_region_with_status",
+                        lambda lat, lng, **kw: response("군포시" if lat == 1 else "구리시", kw))
+    monkeypatch.setattr(hanbang, "fetch_named_region_with_status", lambda sido, name, **kw: response(name, kw))
+    result = api.hanbang_refresh({})
+    assert result["ok"] and result["count"] == 3
+    assert calls == [("군포시", {}), ("구리시", {"max_pages": 2}), ("화성시 효행구", {"max_pages": 2})]
+    assert result["scan"]["buy_only_regions"] == ["구리시", "화성시 효행구"]
+    assert json.loads(path.read_text())["listings"][-1]["시그널"] == "WATCH"
+    assert not api._hanbang_stale()
+    monkeypatch.setattr(api, "_hanbang_buy_targets", lambda: ["구리시", "의왕시"])
+    assert not api._hanbang_stale()
+    monkeypatch.setattr(api.time, "time", lambda: result["scan"]["attempted_at"] + 601)
+    assert api._hanbang_stale()
