@@ -464,3 +464,58 @@ def supported_band(rows, area, floor, asof, months, factors):
         return band
     return (_corroborated_band(rows, area, floor, asof, months, factors)
             or _nearby_band(rows, area, floor, asof, months, factors, pooled=True))
+
+
+def checked_floor_band(rows, area, floor, asof, months, factors, *, tower=None):
+    """Check a local subset against the full complex. No rank or point estimate."""
+    if not factors or type(floor) is not int or not 1 <= floor <= 100 or not 12 <= months <= 24:
+        return None
+    stamp, ratios = factors
+    size = area_hundredths(area)
+    sales = []
+    for r in rows:
+        if not _close_area(size, r.get("area100")):
+            continue
+        level, month, price, year = r.get("층"), r["거래월"], r.get("가격"), r.get("준공연도")
+        if type(level) is not int or not 1 <= level <= 100:
+            return None
+        distance = abs(level - floor)
+        if max(level, floor) > 30 and distance > 7:
+            continue
+        age = _age(month, asof)
+        if (not 0 <= age < months or type(year) is not int or not 1900 <= year <= int(month[:4])
+                or type(price) not in (int, float) or not isfinite(price) or price <= 0
+                or not .8 <= ratios.get(month, 0) <= 1.45):
+            return None
+        scale = 1 if max(level, floor) > 30 else .1 + .9 * floor_factor(floor) / floor_factor(level)
+        value = price * size/r["area100"] * scale * (1 + .75 * (ratios[month] - 1))
+        weight = exp(-.16*age) * (2 if size == r["area100"] else 1) / (1 + .08*distance)
+        sales.append((r, value, weight, age, distance))
+    if len({x[0]["준공연도"] for x in sales}) != 1:
+        return None
+    recent = [x[1] for x in sales if x[3] < 18]
+    if not recent:
+        return None
+    center = median(recent)
+    # Fixed tiers by geometry and time. No price-based exclusion of individual rows.
+    for label, window, last, distance, spread in (
+            ("tower_check", 18, 9, 30, 1.18), ("floor_check", 18, 9, 5, 1.17),
+            ("floor_check", 24, 12, 8, 1.14)):
+        same = label == "tower_check"
+        if same and not tower:
+            continue
+        selected = [x for x in sales if x[3] < window and x[4] <= distance
+                    and (not same or x[0].get("tower") == tower)]
+        dates = {x[0]["거래월"] for x in selected}
+        if len(dates) < 2 or min(x[3] for x in selected) >= last:
+            continue
+        values = [x[1] for x in selected]
+        if max(values) > min(values)*spread:
+            continue
+        mid = sum(x[1]*x[2] for x in selected) / sum(x[2] for x in selected)
+        if not isfinite(mid) or abs(mid/center - 1) > .10:
+            return None  # Never override conflicting same-building evidence with another tier.
+        info = {"support": label, "check_count": len(recent), "floor_distance": distance,
+                "same_tower_count": len(selected) if same else 0}
+        return _range(mid, info, size, [x[0]["area100"] for x in selected], dates, min(months, window), stamp, 18)
+    return None

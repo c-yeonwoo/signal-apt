@@ -5451,7 +5451,7 @@ function listingPriceCoverage(rows,history){
   return `필터 적용 전 일반매물 ${n(total)}건 중 ${n(priced)}건(${(100*priced/total).toFixed(2)}%)에 가격 근거가 있어요. `+
     `실거래 비교 ${n(raw)}건 · 보정 참고가만 ${n(adjusted)}건 · 추정 범위만 ${n(ranges)}건 · 보류 ${n(total-priced)}건`+
     historyNote+
-    (addresses||supported?` / 추정 중 주소 재확인 ${n(addresses)}건 · 인근 층·다른 평형 참고 ${n(supported)}건`:'')+
+    (addresses||supported?` / 추정 중 주소 재확인 ${n(addresses)}건 · 같은 동·인근 층·다른 평형 참고 ${n(supported)}건`:'')+
     (extended?` / 추가 범위 ${n(extended)}건 중 1년 초과 이력 사용 ${n(older)}건 · 유사 면적 ${n(similar)}건(중복 가능)`:'')+
     (towers||trend?` / 단지 흐름 보정 ${n(trend)}건 · 같은 동 반영 ${n(towers)}건(중복 가능)`:'')+
     (layout?` / 향·면적·방 수가 같은 광고 비교 ${n(layout)}건(가격 제공률과 별도)`:'')+

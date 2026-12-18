@@ -124,11 +124,14 @@
       const ask = price.입력호가;
       const address = band.address_check==='different' ? '매물과 거래 지번이 달라요.' :
         band.address_check==='alias' ? '매물과 거래 단지명이 달라요.' : '매물 지번이 없어요.';
+      const match = band.prefix_differs ? '단지명 앞부분이 달라요. 법정동과 네 가지 이상 세부 면적이 맞는 후보예요.' :
+        band.rounded_signature ? '같은 법정동과 단지명으로 찾았어요. 전용면적 두 종류 이상이 0.01㎡ 이내로 맞아요.' :
+        band.registry_name ? 'K-apt 단지명과 준공연도, 실거래 면적을 대조했어요.' : '법정동·단지명과 두 가지 이상 전용면적을 대조한 후보예요.';
       const position = band.address_check ? address+' 같은 단지인지 먼저 확인하세요.' : !Number.isFinite(ask) || ask <= 0 ? '' :
         ask < band.low ? '호가가 범위 아래에 있어요' : ask > band.high ? '호가가 범위 위에 있어요' : '호가가 범위 안에 있어요';
       return `<b>${money(band.low)} ~ ${money(band.high)}</b>
         <p>${position}</p><p class="v2-muted">${['corroborated','adjacent_size','pooled'].includes(band.support)?'다른 평형 환산 · ':band.similar?'유사 면적 환산 · ':''}전용 ${esc(band.area_m2)}㎡ · 중개거래 ${esc(band.count)}건 · ${esc(band.first)} ~ ${esc(band.last)}</p>
-        ${band.address_check?'<p class="v2-muted">'+(band.registry_name?'K-apt 단지명과 준공연도, 실거래 면적을 대조했어요.':'법정동·단지명과 두 가지 이상 전용면적이 일치하는 후보예요.')+'</p>':''}
+        ${band.address_check?'<p class="v2-muted">'+match+'</p>':''}
         ${band.missing_parcel?'<p class="v2-muted">매물 지번이 없어 법정동·단지명·세부 면적으로 대조했어요. 같은 단지인지 확인해 주세요.</p>':''}`;
     }
     const diff = Number(price?.['호가차이율']);
@@ -178,6 +181,13 @@
   function adjustmentDetails(price, item) {
     const r = listingSparse(price);
     if (r && !item.stale && !item.source_conflict) {
+      if (r.support==='tower_check'||r.support==='floor_check') {
+        const basis = r.support==='tower_check' ? '등기 자료로 확인한 같은 동' : `위아래 ${esc(r.floor_distance)}층 이내`;
+        return `<details class="lr-adjustment"><summary>범위는 어떻게 계산했나요?</summary>
+          <p>${esc(r.months)}개월 안에 ${basis}에서 거래된 ${esc(r.count)}건을 추렸어요. 면적 차이는 1%와 0.8㎡ 이내예요.</p>
+          <p>최근 거래와 가까운 층에 더 큰 비중을 뒀어요. 이 값이 단지 내 같은 면적대의 18개월 보정 중앙값(${esc(r.check_count)}건)과 10% 이내로 맞았어요.</p>
+          <p class="v2-muted">KB 지역 변동률(${esc(r.index_date)} 기준)의 75%를 적용했어요. 30층 이하끼리만 층 차이를 보정했어요. 오차를 고려해 위아래 18%로 표시하고 급매·가격 순위에서 제외해요.</p></details>`;
+      }
       if (r.support) {
         const peers = r.support==='corroborated', high = r.support==='upper';
         const method = peers

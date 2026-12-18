@@ -16,7 +16,7 @@ from realty_signal.services import price_adjustment
 from realty_signal.services.price_adjustment import select_window
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v12"
+VERSION = "same-area-brokered-v13"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -357,7 +357,9 @@ def _recover_history(detail, result, area, floor, code):
     factors = price_adjustment.district_factors(today_kst()).get(code)
     band = price_adjustment.local_band(rows, area, floor, asof, months, factors, tower=detail.get("_target_tower"))
     if not band and detail.get("verified_seq"):
-        band = price_adjustment.supported_band(rows, area, floor, asof, months, factors)
+        args = rows, area, floor, asof, months, factors
+        band = (price_adjustment.supported_band(*args)
+                or price_adjustment.checked_floor_band(*args, tower=detail.get("_target_tower")))
     if band and detail.get("alternative_address"):
         if band["first"] == band["last"] or price_adjustment._age(band["last"], asof) >= 12:
             return
@@ -365,6 +367,12 @@ def _recover_history(detail, result, area, floor, code):
             if band["similar"] or band["count"] < 3 or price_adjustment._age(band["last"], asof) >= 6:
                 return
             band["registry_name"] = True
+        if detail.get("rounded_signature"):
+            band["rounded_signature"] = True
+        if detail.get("prefix_differs"):
+            if band["similar"] or band["count"] < 3:
+                return
+            band["prefix_differs"] = True
         band["address_check"] = detail["alternative_address"]
     elif band and missing_lot:
         if band["similar"] or band["first"] == band["last"] or price_adjustment._age(band["last"], asof) >= 9:
@@ -375,7 +383,7 @@ def _recover_history(detail, result, area, floor, code):
         if band.get("support") in {"pooled", "adjacent_size", "corroborated"}:
             basis = "다른 평형 환산"
         identity = "단지 후보" if band.get("address_check") else "동일 단지"
-        method = "인근 층 · 시점 보정" if band.get("support") == "upper" else "층과 시점 보정"
+        method = "인근 층 · 시점 보정" if floor > 30 else "층과 시점 보정"
         result.update(sparse=band, 비교기준일=asof.isoformat(),
                       비교기준=f"{identity} · {basis} · 최근 {band['months']}개월 중개거래 · {method}",
                       이유="비교할 거래가 드물어 범위만 추정했어요.")

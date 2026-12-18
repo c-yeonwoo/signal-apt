@@ -258,3 +258,28 @@ def test_two_old_low_floor_trades_shrink_weights_without_discarding_a_sale():
     assert stable["stabilized"] and stable["count"] == old["count"] == 2
     assert old["low"] < stable["low"] < adj.history_band(*args)["low"]
     assert adj.local_band(list(reversed(rows)), *args[1:]) == stable
+
+
+def test_checked_floor_band_uses_only_known_tower_and_checks_other_floors():
+    def sale(month, level, price, tower):
+        return dict(거래월=month, 층=level, 가격=price, area100=5998, 준공연도=2010, tower=tower)
+
+    def check(rows, tower="a", area=59.98, floor=17):
+        return adj.checked_floor_band(rows, area, floor, TODAY, 24,
+                                      ("2026-12-14", {r["거래월"]: 1.0 for r in rows}), tower=tower)
+
+    rows = [sale("2026-10", 6, 100000, "a"), sale("2025-11", 8, 101000, "a")]
+    found = check(rows)
+    assert found["support"] == "tower_check" and found["same_tower_count"] == 2
+    assert not check(rows, tower=None)
+    assert not check(rows, tower="b")
+    assert not check(rows, area=60.01)
+    assert not check([rows[0], dict(rows[1], 거래월="2026-10")])
+    assert not check(rows + [sale("2026-10", 14, 150000, "b"), sale("2026-09", 15, 150000, "c"),
+                             sale("2026-11", 17, 150000, "b")])
+    assert not check(rows + [dict(rows[1], 거래월="2027-01")])
+    assert not check(rows + [dict(rows[1], 준공연도=2020)])
+    assert not check(rows, floor=31)
+    floor = check(rows, floor=10, tower=None)
+    assert floor["support"] == "floor_check" and floor["same_tower_count"] == 0
+    assert check(rows, floor=10, tower=None) == check(rows[::-1], floor=10, tower=None)
