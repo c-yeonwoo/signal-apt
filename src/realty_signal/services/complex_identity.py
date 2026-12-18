@@ -11,8 +11,9 @@ from realty_signal.area import area_hundredths
 from realty_signal.ingest import complex as cx, transaction_source
 from realty_signal.services.listing_inventory import source_id
 
-BOOK_VERSION = 5  # shared parcels with independent name and size agreement
-HISTORY_MONTHS = 12
+BOOK_VERSION = 6
+HISTORY_MONTHS = 24
+PRIMARY_MONTHS = 12
 _LOT = re.compile(r"[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?")
 
 
@@ -72,6 +73,10 @@ def mark_parcels(rows, code, parcels):
 
 def build_book(code, sales, months):
     """One-to-many parcel or name indexes are explicit conflicts, never last-write-wins."""
+    from realty_signal.market_outcomes import as_trade
+
+    primary = min(len(months), PRIMARY_MONTHS)
+    older = {m[:4] + "-" + m[4:] for m in months[primary:]}
     by_seq, names, parcels = defaultdict(list), defaultdict(set), defaultdict(set)
     towers = defaultdict(set)
     for item in sales:
@@ -99,12 +104,26 @@ def build_book(code, sales, months):
                 towers[token, building].add(seq)
     records = {}
     for group, items in by_seq.items():
-        data = cx._aggregate(items[0].findtext("aptNm"), items, [], comparison_months=len(months))
+        data = cx._aggregate(items[0].findtext("aptNm"), items, [], comparison_months=primary)
         if data.get("identity_status") != "single_observed":
             continue
         records[group] = {"단지명": data["단지명"], "trade_dong": data["trade_dong"],
                           "apt_seq": data["apt_seq"],
                           "평형별": [{k: p[k] for k in ("전용㎡", "비교거래")} for p in data["평형별"]]}
+        # Only brokered rows in the additional months can inform a range.
+        # The observed medians, price screens and recent counts stay on the primary window.
+        if len(months) > PRIMARY_MONTHS and data["apt_seq"]:
+            history = []
+            for item in items:
+                ym = cx._ym_of(item)
+                if ym not in older:
+                    continue
+                sale = as_trade(item, ym.replace("-", ""))
+                if sale:
+                    (_, _, _, year), (_, floor, price) = sale
+                    history.append((ym, floor, price, year, area_hundredths(item.findtext("excluUseAr"))))
+            if history:
+                records[group]["older_sales"] = history
     unique = {name: next(iter(ids)) for name, ids in names.items() if len(ids) == 1}
     homes = {n: seq for n, seq in unique.items() if seq in records}
     index = {}
@@ -136,7 +155,8 @@ def build_book(code, sales, months):
             buildings[key] = seq
     return {"schema_version": cx.SCHEMA_VERSION, "book_version": BOOK_VERSION,
             "buildings": buildings, "shared_sizes": shared,
-            "through_month": months[0][:4] + "-" + months[0][4:], "history_months": len(months),
+            "through_month": months[0][:4] + "-" + months[0][4:], "history_months": primary,
+            "available_months": len(months),
             "code": code, "homes": homes, "by_seq": records, "parcels": index,
             "ambiguous_names": {n: True for n in names if n not in homes}}
 
@@ -149,20 +169,28 @@ def unique_sizes(observations):
     return {size: next(iter(ids)) for size, ids in owners.items() if len(ids) == 1}
 
 
-def compatible_names(listed, official):
+def _phase_label(name):
+    return cx._canon(re.sub(r"\([0-9]+(?:-[0-9]+)?\)$", "", name.strip()))
+
+
+def compatible_phases(listed, official):
     """A parcel cannot excuse conflicting phases or lettered blocks."""
     if listed == official:
         return True
-    def labels(name):
-        base = re.sub(r"\([0-9]+(?:-[0-9]+)?\)$", "", name.strip())
-        return cx._canon(base)
-    a, b = labels(listed), labels(official)
+    a, b = _phase_label(listed), _phase_label(official)
     if not a or not b:
         return False
     for pattern in (r"[0-9]+", r"([a-z])(?:블럭|블록|단지|동|$)"):
         left, right = re.findall(pattern, a), re.findall(pattern, b)
         if left and right and left != right:
             return False
+    return True
+
+
+def compatible_names(listed, official):
+    if not compatible_phases(listed, official):
+        return False
+    a, b = _phase_label(listed), _phase_label(official)
     # Do not use an unrelated name even on a currently unique trading parcel.
     if a == b:
         return True

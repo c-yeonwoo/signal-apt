@@ -36,7 +36,7 @@ def make_factors(kb, today):
     end = today - timedelta(days=4)  # Monday observation, Friday release
     table = kb.long
     table = table[(table.metric == "sale_change") & table.date.between(
-        (today - timedelta(days=400)).isoformat(), end.isoformat())]
+        (today - timedelta(days=760)).isoformat(), end.isoformat())]
     if table.empty or table.duplicated(["date", "region"]).any():
         return {}
     weekly = table.pivot(index="date", columns="region", values="value").sort_index()
@@ -58,12 +58,14 @@ def make_factors(kb, today):
             valid.append((day, 1 + change / 100))
         ratios = {}
         month = today.replace(day=1)
-        for _ in range(12):
+        for _ in range(24):
             midpoint = min(month.replace(day=15), last)
             if not valid or valid[-1][0] > midpoint:
                 break
             ratio = prod(x for day, x in valid if day > midpoint)
-            if 0.8 <= ratio <= 1.25:
+            # The wider guard is exclusive to historical bands. reference()
+            # independently enforces the original 1.25 maximum for point estimates.
+            if 0.8 <= ratio <= 1.45:
                 ratios[month.strftime("%Y-%m")] = ratio
             month = (month - timedelta(days=1)).replace(day=1)
         if ratios:
@@ -162,3 +164,62 @@ def reference(rows, area, floor, asof, months, factors, *, sparse=False, blend=T
                 estimate = (estimate + 2 * anchor) / 3
     return {**info, "price": round(estimate), "raw_median": round(median(raw)),
             "floor_median": round(median(leveled))}
+
+
+def history_band(rows, area, floor, asof, months, factors):
+    """Last resort for a verified parcel. No point estimate, rank, or discount."""
+    target = floor_factor(floor)
+    if not target or not factors or not 1 <= months <= 24:
+        return None
+    stamp, ratios = factors
+    size = area_hundredths(area)
+    candidates = []
+    for row in rows:
+        other = row.get("area100")
+        if (type(other) is not int or other <= 0 or abs(other - size) > min(80, size * .01)
+                or any(min(other, size) <= boundary < max(other, size) for boundary in (6000, 8500))):
+            continue
+        day = date.fromisoformat(row["거래월"] + "-01")
+        age = (asof.year - day.year) * 12 + asof.month - day.month
+        year, price = row.get("준공연도"), row.get("가격")
+        if (not 0 <= age < months or type(year) is not int or not 1900 <= year <= day.year
+                or type(price) not in (float, int) or not isfinite(price) or price <= 0):
+            return None
+        level = floor_factor(row.get("층"))
+        if level:
+            candidates.append((age, row, price * size / other * target / level))
+    if len({r["준공연도"] for _, r, _ in candidates}) != 1:
+        return None
+    for similar in (False, True):
+        eligible = [x for x in candidates if similar or x[1]["area100"] == size]
+        if len({age for age, _, _ in eligible}) >= 2:
+            break
+    else:
+        return None
+    # Pick the shortest complete period by count alone, never by the resulting price.
+    for window in sorted({min(m, months) for m in (6, 12, 18, 24)}):
+        selected = [(r, p) for age, r, p in eligible if age < window]
+        dates = {r["거래월"] for r, _ in selected}
+        if len(dates) >= 2:
+            break
+    else:
+        return None
+    last_age = min(age for age, _, _ in eligible)
+    if (last_age >= (12 if similar else 18)
+            or not all(.8 <= ratios.get(m, 0) <= 1.45 for m in dates)):
+        return None
+    # Shrink the district change toward zero for the long/similar-size band.
+    # The district is a proxy for this complex, not a repeat sale of the unit.
+    values = [p * (1 + .8 * (ratios[r["거래월"]] - 1)) for r, p in selected]
+    mid = median(values)
+    if not isfinite(mid) or mid <= 0 or max(values) > min(values) * (1.15 if last_age >= 12 else 1.20):
+        return None
+    width = 18 if last_age >= 12 or any(ratios[m] > 1.25 for m in dates) else 16
+    low, high = int(mid * (100-width) / 10000) * 100, ceil(mid * (100+width) / 10000) * 100
+    sizes = [r["area100"] for r, _ in selected]
+    if low > 0:
+        return {"area_m2": size / 100, "count": len(selected), "months": window,
+                "first": min(dates), "last": max(dates), "index_date": stamp,
+                "low": low, "high": high, "width_pct": width, "extended": True,
+                "similar": similar, "min_m2": min(sizes)/100, "max_m2": max(sizes)/100}
+    return None

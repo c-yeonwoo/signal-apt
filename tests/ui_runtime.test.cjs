@@ -1675,3 +1675,18 @@ test('thin trades give a range only and stay out of ordinary comparison and scre
     nearby_count:3,nearby_first:'2026-04',nearby_last:'2026-10'};
   assert.match(ctx.adjustmentDetails({adjusted},{region:'구리시'}),/인근 층 실거래 3건[\s\S]*최종 참고가[\s\S]*⅔/);
 });
+
+test('long history shows size conversion, age, band width and separate registry counts', () => {
+  const ctx=reportFunctions();
+  vm.runInContext(extract('function listingPriceLine(', 'function _laAsk(')+
+    extract('function listingPriceCoverage(', 'function _laApplyResponse('),ctx);
+  const p={상태:'보류',입력호가:60000,입력층:8,history_months:24,registry:{asof:'2026-12-18'},
+    sparse:{extended:true,similar:true,months:24,low:44000,high:62000,count:3,area_m2:59.97,
+      min_m2:59.7,max_m2:59.97,width_pct:18,first:'2025-03',last:'2026-10',index_date:'2026-12-14'}};
+  assert.match(ctx.listingPriceLine(p),/24개월 · 유사 면적 추정 범위/);
+  assert.match(ctx.adjustmentDetails(p,{}),/59.7~59.97㎡[\s\S]*24개월[\s\S]*18%/);
+  assert.match(ctx.listingPriceHeading(p),/유사 면적/);
+  const row={source:'hanbang',유형:'일반매물',지역코드:'11350',price_comparison:p};
+  assert.match(ctx.listingPriceCoverage([row,{...row,price_comparison:{registry:p.registry}}]),
+    /2건 중 1건\(50.00%\).*24개월 조회 1개 지역.*1년 초과 이력 사용 1건.*대조 일치 2건/);
+});

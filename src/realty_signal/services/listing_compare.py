@@ -50,6 +50,8 @@ def build(rows: list[dict], detail_get, profile: dict | None = None) -> dict:
     basis = "수집한 매물 호가와 단지별 국토부 중개거래를 비교합니다."
     if any(p.get("sparse") for p in prices):
         basis += " 거래가 드문 단지는 참고 범위만 표시하며 할인율을 계산하지 않습니다."
+    if any((p.get("sparse") or {}).get("similar") for p in prices):
+        basis += " 유사 면적 추정 범위는 면적 차이 1% 이내(최대 0.8㎡) 거래를 환산합니다."
     if any(p.get("adjusted") for p in prices):
         basis += " 보정 참고가는 세부 면적이 같은 거래에 층 차이와 KB 지역 가격 변동을 반영한 추정값입니다."
     if any(p.get("mixed_area") and not p.get("adjusted") and p.get("상태") == "관측비교" for p in prices):

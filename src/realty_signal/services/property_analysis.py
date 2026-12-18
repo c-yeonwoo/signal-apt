@@ -338,10 +338,17 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
         evidence.append({"id": "adjusted", "label": "층·시점 보정 참고가",
                          "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
                          "asof": price["adjusted"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
+    if price.get("registry"):
+        evidence.append({"id": "registry", "label": "단지 지번·사용승인일·세대수 대조",
+                         "source": "K-apt 단지 기본정보 · 건축물대장 표제부",
+                         "url": "https://www.k-apt.go.kr/web/board/webReference/boardList.do",
+                         "asof": price["registry"]["asof"], "grain": "단지", "status": "일치"})
     if price.get("sparse"):
         evidence.append({"id": "sparse", "label": "거래가 드문 단지의 참고 범위",
                          "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
-                         "asof": price["sparse"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
+                         "asof": price["sparse"]["index_date"],
+                         "grain": "단지·유사 면적·시군구" if price["sparse"].get("similar") else "단지·세부 면적·시군구",
+                         "status": "추정"})
         cautions.append({"text": "거래가 드물어 참고 범위만 표시합니다. 실제 계약가는 범위를 벗어날 수 있어요.",
                          "evidence": "sparse"})
     elif price.get("mixed_area"):

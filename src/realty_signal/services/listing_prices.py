@@ -7,7 +7,7 @@ from realty_signal import db
 from realty_signal.area import area_hundredths
 from realty_signal.ingest.complex import current_summary, listing_prices_key, _canon
 from realty_signal.services import quote_check, property_analysis
-from realty_signal.services import complex_identity, listing_price_history
+from realty_signal.services import complex_identity, listing_price_history, parcel_registry
 from realty_signal.services.listing_inventory import SALE_KINDS, ad_identity, source_id
 
 
@@ -113,13 +113,15 @@ def _resolve(row, previous, book):
     base = {"schema_version": book["schema_version"], "through_month": book["through_month"]}
     home = book["homes"].get(canonical)
     verified = name_size = False
-    building_match = area_match = False
-    if book.get("book_version") in (2, 3, 4, complex_identity.BOOK_VERSION):
+    building_match = area_match = registry_alias = False
+    if book.get("book_version") in (2, 3, 4, 5, complex_identity.BOOK_VERSION):
         records, parcels = book.get("by_seq"), book.get("parcels")
         if not isinstance(records, dict) or not isinstance(parcels, dict):
             return previous
         base["history_months"] = book.get("history_months")
         base["district_code"] = code
+        if book["book_version"] == complex_identity.BOOK_VERSION:
+            base["available_months"] = book.get("available_months")
         token = row.get("_parcel_key") if _provider_id(row) and row.get("동") else None
         seq = home if isinstance(home, str) else None
         if token and token in parcels:
@@ -141,10 +143,17 @@ def _resolve(row, previous, book):
             candidate = records.get(matched)
             if (not isinstance(candidate, dict) or candidate.get("apt_seq") != matched
                     or candidate.get("parcel_key") != token
-                    or not quote_check._same_locality(row["동"], candidate.get("trade_dong"))
-                    or (seq != matched and not complex_identity.compatible_names(
-                        name, candidate.get("단지명") or ""))):
+                    or not quote_check._same_locality(row["동"], candidate.get("trade_dong"))):
                 return ambiguous
+            if seq != matched and not complex_identity.compatible_names(name, candidate.get("단지명") or ""):
+                registry = candidate.get("registry")
+                if (seq or prior_hold or canonical in (book.get("ambiguous_names") or {})
+                        or row.get("location_conflict") or row.get("동출처") == "직접 입력"
+                        or row.get("지역식별상태") != "matched" or parcels[token] != matched
+                        or not parcel_registry.current(registry) or registry.get("name") != canonical
+                        or not complex_identity.compatible_phases(name, candidate["단지명"])):
+                    return ambiguous
+                registry_alias = True
             verified, home = True, candidate
         else:
             if prior_hold or canonical in (book.get("ambiguous_names") or {}):
@@ -178,9 +187,12 @@ def _resolve(row, previous, book):
     if not verified and not exact and not (home.get("apt_seq") and
             book["homes"].get(canonical) == home["apt_seq"]):
         return previous
+    if not verified and home.get("registry"):
+        home = {k: v for k, v in home.items() if k != "registry"}
     return {**home, **base, "range_only": name_size, "identity_status": "single_observed",
             "exact_name": exact or not verified,
-            "verified_seq": verified, "match_method": ("parcel_area_apt_seq" if area_match else
+            "verified_seq": verified, "match_method": ("registry_alias" if registry_alias else
+                                                       "parcel_area_apt_seq" if area_match else
                                                        "building_apt_seq" if building_match else
                                                        "parcel_apt_seq" if verified else "exact_name"),
             "price_only": True}

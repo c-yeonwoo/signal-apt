@@ -132,3 +132,25 @@ def test_sparse_requires_close_prices_distinct_months_same_vintage_and_complete_
         assert not band([dict(rows[0], **change), rows[1]])
     assert not band([dict(rows[0], 거래월="2026-01"), dict(rows[1], 거래월="2026-02")])
     assert not band([*rows, dict(rows[0], 가격=60000)])
+
+
+def test_extended_band_size_and_time_safeguards():
+    rows = [dict(samples()[1], 거래월=m, 층=8, 가격=100000) for m in ("2026-10","2025-01")]
+    ratios = {"2026-10":1., "2025-01":1., "2025-07":1., "2025-06":1.}
+    def calc(data, target=59.98):
+        return adj.history_band(data, target, 8, TODAY, 24, ("2026-12-14", ratios))
+    assert calc(rows)["months"] == 24
+    assert calc([dict(rows[0], 거래월="2025-07"), rows[1]])["width_pct"] == 18
+    assert not calc([dict(rows[0], 거래월="2025-06"), rows[1]])
+    assert not calc(rows[:1]) and not calc(rows[:1]*4)
+    for change in ({"가격":125000}, {"층":31}, {"준공연도":2012}, {"거래월":"2024-12"},
+                   {"거래월":"2025-02"}, {"거래월":"2027-01"}, {"area100":8400}, {"area100":6001}):
+        assert not calc([rows[0], dict(rows[1], **change)])
+    result = calc([rows[0], dict(rows[1], area100=5950)])
+    assert result["similar"] and result["min_m2"] == 59.5 and result["width_pct"] == 16
+    assert not calc([dict(t, area100=8499) for t in rows], 85.01)
+    ratios.update({"2026-10":1.3, "2025-01":1.4})
+    high = calc(rows)
+    assert high["width_pct"] == 18 and (high["low"]+high["high"])/2 == 128000
+    ratios["2025-01"] = 1.46
+    assert not calc(rows)
