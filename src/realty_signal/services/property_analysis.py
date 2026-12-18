@@ -300,11 +300,14 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
     samples = []
     price_detail = detail
     if listing["kind"] in PRIVATE and (
-            (detail and listing["source"] == "hanbang" and listing.get("complex_source_id"))
+            (listing["source"] == "hanbang" and listing.get("complex_source_id"))
             or (detail.get("status") in {"unavailable", "stale", "failed"}
                 and detail.get("identity_status") != "ambiguous")):
         from realty_signal.services.listing_prices import cached_price_detail
-        price_detail = cached_price_detail(row) or detail
+        cached = cached_price_detail(row)
+        # Without a report snapshot, never promote a name-only cache hit.
+        if cached and (detail or cached.get("verified_seq")):
+            price_detail = cached
     price = quote_check.assess_listing(price_detail, listing, samples=samples)
     if ((price_detail.get("verified_seq") and price_detail.get("apt_seq") != detail.get("apt_seq"))
             or price.get("evidence_status") in ("ambiguous", "locality_mismatch")):
@@ -330,15 +333,22 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
                          "url": "https://www.data.go.kr/data/15136560/openapi.do",
                          "asof": None, "grain": "건물·대지", "status": "조회 결과"})
     pros, cautions = [], []
-    if price.get("historical_reference"):
+    if price.get("adjusted"):
+        evidence.append({"id": "adjusted", "label": "층·시점 보정 참고가",
+                         "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
+                         "asof": price["adjusted"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
+    if price.get("mixed_area"):
+        cautions.append({"text": "0.1㎡ 단위로 묶은 거래에는 세부 면적이 다른 집이 있어요.",
+                         "evidence": "trades"})
+    elif price.get("historical_reference"):
         cautions.append({"text": f"최근 6개월 거래가 적어 {price['비교개월']}개월까지 넓혔습니다. 급매 판정에서는 제외합니다.",
                          "evidence": "trades"})
-    elif price.get("상태") == "관측비교":
+    elif price.get("상태") == "관측비교" and not price.get("adjusted"):
         diff = price.get("호가차이율")
         if isinstance(diff, (int, float)):
             sentence = f"호가가 비교거래 중앙값보다 {abs(diff):g}% {'낮습니다' if diff < 0 else '높습니다' if diff > 0 else '같습니다'} (거래 {price['표본수']}건)."
             (pros if diff < 0 else cautions).append({"text": sentence, "evidence": "trades"})
-    else:
+    elif not price.get("adjusted"):
         cautions.append({"text": price.get("이유") or "가격 비교 근거가 부족합니다.", "evidence": "trades"})
     if listing["stale"]:
         cautions.append({"text": "매물 정보가 지난 수집 결과입니다. 판매 여부와 호가를 다시 확인하세요.",

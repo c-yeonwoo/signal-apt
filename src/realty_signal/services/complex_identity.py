@@ -10,7 +10,7 @@ import re
 from realty_signal.ingest import complex as cx, transaction_source
 from realty_signal.services.listing_inventory import source_id
 
-BOOK_VERSION = 3
+BOOK_VERSION = 4  # precise area on each sale for the separate calibrated reference
 HISTORY_MONTHS = 12
 _LOT = re.compile(r"[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?")
 

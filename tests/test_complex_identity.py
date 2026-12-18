@@ -199,3 +199,45 @@ def test_one_damaged_record_does_not_drop_other_complexes():
     bad, good = listing_prices.attach([{**ad(), "_parcel_key": "broken"}, ad()])
     assert bad["price_comparison"]["상태"] == "보류"
     assert good["price_comparison"]["중앙값"] == 80000
+
+
+def test_adjustment_is_additive_and_requires_verified_public_join(monkeypatch):
+    from realty_signal.services import price_adjustment as model
+    months = transaction_months(12)
+    factors = {m[:4] + "-" + m[4:]: 1.02 for m in months}
+    monkeypatch.setattr(model, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    records = [trade(i, floor=i+12, area="59.974") for i in (1, 2, 3)]
+    book = publish(records + [trade(1, floor=14, area="59.98", amount=99000)])
+    price = assess(ad())["price"]
+    assert price["상태"] == "보류" and price["중앙값"] is None and price["호가차이율"] is None
+    assert price["mixed_area"] and price["adjusted"]["price"] == 81600
+    assert price["adjusted"]["count"] == 3 and price["adjusted"]["gap_pct"] == -20.3
+    assert price["전체층참고"]["건수"] == 4
+    assert property_analysis.build(ad(), None)["price"] == price
+    for row in (ad(lot=None), ad(lot="86"), ad(floor=None), {**ad(), "stale": True},
+                {**ad(), "refresh_failed": True}, {**ad(), "source_conflict": True}):
+        assert "adjusted" not in assess(row)["price"]
+    altered = {**book, "book_version": 3}
+    for sample in altered["by_seq"]["11350-45"]["평형별"][0]["비교거래"]["층별표본"]:
+        sample.pop("area100")
+    db.kv_set(cx.listing_prices_key(CODE), altered)
+    assert "adjusted" not in assess(ad())["price"]
+
+
+def test_unsafe_nearby_vintages_cannot_publish_an_estimate(monkeypatch):
+    from realty_signal.services import price_adjustment as model
+    factors = {m[:4] + "-" + m[4:]: 1.0 for m in transaction_months(12)}
+    monkeypatch.setattr(model, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    publish([trade(i, area="59.97") for i in range(3)] + [trade(1, area="59.98", year="2015")])
+    price = assess(ad())["price"]
+    assert "준공연도" in price["이유"] and "adjusted" not in price
+
+
+def test_no_mixed_area_screen_or_index_error_changing_raw_prices(monkeypatch):
+    from realty_signal.services import price_adjustment as model
+    monkeypatch.setattr(model, "district_factors", lambda _: {})
+    publish([trade(i % 3, area="59.97" if i < 4 else "59.98") for i in range(6)])
+    price = assess(ad())["price"]
+    assert price["중앙값"] == 80000 and price["표본수"] == 6
+    assert price["mixed_area"] and not price["가격대"] and "adjusted" not in price
+    assert quote_check.price_screen({**price, "가격대":{"하단":75000}}, property_analysis.snapshot(ad())) is None

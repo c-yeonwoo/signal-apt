@@ -24,6 +24,20 @@ test('asking prices, cash, and comparable medians retain their original precisio
   }
 });
 
+test('model reference is explicit, separate from the raw median, and hidden on stale quotes', () => {
+  const ctx=reportFunctions();
+  const price={상태:'보류',입력층:4,중앙값:null,호가차이율:null,adjusted:{price:50000,count:8,area_m2:59.97,
+    raw_median:48000,floor_median:46500,gap_pct:-10,first:'2026-08',last:'2026-10',index_date:'2026-12-14'}};
+  assert.match(ctx.listingPriceSummary(price,[],false),/보정 참고가보다 10% 낮아요/);
+  assert.match(ctx.listingPriceChart({asking_manwon:45000},price),/보정 참고가/);
+  assert.doesNotMatch(ctx.listingPriceChart({asking_manwon:45000},price),/실거래 중앙값/);
+  assert.match(ctx.adjustmentDetails(price,{region:'테스트구'}),/4층 기준[\s\S]*테스트구 가격 변동[\s\S]*2026-12-14/);
+  assert.equal(ctx.adjustmentDetails(price,{stale:true}),'');
+  assert.equal(ctx.listingPriceChart({asking_manwon:45000,source_conflict:true},price),'');
+  assert.equal(ctx.listingAdjusted({...price,adjusted:{...price.adjusted,count:2}}),null);
+  assert.match(ctx.listingPriceSummary(price,[],true),/현재 호가를 먼저 확인/);
+});
+
 test('report price bars share a zero baseline and do not invent a recommendation', () => {
   const ctx=reportFunctions();
   const price={상태:'관측비교',표본수:3,중앙값:50000,호가차이율:-10};
@@ -1441,6 +1455,8 @@ test('listing price line shows comparable conditions but never turns missing dat
   assert.match(ctx.listingPriceLine(price),/같은 전용면적·인근 층.*10% 낮음.*3건.*할인율 아님/);
   assert.match(ctx.listingPriceLine({...price,호가차이율:0}),/차이 없음/);
   assert.equal(ctx.listingPriceLine(price,true),'실거래 중앙값보다 10% 낮음');
+  assert.match(ctx.listingPriceLine({...price,adjusted:{price:40000,count:6,gap_pct:3.7}}),/보정 참고가보다 3.7% 높음/);
+  assert.match(ctx.listingPriceLine({...price,mixed_area:true},true),/유사 면적/);
   assert.match(ctx.listingPriceLine({...price,비교개월:9},true),/^9개월 참고/);
   assert.equal(ctx.listingPriceLine({...price,상태:'보류'},true),'');
   assert.equal(ctx.listingPriceLine({...price,상태:'보류'}),'');

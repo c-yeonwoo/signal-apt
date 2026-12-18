@@ -11,10 +11,11 @@ from math import isfinite
 import re
 from statistics import median as median_of, quantiles
 
-from realty_signal.area import area_group
+from realty_signal.area import area_group, area_hundredths
+from realty_signal.services import price_adjustment
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v7"
+VERSION = "same-area-brokered-v8"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -88,7 +89,7 @@ def price_screen(price: dict, listing: dict) -> dict | None:
     band = price.get("가격대")
     # One provider complex can span several official complexes on the same
     # parcel. Its other asks cannot independently corroborate a price screen.
-    if (not band or price.get("match_method") == "building_apt_seq"
+    if (not band or price.get("mixed_area") or price.get("match_method") == "building_apt_seq"
             or (price.get("비교개월") or 0) > 6 or price.get("상태") != "관측비교" or not price.get("입력층")
             or listing.get("region_identity_status") != "matched"
             or not listing.get("collected_at") or not listing.get("complex_source_id")
@@ -134,7 +135,7 @@ def _other_floor_reference(comp, asof):
 
 
 def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | None = None,
-           samples: list[dict] | None = None) -> dict:
+           samples: list[dict] | None = None, adjustment_code: str | None = None) -> dict:
     """표본 3건 미만·오래된/불명확한 근거는 비교 수치 없이 보류한다."""
     asking, exclusive_m2 = validate_input(asking, exclusive_m2)
     floor = validate_floor(floor)
@@ -194,7 +195,22 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return hold("비교거래 근거가 갱신되지 않았습니다.")
     observed = comp
     band = None
+    adjusted = None
     rows = comp.get("층별표본") or []
+    if floor and detail.get("price_only") and detail.get("apt_seq"):
+        # Original nearby observed prices and their samples remain independently auditable.
+        size = area_hundredths(exclusive_m2)
+        if any(t.get("area100") is not None and t["area100"] != size for t in rows):
+            base["mixed_area"] = True
+        if adjustment_code and adjustment_code == detail.get("district_code") and detail.get("verified_seq"):
+            try:
+                ref = price_adjustment.reference(
+                    rows, exclusive_m2, floor, asof, months,
+                    price_adjustment.district_factors(today_kst()).get(adjustment_code))
+            except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError):
+                ref = None  # A broken optional index must not hide the observed comparison.
+            if ref and ref["price"] > 0:
+                adjusted = {**ref, "gap_pct": round(100 * (asking / ref["price"] - 1), 1)}
     if floor is not None or months != 6:
         rows = [t for t in rows if (floor is None or
                 (type(t.get("층")) is int and 1 <= t["층"] <= 200 and abs(t["층"] - floor) <= 2))
@@ -211,6 +227,8 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
             base["비교기준"] = (f"같은 단지·전용면적(0.1㎡) · {basis} · 최근 {window}개월 중개거래")
         if len(rows) < 3:
             reference = (_other_floor_reference(comp, asof) if floor and detail.get("price_only") else {})
+            if adjusted:
+                reference.update(adjusted=adjusted, 비교기준일=comp["기준일"])
             reason = ("같은 층대의 최근 6개월 거래가 없어 과거 가격만으로 비교하지 않습니다."
                       if not rows and months > 6 and base.get("비교개월") == 6 else
                       "입력 층 ±2층의 최근 비교거래가 3건 미만입니다. 전체 층 결과로 대신하지 않습니다.")
@@ -222,7 +240,7 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
             if not detail.get("apt_seq") or not all(type(t.get("준공연도")) is int for t in rows):
                 return hold("과거 거래의 단지번호와 준공연도가 모두 확인돼야 기간을 넓힐 수 있습니다.")
             base["historical_reference"] = True
-        elif floor is not None and base.get("비교개월"):
+        elif floor is not None and base.get("비교개월") and not base.get("mixed_area"):
             band = _price_band(rows, asof)
         prices = [t["가격"] for t in rows]
         observed = {"중앙값": median_of(prices), "최저": min(prices), "최고": max(prices),
@@ -232,6 +250,8 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return hold("비교거래 중앙값이 유효하지 않습니다.")
     if samples is not None:
         samples.extend(rows)
+    if adjusted:
+        base["adjusted"] = adjusted
     diff = asking - median
     return {**base, "상태": "관측비교", "이유": None,
             "중앙값": round(median), "범위": [observed.get("최저"), observed.get("최고")],
@@ -285,7 +305,10 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
     except ValueError:
         return held("층 정보가 잘못되어 같은 층대의 거래와 비교할 수 없습니다.")
     try:
-        result = assess(detail, asking=asking, exclusive_m2=area, floor=floor, samples=samples)
+        trusted = (listing.get("source") == "hanbang" and listing.get("region_identity_status") == "matched"
+                   and not any(listing.get(k) for k in ("preserved", "refresh_due", "refresh_failed", "degraded")))
+        result = assess(detail, asking=asking, exclusive_m2=area, floor=floor, samples=samples,
+                        adjustment_code=listing.get("region_code") if trusted else None)
     except (ValueError, TypeError, KeyError, OverflowError, AttributeError):
         return held("비교거래 자료의 형식을 확인할 수 없습니다. 리포트에서 자료를 다시 확인하세요.")
     if detail.get("price_only"):

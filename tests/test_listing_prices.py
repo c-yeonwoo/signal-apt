@@ -370,10 +370,10 @@ def test_recent_three_months_only_with_sufficient_floor_matches():
     assert quote_check.assess(data, asking=47500, exclusive_m2=59, floor=8)["상태"] == "보류"
 
 
-def test_decimal_boundaries_share_one_price_key_across_ads_and_transactions():
+def test_asking_peers_use_fine_area_while_legacy_raw_trades_keep_their_original_bucket():
     target = asking_row("self", 42000, area=73.55)
     peers = [asking_row(f"other-{i}", 50000 + i, area=area)
-             for i, area in enumerate([73.55, 73.56, 73.6, 73.47])]
+             for i, area in enumerate([73.55, 73.551, 73.554, 73.555, 73.56, 73.6, 73.47])]
     compared = listing_prices._attach_asking_comparison([target], [target, *peers])[0]
     assert compared["asking_comparison"]["중앙값"] == 50001
     assert compared["asking_comparison"]["표본수"] == 3

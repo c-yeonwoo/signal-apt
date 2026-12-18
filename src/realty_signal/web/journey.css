@@ -246,6 +246,12 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #v2ReportBody .v2-report-section { padding:22px 0; }
 #v2ReportBody .v2-report-section > h3 { margin:0 0 12px; font-size:18px; }
 #v2ReportBody .lr-verdict { padding:14px 16px; }
+#lrPrice .lr-adjustment { border-top:1px solid var(--line); }
+#lrPrice .lr-adjustment summary { cursor:pointer; padding:13px 0; font-size:15px; font-weight:600; }
+#lrPrice .lr-adjustment dl { margin:0; font-size:14px; }
+#lrPrice .lr-adjustment dl div { display:flex; flex-wrap:wrap; gap:3px 12px; padding:5px 0; }
+#lrPrice .lr-adjustment dd { margin:0 0 0 auto; font-weight:650; font-variant-numeric:tabular-nums; }
+#lrPrice .lr-adjustment dl div:last-child { color:var(--accent); }
 #v2ReportBody :is(.lr-verdict,.lr-budget-answer) p.v2-muted { margin-bottom:0; }
 #v2ReportBody .lr-finance { margin-block:14px; }
 #v2ReportBody .lr-alternatives { margin:10px 0 0; }

@@ -112,8 +112,16 @@
 
   function listingPriceSummary(price, failures, stale) {
     if (stale) return '<b>현재 호가를 먼저 확인해 주세요</b><p class="v2-muted">수집 후 시간이 지나 현재 가격과 다를 수 있습니다. 아래 거래 자료는 참고용입니다.</p>';
+    const adjusted = listingAdjusted(price);
+    if (adjusted) {
+      const gap = adjusted.gap_pct;
+      const verdict = gap === 0 ? '보정 참고가와 비슷해요' :
+        `보정 참고가보다 ${Math.abs(gap)}% ${gap < 0 ? '낮아요' : '높아요'}`;
+      return `<b>호가가 ${esc(verdict)}</b><p class="v2-muted">전용 ${esc(adjusted.area_m2)}㎡ · 중개거래 ${esc(adjusted.count)}건 · ${esc(adjusted.first)} ~ ${esc(adjusted.last)}</p>`;
+    }
     const diff = Number(price?.['호가차이율']);
     if (listingTradeSampleReady(price) && price['호가차이율'] != null && Number.isFinite(diff)) {
+      if (price.mixed_area) return `<b>유사 면적 거래 중앙값${diff ? '보다 ' + Math.abs(diff) + '% ' + (diff < 0 ? '낮아요' : '높아요') : '과 같아요'}</b>`;
       if (price.비교개월 > 6) {
         const delta = diff ? `${Math.abs(diff).toLocaleString('ko-KR')}% ${diff < 0 ? '낮아요' : '높아요'}` : '같아요';
         return `<b>${esc(price.비교개월)}개월 거래 중앙값${diff ? '보다' : '과'} ${esc(delta)}</b>`;
@@ -124,7 +132,7 @@
     }
     const ref = listingFloorReference(price);
     if (ref) {
-      return `<b>같은 면적 전체 층은 ${money(ref.최저)} ~ ${money(ref.최고)}</b>
+      return `<b>${price.mixed_area?'유사 면적':'같은 면적'} 전체 층은 ${money(ref.최저)} ~ ${money(ref.최고)}</b>
         <p class="v2-muted">최근 6개월 · ${esc(ref.건수)}건 · ${esc(ref.층범위?.[0])}~${esc(ref.층범위?.[1])}층. 비슷한 층의 거래가 부족해 호가 차이는 계산하지 않았어요.</p>`;
     }
     const refreshable = (failures || []).includes('trade_cache_unavailable');
@@ -143,7 +151,25 @@
     return price?.상태 === '보류' && ref?.건수 >= 3 && ref.최저 > 0 && ref.최고 >= ref.최저 ? ref : null;
   }
 
+  function listingAdjusted(price) {
+    const a = price?.adjusted;
+    return a && Number.isFinite(a.price) && a.price > 0 && Number.isFinite(a.gap_pct)
+      && Number.isInteger(a.count) && a.count >= 3 && a.area_m2 > 0 ? a : null;
+  }
+
+  function adjustmentDetails(price, item) {
+    const a = listingAdjusted(price);
+    if (!a || item.stale || item.source_conflict) return '';
+    return `<details class="lr-adjustment"><summary>참고가 계산 과정</summary>
+      <dl><div><dt>같은 세부 면적 거래 중앙값</dt><dd>${money(a.raw_median)}</dd></div>
+        <div><dt>${esc(price.입력층)}층 기준으로 환산</dt><dd>${money(a.floor_median)}</dd></div>
+        <div><dt>${esc(item.region)} 가격 변동 반영</dt><dd>${money(a.price)}</dd></div></dl>
+      <p class="v2-muted">수도권 층별 가격 차이와 거래월 중순부터 KB 기준일(${esc(a.index_date)})까지의 지역 변동률을 거래별로 반영했어요. 전용면적은 0.01㎡ 단위로 대조하며 평면·향·수리 상태는 반영하지 못해요.</p>
+      <p class="v2-muted">추정값은 급매 판정과 가격 차이 순위에서 제외해요.</p></details>`;
+  }
+
   function listingPriceHeading(price) {
+    if (listingAdjusted(price)) return '층과 거래 시점을 반영한 참고가';
     if (listingFloorReference(price)) return '최근 6개월 전체 층 거래 범위';
     if (!listingTradeSampleReady(price)) return '실거래 비교 근거';
     return price.비교개월 > 6 ? '호가와 과거 거래 비교' : '호가, 최근 거래와 비교하면?';
@@ -157,15 +183,16 @@
   // A price comparison is useful only when the same-condition sample is usable.
   // Keep missing, stale and conflicting prices out of the visual comparison too.
   function listingPriceChart(item, price) {
-    const asking = Number(item.asking_manwon), median = Number(price['중앙값']);
-    if (item.stale || item.source_conflict || !listingTradeSampleReady(price)
+    const a = listingAdjusted(price);
+    const asking = Number(item.asking_manwon), median = a?.price ?? Number(price['중앙값']);
+    if (item.stale || item.source_conflict || (!a && !listingTradeSampleReady(price))
         || !Number.isFinite(asking) || asking <= 0) return '';
     const max = Math.max(asking, median);
     const bar = (label, value, kind) => `<div class="lr-price-row"><div><span>${label}</span><b>${money(value)}</b></div>
       <div class="lr-bar-track" aria-hidden="true"><span class="${kind}" style="width:${value / max * 100}%"></span></div></div>`;
-    return `<div class="lr-price-chart" aria-label="호가와 동일 조건 실거래 중앙값 비교">
-      ${bar('이 매물 호가', asking, 'lr-bar-asking')}${bar('실거래 중앙값', median, 'lr-bar-trade')}
-      <p class="v2-muted">중앙값은 비교 거래를 가격순으로 놓았을 때 가운데 값입니다. 적정 매수가를 뜻하지 않습니다.</p></div>`;
+    return `<div class="lr-price-chart" aria-label="${a?'호가와 보정 참고가 비교':price.mixed_area?'호가와 유사 면적 실거래 중앙값 비교':'호가와 동일 조건 실거래 중앙값 비교'}">
+      ${bar('이 매물 호가', asking, 'lr-bar-asking')}${bar(a?'보정 참고가':'실거래 중앙값', median, 'lr-bar-trade')}
+      ${a ? '' : '<p class="v2-muted">중앙값은 비교 거래를 가격순으로 놓았을 때 가운데 값입니다. 적정 매수가를 뜻하지 않습니다.</p>'}</div>`;
   }
 
   function listingHighlights(report) {
@@ -179,6 +206,7 @@
   function priceBandFacts(item, price) {
     const band = price?.['가격대'];
     if (!listingTradeSampleReady(price) || item.stale || item.source_conflict) return '';
+    if (price.mixed_area) return '<p class="v2-muted">인근 층 거래에는 0.1㎡로 반올림할 때만 면적이 같은 집이 포함될 수 있어요. 급매 판정에서는 제외해요.</p>';
     if (price.비교개월 > 6) return '<p class="v2-muted">최근 6개월 거래가 3건 미만이라 기간을 넓혔어요. 급매 판정과 가격 차이 순위에서 제외해요.</p>';
     if (!band) {
       const why = price['입력층'] == null ? '층을 확인하지 못해 전체 층과 비교했어요.'
@@ -603,8 +631,11 @@
             ? '<b>원천별 호가가 달라 확인이 필요해요</b><p class="v2-muted">현재 판매 가격을 확인하기 전에는 가격 차이를 계산하지 않습니다.</p>'
             : listingPriceSummary(price, report.partial_failures, item.stale)}</div>
           ${listingPriceChart(item, price)}
-          ${priceBandFacts(item, price)}
-          ${listingTradeSampleReady(price) ? `<h4 class="lr-data-title">${item.stale || item.source_conflict ? '참고 자료 · 현재 호가 비교 아님' : '국토부 동일 조건 거래'}</h4>${listingTradeFacts(price)}` : ''}
+          ${adjustmentDetails(price, item)}
+          ${listingAdjusted(price) && listingTradeSampleReady(price)
+            ? `<details class="lr-adjustment"><summary>보정 전 인근 층 실거래 · ${esc(price.표본수)}건</summary>${listingTradeFacts(price)}${priceBandFacts(item, price)}</details>`
+            : listingTradeSampleReady(price) ? `${priceBandFacts(item, price)}<h4 class="lr-data-title">${item.stale || item.source_conflict ? '참고 자료 · 현재 호가 비교 아님' : price.mixed_area ? '국토부 유사 면적 거래' : '국토부 동일 조건 거래'}</h4>${listingTradeFacts(price)}`
+            : listingAdjusted(price) && listingFloorReference(price) ? `<p class="v2-muted">최근 6개월 ${price.mixed_area?'유사 면적 ':''}전체 층 실거래 · ${money(price.전체층참고.최저)} ~ ${money(price.전체층참고.최고)}</p>` : ''}
           </section>`;
       const actionItems = isAuction ? [
         '법원 원문에서 사건번호·매각기일·최저매각가가 최신인지 확인',
@@ -880,7 +911,7 @@
           ${entries.map(entry => { const listing = entry.listing || {}, price = entry.price || {};
             return `<div class="v2-row"><b>${esc(listing.name || '단지 미확인')}</b> · ${money(listing.asking_manwon)}
               <p>${esc(listing.region || '')} · ${listing.exclusive_m2 ? `${esc(listing.exclusive_m2)}㎡` : '면적 미확인'} · 수집 ${esc(listing.collected_at || '시점 미확인')}</p>
-              <p>당시 가격 근거: ${price['상태'] === '관측비교' ? `${price.비교개월>6?esc(price.비교개월)+'개월 참고 · ':''}동일 조건 실거래 ${esc(price['표본수'])}건 대비 ${esc(price['호가차이율'])}%` : esc(price['이유'] || '비교 보류')}</p></div>`;
+              <p>당시 가격 근거 · ${esc(listingPriceLine(price) || price['이유'] || '비교 보류')}</p></div>`;
           }).join('')}
           ${(report.cautions || []).map(text => `<p class="v2-caution">${esc(text)}</p>`).join('')}
           <p class="v2-muted">당시 미비교 항목: ${(report.unknowns || []).map(esc).join(' · ') || '기록 없음'}</p>
@@ -893,7 +924,7 @@
         <p class="v2-muted">${esc(item.region)} · 수집 ${esc(report.asof || '시각 미확인')} · 저장 ${esc(new Date(saved.saved_at * 1000).toLocaleString('ko-KR'))}</p>
         <p class="v2-caution">이 자료는 저장 후 바뀌지 않습니다. 현재 호가·판매 여부·내 예산·시그널을 뜻하지 않습니다.</p>
         <p>${esc((report.lines || {}).cash || '자금 계산은 확인이 필요합니다.')}</p>
-        <h3>당시 가격 근거</h3><div class="v2-row">${esc((report.price || {})['이유'] || '동일 조건 실거래와의 비교를 확인하세요.')}</div>
+        <h3>당시 가격 근거</h3><div class="v2-row">${esc(listingPriceLine(report.price) || report.price?.이유 || '비교 보류')}</div>
         <h3>당시 장점</h3>${rows(report.positive) || '<p>확인된 장점이 없습니다.</p>'}
         <h3>당시 주의할 점</h3>${rows(report.cautions, true) || '<p>당시 확인된 주의 항목이 없습니다.</p>'}
         <details><summary>당시 자료와 기준일</summary><p class="v2-muted">${evidence || '자료 기준일을 확인할 수 없습니다.'}</p></details>
