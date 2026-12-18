@@ -2180,7 +2180,7 @@ def _hanbang_stale() -> bool:
     # Allow one recovery scan for interrupted legacy pages after the same cooldown
     # as manual refresh. Keep backoff for outages and all current-version scans.
     attempted = prior.get("attempted_at")
-    if (prior.get("ok") is True and prior.get("scope_version") in (4, 5)
+    if (prior.get("ok") is True and prior.get("scope_version") in (4, 5, 6)
             and prior.get("interrupted_regions") and not prior.get("failed_requests")
             and type(attempted) in (int, float) and time.time() - attempted >= 600):
         return True
@@ -3940,6 +3940,8 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
             import time
             if raw.get("location_conflict"):
                 row["location_conflict"] = True
+            if raw.get("location_source") == "kakao_complex":
+                row["location_source"] = "kakao_complex"
             fetched = raw.get("fetched_at") or HANBANG_FILE.stat().st_mtime
             row.update(source="hanbang", fetched_at=fetched,
                        preserved=bool(raw.get("stale")),
@@ -3948,7 +3950,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                                         or time.time()-fetched >= _RADAR_MAX_AGE),
                        refresh_failed=source_failed,
                        price_kind="asking", published_at=raw.get("등록일"),
-                       spatial_grain="listing")
+                       spatial_grain="complex" if row.get("location_source") else "listing")
         out.append(row)
 
     radar_failed = {kind: _radar_refresh_status(path).get("ok") is False
@@ -4217,7 +4219,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         if general_refresh.get("empty_reason") == "no_favorite_complexes":
             general_scope = {"failed_regions": 0, "page_limited_regions": 0,
                              "no_favorite_complexes": True}
-        elif general_refresh.get("scope_version") in (4, 5, _HANBANG_SCOPE_VER):
+        elif general_refresh.get("scope_version") in (4, 5, 6, _HANBANG_SCOPE_VER):
             general_scope = {"failed_regions": failed, "page_limited_regions": limited,
                              "successful_regions": general_refresh.get("successful_requests"),
                              "complete_regions": len(general_refresh.get("complete_regions") or []),
@@ -4229,6 +4231,9 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
             if isinstance(extra, list) and extra:
                 general_scope["buy_only_regions"] = len(extra)
                 general_scope["buy_max_pages"] = general_refresh.get("buy_max_pages")
+            excluded = general_refresh.get("zero_price_excluded")
+            if type(excluded) is int and excluded > 0:
+                general_scope["zero_price_excluded"] = excluded
             skipped = general_refresh.get("skipped_listings")
             if type(skipped) is int and skipped > 0:
                 general_scope["skipped_listings"] = skipped
@@ -4364,8 +4369,7 @@ def _scan_region_current(region: str) -> bool:
 
 
 _HANBANG_FAVORITE_CAP = 16
-_HANBANG_DISCOVERY_PAGES = 2
-_HANBANG_SCOPE_VER = 6
+_HANBANG_SCOPE_VER = 7
 
 
 def _complex_name_key(name: str) -> str:
@@ -4468,6 +4472,9 @@ def _hanbang_regions() -> list[str]:
 def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | None = None,
                               *, discovery=()) -> tuple[list[dict], dict]:
     from realty_signal.ingest.hanbang import fetch_region_with_status, fetch_named_region_with_status
+    from realty_signal.ingest.hanbang_location import ComplexLocator
+
+    locator = ComplexLocator(config.kakao_key(), _sigungu_identity_at)
 
     try:
         signals = _signal_map()
@@ -4477,6 +4484,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
     listings, seen, succeeded, complete, limited, failures, named = [], set(), [], [], [], [], []
     interrupted = []
     skipped_listings = 0
+    zero_price = set()
     withdrawn = set()
     queryable = 0
     for region in regions:
@@ -4486,12 +4494,12 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
             continue
         queryable += 1
         expected_sido = _sido_of(region)
-        options = {"max_pages": _HANBANG_DISCOVERY_PAGES} if region in discovery else {}
-        rows, status = (fetch_region_with_status(*point, **options) if point
+        parcels = {}
+        rows, status = (fetch_region_with_status(*point, parcels=parcels) if point
                         else ([], {"phase": "location", "ok": False}))
         used_named = False
         if not status.get("ok") and status.get("phase") == "location" and expected_sido:
-            rows, named_status = fetch_named_region_with_status(expected_sido, region, **options)
+            rows, named_status = fetch_named_region_with_status(expected_sido, region, parcels=parcels)
             if named_status.get("ok"):
                 status = named_status
                 used_named = True
@@ -4509,6 +4517,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
             failures.append({"region": region, "error": "원천 목록에 다른 시군구 매물이 섞여 있음"})
             continue
         withdrawn.update(status.get("withdrawn") or [])
+        zero_price.update(status.get("zero_price_ids") or [])
         if used_named:
             named.append(region)
         succeeded.append(region)
@@ -4518,6 +4527,7 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
         else:
             (complete if status["complete"] else limited).append(region)
         allowed = (names.get(region) or set()) if names is not None else None
+        regional_rows = []
         for item in rows:
             if allowed is not None and not _complex_name_allowed(item.get("단지명") or "", allowed):
                 continue
@@ -4532,11 +4542,23 @@ def _hanbang_scan_with_status(regions: list[str], names: dict[str, set[str]] | N
             item["시도"] = expected_sido
             item["시그널"] = signals.get(region, "")
             item["fetched_at"] = __import__("time").time()
+            regional_rows.append(item)
+        for item in _hanbang_map_rows(regional_rows):
+            if item.get("location_conflict") and not item.get("source_conflict"):
+                point = locator.resolve(item, parcels.get(item["hanbang_id"]))
+                if point:
+                    item.update(lat=point[0], lng=point[1], location_source="kakao_complex")
+                    item.pop("location_conflict")
             listings.append(item)
     required = max(1, (queryable + 1) // 2)
     from realty_signal.ingest.hanbang import MAX_PAGES, PAGE_SIZE
-    return [r for r in listings if r["hanbang_id"] not in withdrawn], {
-        "_withdrawn": sorted(withdrawn), "page_size": PAGE_SIZE, "max_pages": MAX_PAGES,
+    blocked = withdrawn | zero_price
+    listings = [r for r in listings if r["hanbang_id"] not in blocked]
+    return listings, {
+        "_withdrawn": sorted(blocked), "zero_price_excluded": len(zero_price),
+        "corrected_pins": sum(r.get("location_source") == "kakao_complex" for r in listings),
+        "unresolved_pins": sum(bool(r.get("location_conflict")) for r in listings),
+        "page_size": PAGE_SIZE, "max_pages": MAX_PAGES,
         "requested_regions": len(regions), "queryable_regions": queryable,
         "successful_requests": len(succeeded), "successful_regions": succeeded,
         "complete_regions": complete, "limited_regions": limited,
@@ -4670,7 +4692,7 @@ def hanbang_refresh(data: dict = Body(default={})):
             return {"ok": True, "count": 0, "regions": 0, "scan": status}
     if discovery:
         listings, scan = _hanbang_scan_with_status(regions, discovery=set(discovery))
-        scan.update(buy_only_regions=discovery, buy_max_pages=_HANBANG_DISCOVERY_PAGES)
+        scan.update(buy_only_regions=discovery, buy_max_pages=scan["max_pages"])
     else:
         listings, scan = _hanbang_scan_with_status(regions)
     withdrawn = set(scan.pop("_withdrawn", ()))

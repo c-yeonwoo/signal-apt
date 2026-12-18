@@ -40,7 +40,7 @@ def isolated_runtime(tmp_path, monkeypatch, synthetic_market):
     monkeypatch.setattr(db, "_migrated", [False])
     for name in ("ANTHROPIC_API_KEY", "PUBLIC_DATA_KEY", "SMTP_HOST", "SMTP_FROM",
                  "TELEGRAM_BOT_TOKEN", "AI_OPUS_WHITELIST", "ADMIN_EMAILS",
-                 "PERSONAL_LISTING_EMAIL"):
+                 "PERSONAL_LISTING_EMAIL", "KAKAO_REST_API_KEY"):
         monkeypatch.delenv(name, raising=False)
 
     def no_network(*args, **kwargs):

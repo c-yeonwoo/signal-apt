@@ -182,7 +182,8 @@ def snapshot(row: dict) -> dict:
         "refresh_failed": bool(row.get("refresh_failed")),
         "degraded": bool(row.get("degraded")),
         "coordinate": coords,
-        "location_quality": "listing_point_unverified_entrance" if coords else "unknown",
+        "location_quality": ("unknown" if not coords else "complex_point_unverified_entrance"
+                             if row.get("location_source") == "kakao_complex" else "listing_point_unverified_entrance"),
         "complex_source_id": ref.get("hanbang_complex_id") or ref.get("complex_no"),
         "naver_complex_no": naver_no,
     }
