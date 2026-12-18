@@ -99,7 +99,7 @@ def _resolve(row, previous, book):
     """Resolve each provider complex independently, even when names coincide."""
     ambiguous = {"identity_status": "ambiguous"}
     if row.get("_parcel_conflict"):
-        return ambiguous
+        return {**ambiguous, "identity_reason": "provider_conflict"}
     prior_hold = quote_check.ambiguous_identity(previous)
     previous = ambiguous if prior_hold else previous if current_summary(previous) else None
     code = row.get("지역코드")
@@ -126,8 +126,10 @@ def _resolve(row, previous, book):
             if not matched and row.get("_building_key"):
                 matched = (book.get("buildings") or {}).get(row["_building_key"])
                 building_match = bool(matched)
-            if not matched or (seq and seq != matched):
-                return ambiguous
+            if not matched:
+                return {**ambiguous, "identity_reason": "parcel_unresolved"}
+            if seq and seq != matched:
+                return {**ambiguous, "identity_reason": "name_id_conflict"}
             candidate = records.get(matched)
             if (not isinstance(candidate, dict) or candidate.get("apt_seq") != matched
                     or candidate.get("parcel_key") != token
@@ -141,7 +143,7 @@ def _resolve(row, previous, book):
                 return ambiguous
             home = records.get(seq)
             if token and home and home.get("parcel_key") and token != home["parcel_key"]:
-                return ambiguous
+                return {**ambiguous, "identity_reason": "parcel_mismatch"}
         if (previous and previous.get("apt_seq") and home and home.get("apt_seq")
                 and previous["apt_seq"] != home["apt_seq"]):
             return ambiguous

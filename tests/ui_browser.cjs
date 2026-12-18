@@ -1755,7 +1755,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       width:el.getBoundingClientRect().width}));
     assert.equal(behindMap.top,0);
     assert.equal(behindMap.width,360);
-    assert.match(await page.locator('#lrPrice').textContent(),/호가, 최근 거래와 비교하면[\s\S]*가격 비교에 필요한 거래가 부족해요/);
+    assert.match(await page.locator('#lrPrice').textContent(),/실거래 비교 근거[\s\S]*가격 비교에 필요한 거래가 부족해요/);
     assert.match(await page.locator('#lrBudget').textContent(),/내 예산에 맞나요[\s\S]*내 자금을 입력하고 비교/);
     assert.equal(await page.locator('#v2ReportBody .v2-report-more[open]').count(),0);
     assert.doesNotMatch(await page.locator('#v2ReportBody .v2-report-section').allTextContents().then(rows=>rows.join(' ')),/출입구가 검증되지|통학구역 자료를 연결하지/);
