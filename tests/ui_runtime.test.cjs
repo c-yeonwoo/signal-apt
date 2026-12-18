@@ -750,7 +750,7 @@ test('market snapshot revalidates date and guard revision without refetching sta
     '/api/regime': {}, '/api/macro': {},
   };
   const ctx = vm.createContext({
-    meta:null, allSignals:[], selected:null, active:new Set(['BUY']),
+    _CLIENT_VERSION:'first', meta:null, allSignals:[], selected:null, active:new Set(['BUY']),
     activeGrade:new Set(['A','B','C','D','E']), _favRegionKeyByName:new Map(), window:{},
     regionGrade:r=>r?.display_signal||r?.signal||'HELD',
     localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
@@ -791,6 +791,21 @@ test('market snapshot revalidates date and guard revision without refetching sta
   payload['/api/meta']={...payload['/api/meta'],last_date:'2026-10-05'};
   await ctx.loadData();
   assert.equal(refreshed,2);
+  const key=[...saved.keys()][0];
+  const old=JSON.parse(saved.get(key));
+  delete old.clientVersion;
+  saved.set(key,JSON.stringify(old));
+  assert.equal(ctx._marketCached(),null,'never paint a legacy snapshot on an upgraded client');
+  await ctx.loadData();
+  assert.equal(ctx._marketCached().clientVersion,'first');
+  ctx._CLIENT_VERSION='next';
+  payload['/api/signals']=[{region:'노원구',signal:'WATCH',watch_detail:{code:'cooling'}}];
+  assert.equal(ctx._marketCached(),null);
+  const before=calls.length;
+  await ctx.loadData();
+  assert.equal(ctx.allSignals[0].watch_detail.code,'cooling');
+  await ctx.loadData();
+  assert.deepEqual(calls.slice(before).filter(x=>x==='/api/signals'),['/api/signals']);
 });
 
 test('only transient read errors retry with bounded backoff while the same view is still visible', async () => {
