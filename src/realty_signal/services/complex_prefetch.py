@@ -6,7 +6,7 @@ import time
 
 from realty_signal import config, db
 from realty_signal.ingest import complex as cx, complex_grade, transaction_source
-from realty_signal.services import market_data as md
+from realty_signal.services import complex_identity, market_data as md
 from realty_signal.time_kst import now_kst, transaction_months
 
 log = logging.getLogger("realty_signal")
@@ -77,41 +77,37 @@ def _listed_districts():
 
 
 def _prepare_listing_prices(listed, key, months):
-    """One small sale-only snapshot per district, separate from 24-month deep dives."""
+    """Retain 12 sale months separately from 24-month and rental deep dives."""
+    from realty_signal.services.cycle_volume import FIRST_CONTRACT_MONTH
     completed = 0
     blocked = False
     for code in listed:
         cache_key = cx.listing_prices_key(code)
         cached = db.kv_get(cache_key, max_age=DISTRICT_REFRESH_SECONDS)
-        if cx.current_summary(cached) and cached.get("code") == code and isinstance(cached.get("homes"), dict):
+        wanted = [m for m in months[:complex_identity.HISTORY_MONTHS] if m >= FIRST_CONTRACT_MONTH.get(code, "")]
+        if not wanted:
+            continue
+        if (cx.current_summary(cached) and cached.get("code") == code
+                and cached.get("book_version") == complex_identity.BOOK_VERSION
+                and cached.get("history_months") == len(wanted)
+                and isinstance(cached.get("by_seq"), dict)):
             completed += 1
             continue
         if blocked or transaction_source.quota_blocked(key) or not transaction_source.room_for_prefetch():
             blocked = True
             continue
         try:
-            sales = cx._items_parallel(cx._TRADE, code, key, months[:6], background=True)
+            sales = cx._items_parallel(cx._TRADE, code, key, wanted, background=True)
+            book = complex_identity.build_book(code, sales, wanted)
+            if not book["by_seq"] and cached and (cached.get("by_seq") or cached.get("homes")):
+                continue
         except cx.SourceUnavailable as exc:
             if str(exc) in {"prefetch_storage", "prefetch_quota", "quota_exhausted"}:
                 blocked = True
             continue
-        # Build all names from public records. No user list, prices or source IDs are saved.
-        grouped = defaultdict(list)
-        for item in sales:
-            name = cx._canon(item.findtext("aptNm") or "")
-            if name:
-                grouped[name].append(item)
-        homes = {}
-        for name, records in grouped.items():
-            data = cx._aggregate(records[0].findtext("aptNm"), records, [])
-            if data.get("identity_status") != "single_observed":
-                continue
-            homes[name] = {"단지명": data["단지명"], "trade_dong": data.get("trade_dong"),
-                           "평형별": [{k: p[k] for k in ("전용㎡", "비교거래")} for p in data["평형별"]]}
         if transaction_months(1)[0] != months[0] or not transaction_source.room_for_prefetch():
             break
-        db.kv_set(cache_key, {"schema_version": cx.SCHEMA_VERSION, "code": code,
-                              "through_month": months[0][:4] + "-" + months[0][4:], "homes": homes})
+        db.kv_set(cache_key, book)
         completed += 1
     return completed
 

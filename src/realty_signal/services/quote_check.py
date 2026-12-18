@@ -14,7 +14,7 @@ from statistics import median as median_of, quantiles
 from realty_signal.area import area_group
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v6"
+VERSION = "same-area-brokered-v7"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -45,17 +45,20 @@ def validate_floor(value: object) -> int | None:
     return int(floor)
 
 
-def select_window(rows: list[dict], asof: date) -> tuple[list[dict], int]:
-    """Use the latest three calendar months only with three comparable trades."""
+def select_window(rows: list[dict], asof: date, *, months=6) -> tuple[list[dict], int]:
+    """Shortest supported window with three matches. Never use old trades alone."""
     pairs = []
     for row in rows:
         month = date.fromisoformat(row["거래월"] + "-01")
         age = (asof.year - month.year) * 12 + asof.month - month.month
-        if age < 0 or age >= 6:
+        if age < 0 or age >= months:
             raise ValueError("comparison_month_outside_window")
         pairs.append((row, age))
-    recent = [row for row, age in pairs if age < 3]
-    return (recent, 3) if len(recent) >= 3 else (rows, 6)
+    for window in sorted({min(n, months) for n in (3, 6, 9, 12)}):
+        recent = [row for row, age in pairs if age < window]
+        if len(recent) >= 3 or (window == 6 and not recent):
+            return recent, window
+    return rows, months
 
 
 def _price_band(rows: list[dict], asof: date) -> dict | None:
@@ -83,7 +86,7 @@ def _price_band(rows: list[dict], asof: date) -> dict | None:
 def price_screen(price: dict, listing: dict) -> dict | None:
     """Require both trade and independent asking evidence. No inference of urgency."""
     band = price.get("가격대")
-    if (not band or price.get("상태") != "관측비교" or not price.get("입력층")
+    if (not band or (price.get("비교개월") or 0) > 6 or price.get("상태") != "관측비교" or not price.get("입력층")
             or listing.get("region_identity_status") != "matched"
             or not listing.get("collected_at") or not listing.get("complex_source_id")
             or any(listing.get(k) for k in ("stale", "source_conflict", "refresh_due",
@@ -107,6 +110,24 @@ def price_screen(price: dict, listing: dict) -> dict | None:
 
 def ambiguous_identity(detail) -> bool:
     return isinstance(detail, dict) and "ambiguous" in (detail.get("status"), detail.get("identity_status"))
+
+
+def _other_floor_reference(comp, asof):
+    """Actual six-month range only. Never compute a gap, ranking or candidate from it."""
+    samples = []
+    for trade in comp.get("층별표본") or []:
+        month = date.fromisoformat(trade["거래월"] + "-01")
+        age = (asof.year - month.year) * 12 + asof.month - month.month
+        if (0 <= age < 6 and type(trade.get("층")) is int and 1 <= trade["층"] <= 200
+                and type(trade.get("가격")) in (int, float) and isfinite(trade["가격"]) and trade["가격"] > 0
+                and type(trade.get("준공연도")) is int and 1900 <= trade["준공연도"] <= month.year):
+            samples.append(trade)
+    if len(samples) < 3 or len({t["준공연도"] for t in samples}) != 1:
+        return {}
+    prices = [t["가격"] for t in samples]
+    floors = [t["층"] for t in samples]
+    return {"전체층참고": {"건수": len(samples), "최저": min(prices), "최고": max(prices),
+                        "층범위": [min(floors), max(floors)], "기준일": asof.isoformat()}}
 
 
 def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | None = None,
@@ -135,14 +156,17 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return hold("이번 달 실거래가 갱신되면 비교할 수 있습니다.")
     if detail.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
         return hold("거래유형을 구분한 최신 실거래를 다시 확인해 주세요.")
+    months = detail.get("history_months") if detail.get("price_only") or detail.get("status") == "no_exact_trade" else None
+    if type(months) is not int or not 1 <= months <= 12:
+        months = 6
     if detail.get("status") == "no_exact_trade":
-        return {**hold("최근 6개월 자료에서 같은 단지로 확인된 거래를 찾지 못했습니다."),
+        return {**hold(f"최근 {months}개월 자료에서 같은 단지로 확인된 거래를 찾지 못했습니다."),
                 "evidence_status": "no_exact_trade"}
     if detail.get("status") == "unavailable":
         return hold("이 단지의 실거래 자료가 아직 준비되지 않았습니다.")
     if detail.get("status") in {"failed", "stale"} or detail.get("degraded"):
         return hold("단지 실거래 원천이 지연되거나 식별이 불명확합니다.")
-    if detail.get("exact_name") is False:
+    if detail.get("exact_name") is False and not detail.get("verified_seq"):
         return hold("단지명이 정확히 일치하지 않아 실거래를 연결하지 않았습니다.")
     if detail.get("identity_status") != "single_observed":
         return hold("단지 주소·식별자를 확인하기 전에는 가격을 연결하지 않습니다.")
@@ -152,7 +176,7 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return hold("같은 전용면적의 거래 표본이 없습니다.")
     comp = row.get("비교거래") or {}
     if comp.get("상태") != "관측" or (comp.get("건수") or 0) < 3:
-        return {**hold("최근 6개월 비교거래가 3건 미만이거나 거래유형이 확인되지 않습니다."),
+        return {**hold(f"최근 {months}개월 비교거래가 3건 미만이거나 거래유형이 확인되지 않습니다."),
                 "표본수": comp.get("건수") or 0}
     try:
         asof = date.fromisoformat(comp["기준일"])
@@ -162,24 +186,35 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return hold("비교거래 근거가 갱신되지 않았습니다.")
     observed = comp
     band = None
-    if floor is not None:
-        rows = [t for t in comp.get("층별표본") or []
-                if type(t.get("층")) is int and abs(t["층"] - floor) <= 2
+    rows = comp.get("층별표본") or []
+    if floor is not None or months != 6:
+        rows = [t for t in rows if (floor is None or
+                (type(t.get("층")) is int and 1 <= t["층"] <= 200 and abs(t["층"] - floor) <= 2))
                 and type(t.get("가격")) in (int, float) and isfinite(t["가격"]) and t["가격"] > 0]
+        if detail.get("exact_name") is True or detail.get("verified_seq"):
+            try:
+                rows, window = select_window(rows, asof, months=months)
+            except (KeyError, TypeError, ValueError):
+                return hold("거래월을 확인한 뒤 다시 비교해 주세요.")
+            if floor is None and window > 6:
+                return hold("층 정보가 없어 6개월보다 오래된 거래는 비교하지 않습니다.")
+            base["비교개월"] = window
+            basis = f"{floor}층 기준 위아래 2층" if floor is not None else "전체 층"
+            base["비교기준"] = (f"같은 단지·전용면적(0.1㎡) · {basis} · 최근 {window}개월 중개거래")
         if len(rows) < 3:
-            return {**hold("입력 층 ±2층의 최근 비교거래가 3건 미만입니다. 전체 층 결과로 대신하지 않습니다."),
-                    "표본수": len(rows)}
+            reference = (_other_floor_reference(comp, asof) if floor and detail.get("price_only") else {})
+            reason = ("같은 층대의 최근 6개월 거래가 없어 과거 가격만으로 비교하지 않습니다."
+                      if not rows and months > 6 and base.get("비교개월") == 6 else
+                      "입력 층 ±2층의 최근 비교거래가 3건 미만입니다. 전체 층 결과로 대신하지 않습니다.")
+            return {**hold(reason), "표본수": len(rows), **reference}
         years = {t["준공연도"] for t in rows if type(t.get("준공연도")) is int}
         if len(years) > 1:
             return hold("준공연도가 다른 거래가 섞여 있어 같은 연식의 가격을 확인해야 합니다.")
-        if detail.get("exact_name") is True:
-            try:
-                rows, window = select_window(rows, asof)
-            except (KeyError, TypeError, ValueError):
-                return hold("거래월을 확인한 뒤 다시 비교해 주세요.")
-            base["비교개월"] = window
-            base["비교기준"] = (f"같은 단지·전용면적(0.1㎡) · {floor}층 기준 위아래 2층 · "
-                            f"최근 {window}개월 중개거래")
+        if base.get("비교개월", 6) > 6:
+            if not detail.get("apt_seq") or not all(type(t.get("준공연도")) is int for t in rows):
+                return hold("과거 거래의 단지번호와 준공연도가 모두 확인돼야 기간을 넓힐 수 있습니다.")
+            base["historical_reference"] = True
+        elif floor is not None and base.get("비교개월"):
             band = _price_band(rows, asof)
         prices = [t["가격"] for t in rows]
         observed = {"중앙값": median_of(prices), "최저": min(prices), "최고": max(prices),
@@ -188,7 +223,7 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
     if type(median) not in (int, float) or not isfinite(median) or median <= 0:
         return hold("비교거래 중앙값이 유효하지 않습니다.")
     if samples is not None:
-        samples.extend(rows if floor is not None else comp.get("층별표본") or [])
+        samples.extend(rows)
     diff = asking - median
     return {**base, "상태": "관측비교", "이유": None,
             "중앙값": round(median), "범위": [observed.get("최저"), observed.get("최고")],
@@ -247,4 +282,7 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
         return held("비교거래 자료의 형식을 확인할 수 없습니다. 리포트에서 자료를 다시 확인하세요.")
     if detail.get("price_only"):
         result.setdefault("evidence_status", "district_checked")
+        result["match_method"] = detail.get("match_method")
+    if detail.get("history_months"):
+        result["history_months"] = detail["history_months"]
     return {**result, **meta}

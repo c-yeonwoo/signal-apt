@@ -28,6 +28,13 @@ test('report price bars share a zero baseline and do not invent a recommendation
   const ctx=reportFunctions();
   const price={상태:'관측비교',표본수:3,중앙값:50000,호가차이율:-10};
   const result=ctx.listingPriceChart({asking_manwon:45000},price);
+  const history={...price,비교개월:12,match_method:'parcel_apt_seq'};
+  assert.match(ctx.listingPriceSummary(history,[],false),/12개월 거래 중앙값보다 10% 낮아요/);
+  assert.match(ctx.priceBandFacts({},history),/급매 판정과 가격 차이 순위에서 제외/);
+  assert.match(ctx.listingTradeFacts(history),/국토부 단지번호 대조/);
+  const reference={상태:'보류',전체층참고:{건수:3,최저:45000,최고:50000,층범위:[12,18]}};
+  assert.match(ctx.listingPriceSummary(reference,[],false),/전체 층.*4억 5,000만원.*5억원/);
+  assert.equal(ctx.listingPriceChart({asking_manwon:40000},reference),'');
   assert.match(result,/width:90%/);
   assert.match(result,/width:100%/);
   assert.match(result,/이 매물 호가[\s\S]*4억 5,000만원[\s\S]*실거래 중앙값[\s\S]*5억원/);
@@ -1428,6 +1435,7 @@ test('listing price line shows comparable conditions but never turns missing dat
   assert.match(ctx.listingPriceLine(price),/같은 전용면적·인근 층.*10% 낮음.*3건.*할인율 아님/);
   assert.match(ctx.listingPriceLine({...price,호가차이율:0}),/차이 없음/);
   assert.equal(ctx.listingPriceLine(price,true),'실거래 중앙값보다 10% 낮음');
+  assert.match(ctx.listingPriceLine({...price,비교개월:9},true),/^9개월 참고/);
   assert.equal(ctx.listingPriceLine({...price,상태:'보류'},true),'');
   assert.equal(ctx.listingPriceLine({...price,상태:'보류'}),'');
   assert.equal(ctx.listingPriceLine({...price,호가차이율:null}),'');
@@ -1448,6 +1456,7 @@ test('trade-evidence sort puts supported lower quotes first and unverified rows 
   const near={기회도:90,price_comparison:{상태:'관측비교',호가차이율:-2,표본수:8}};
   const equal={기회도:50,price_comparison:{상태:'관측비교',호가차이율:0,표본수:5}};
   const unknown={기회도:100,price_comparison:{상태:'보류',호가차이율:null,표본수:0}};
+  assert.equal(ctx._laTradePriceEvidence({price_comparison:{...lower.price_comparison,비교개월:12}}),null);
   assert.ok(ctx._laCompareTradePrice(lower,near)<0);
   assert.ok(ctx._laCompareTradePrice(near,equal)<0);
   assert.ok(ctx._laCompareTradePrice(equal,unknown)<0);

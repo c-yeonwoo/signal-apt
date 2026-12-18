@@ -5739,12 +5739,15 @@ function _laArea(x){
   return `전용 ${size}㎡${Number.isFinite(py)&&py>0?` · ${py}평`:''}${level}`;
 }
 function listingPriceLine(price,compact=false){
+  if(price?.상태==='보류'&&price.전체층참고?.건수>=3)
+    return `6개월 전체 층 ${price.전체층참고.건수}건 참고 · 인근 층 거래 부족`;
   if(price?.['상태']!=='관측비교'||typeof price['호가차이율']!=='number'||!Number.isFinite(price['호가차이율'])) return '';
   const gap=price['호가차이율'];
   const condition=price['입력층']!=null?'같은 전용면적·인근 층':'같은 전용면적';
   const diff=gap===0?'차이 없음':`${Math.abs(gap)}% ${gap<0?'낮음':'높음'}`;
-  if(compact)return gap===0?'실거래 중앙값과 같음':'실거래 중앙값보다 '+diff;
-  return `${price['비교개월']===3?'최근 3개월 · ':''}${condition} 실거래 중앙값 대비 ${diff} · ${price['표본수']}건 (할인율 아님)`;
+  const period=price.비교개월>6?`${price.비교개월}개월 참고 · `:'';
+  if(compact)return period+(gap===0?'실거래 중앙값과 같음':'실거래 중앙값보다 '+diff);
+  return `${period}${price['비교개월']===3?'최근 3개월 · ':''}${condition} 실거래 중앙값 대비 ${diff} · ${price['표본수']}건 (할인율 아님)`;
 }
 function _laAuctionSize(x){
   const area=Number(x.ref?.['건물면적']);
@@ -5784,7 +5787,7 @@ function _laTradePriceEvidence(row){
   const price=row?.price_comparison;
   const diff=price?.['호가차이율'];
   const count=price?.['표본수'];
-  if(price?.['상태']!=='관측비교'||typeof diff!=='number'||!Number.isFinite(diff)
+  if(price?.비교개월>6||price?.['상태']!=='관측비교'||typeof diff!=='number'||!Number.isFinite(diff)
       ||typeof count!=='number'||!Number.isFinite(count)||count<3) return null;
   return {diff,count};
 }
@@ -11852,7 +11855,7 @@ function _watchPriceEvidence(c){
   if(!c||c.stale||c.source_conflict) return null;
   const p=c?.price_comparison||{};
   const diff=Number(p.호가차이율), count=Number(p.표본수);
-  return p.상태==='관측비교'&&p.호가차이율!=null&&Number.isFinite(diff)
+  return !(p.비교개월>6)&&p.상태==='관측비교'&&p.호가차이율!=null&&Number.isFinite(diff)
     &&Number.isFinite(count)&&count>=3?{diff,count}:null;
 }
 function _watchComparisonReady(w){
@@ -11939,6 +11942,7 @@ function renderListingWatch(){
     const cmp=c?.price_comparison||{};
     const comparison=!isAsking?'매매 실거래 비교 대상 아님':c?.source_conflict?'원천 매물 정보 충돌 · 비교 보류':_watchPriceEvidence(c)
       ? `실거래 중앙값 ${amount(cmp.중앙값)} · ${cmp.호가차이율>0?'+':''}${cmp.호가차이율}% (${cmp.표본수}건)`
+      : cmp.비교개월>6&&cmp.상태==='관측비교'?`${cmp.비교개월}개월 참고 · 중앙값 ${amount(cmp.중앙값)} (${cmp.표본수}건)`
       : (cmp.이유||'동일 조건 거래 비교 보류');
     const fit=c?.budget_fit||{};
     const budget=!isAsking?'매매 예산 비교 제외':c?.source_conflict?'원천 매물 정보 충돌 · 예산 비교 보류':c?.stale?'지난 호가 · 예산 비교 보류':fit.status==='within'?`예산 안 · ${amount(fit.gap_manwon)} 여유`
@@ -12421,7 +12425,7 @@ async function listingCompareOpen(){
     const row=(label,fn)=>`<tr><th scope="row" style="text-align:left;white-space:nowrap;padding:9px 8px;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim)">${label}</th>
       ${items.map(x=>`<td style="min-width:155px;vertical-align:top;padding:9px 8px;border-bottom:1px solid var(--line)">${fn(x)}</td>`).join('')}</tr>`;
     const price=x=>x.price?.['상태']==='관측비교'
-      ?`${esc(x.price['호가차이율'])}% · 거래 ${esc(x.price['표본수'])}건<br><span class="analysis-muted">중앙값 ${_eok(x.price['중앙값'])} · ${esc(x.price['비교기준일']||'기준일 미확인')}</span>`
+      ?`${x.price.비교개월>6?esc(x.price.비교개월)+'개월 참고 · ':''}${esc(x.price['호가차이율'])}% · 거래 ${esc(x.price['표본수'])}건<br><span class="analysis-muted">중앙값 ${_eok(x.price['중앙값'])} · ${esc(x.price['비교기준일']||'기준일 미확인')}</span>`
       :`<span class="analysis-muted">보류 · ${esc(x.price?.['이유']||'동일 조건 거래 부족')}</span>`;
     body.innerHTML=`${(data.warnings||[]).map(w=>`<div class="analysis-muted" style="margin-bottom:5px">⚠ ${esc(w)}</div>`).join('')}
       <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">
@@ -12488,7 +12492,7 @@ function _analysisRender(d){
       <div>학교 · ${zoneCount?`통학구역 후보 ${esc(zoneCount)}곳`:'배정 미확인'}</div>
       <div>일정 · ${(d.development?.items||[]).length?esc(d.development.items[0].내용):'이 단지와 연결된 공식 일정 없음'}</div>
       <div class="analysis-muted">${esc(fit.note||fit.reason||'호가·매수력 외 세금·대출·수리비는 별도 확인')}</div>`);
-    const finding=checked?`동일 면적 거래 ${esc(price['표본수'])}건의 중앙값 ${_eok(price['중앙값'])}. 현재 호가는 ${price['호가차이율']<0?'낮은':'높은'} 편 (${esc(Math.abs(price['호가차이율']))}%).`
+    const finding=checked?`${price.비교개월>6?esc(price.비교개월)+'개월 참고 · ':''}동일 면적 거래 ${esc(price['표본수'])}건의 중앙값 ${_eok(price['중앙값'])}. 현재 호가는 ${price['호가차이율']<0?'낮은':'높은'} 편 (${esc(Math.abs(price['호가차이율']))}%).`
       :esc(price['이유']||'비교할 거래 근거가 부족합니다.');
     html+=card('가격 근거',`<div>${finding}</div>${checked?_analysisTradeChart(d):''}
       <div class="analysis-muted">${esc(price['비교기준']||'동일 단지·면적')} · 표본 ${esc(price['표본수']||0)}건 · 기준 ${esc(price['비교기준일']||'미확인')}<br>호가와 관측 거래의 차이는 할인율이나 적정가가 아닙니다.</div>`);

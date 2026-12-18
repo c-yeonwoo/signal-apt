@@ -1,0 +1,118 @@
+"""Join district-scoped public aptSeq records to verified provider complexes.
+
+A provider number is not an aptSeq. No address, ad ID or provider crosswalk
+belongs in a public district book. Keep one set of samples per public complex.
+"""
+from collections import defaultdict
+from hashlib import sha256
+import re
+
+from realty_signal.ingest import complex as cx, transaction_source
+from realty_signal.services.listing_inventory import source_id
+
+BOOK_VERSION = 2
+HISTORY_MONTHS = 12
+_LOT = re.compile(r"[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?")
+
+
+def parcel_key(code, dong, lot):
+    """Internal equality key only. Never infer a village or strip a development block."""
+    if not isinstance(dong, str) or not isinstance(lot, str) or not re.fullmatch(r"[0-9]{5}", code or ""):
+        return None
+    locality, _, number = " ".join((dong + " " + lot).split()).rpartition(" ")
+    if not (_LOT.fullmatch(number) and re.fullmatch(
+            r"[가-힣][가-힣0-9]{0,11}(?:동|[0-9]{1,2}가|[읍면] [가-힣0-9]+리)", locality)):
+        return None
+    return sha256(f"{code}|{locality}|{number}".encode()).hexdigest()[:32]
+
+
+def mark_parcels(rows, code, parcels):
+    """Reject inconsistent observations within a supplier ID, including across pages."""
+    observed, labels = defaultdict(set), defaultdict(set)
+    for row in rows:
+        cid = source_id(row.get("hanbang_complex_id"))
+        if not cid or row.get("source_conflict"):
+            continue
+        if row.get("동"):
+            labels[cid].add((row["동"], cx._canon(row.get("단지명") or "")))
+        key = parcel_key(code, row.get("동"), parcels.get(row["hanbang_id"]))
+        if key:
+            observed[cid].add(key)
+            row["_parcel_key"] = key
+        elif row["hanbang_id"] in parcels and parcels[row["hanbang_id"]] is None:
+            observed[cid].add(None)
+    for row in rows:
+        cid = source_id(row.get("hanbang_complex_id"))
+        values = observed.get(cid, set())
+        if None in values or len(values) > 1 or len(labels[cid]) > 1:
+            row.pop("_parcel_key", None)
+            row["_parcel_conflict"] = True
+        elif (values and row.get("동") and not row.get("source_conflict")
+              and row["hanbang_id"] not in parcels):
+            # Missing lot, same verified district, supplier ID, name and locality.
+            row["_parcel_key"] = next(iter(values))
+
+
+def build_book(code, sales, months):
+    """One-to-many parcel or name indexes are explicit conflicts, never last-write-wins."""
+    by_seq, names, parcels = defaultdict(list), defaultdict(set), defaultdict(set)
+    for item in sales:
+        if transaction_source.cancelled(item):
+            continue
+        if (item.findtext("sggCd") or code).strip() != code:
+            raise cx.SourceUnavailable("inconsistent_district")
+        name = cx._canon(item.findtext("aptNm") or "")
+        if not name:
+            continue
+        # aptSeq can retain an old district prefix after an administrative split.
+        seq = source_id((item.findtext("aptSeq") or "").strip())
+        dong = (item.findtext("umdNm") or "").strip()
+        lot = (item.findtext("jibun") or "").strip()
+        token = parcel_key(code, dong, lot) if (item.findtext("landCd") or "1").strip() == "1" else None
+        group = seq or ("name:" + name)
+        by_seq[group].append(item)
+        names[name].add(group)
+        if token:
+            parcels[token].add(seq)
+    records = {}
+    for group, items in by_seq.items():
+        data = cx._aggregate(items[0].findtext("aptNm"), items, [], comparison_months=len(months))
+        if data.get("identity_status") != "single_observed":
+            continue
+        records[group] = {"단지명": data["단지명"], "trade_dong": data["trade_dong"],
+                          "apt_seq": data["apt_seq"],
+                          "평형별": [{k: p[k] for k in ("전용㎡", "비교거래")} for p in data["평형별"]]}
+    unique = {name: next(iter(ids)) for name, ids in names.items() if len(ids) == 1}
+    homes = {n: seq for n, seq in unique.items() if seq in records}
+    index = {}
+    for token, ids in parcels.items():
+        seq = next(iter(ids)) if len(ids) == 1 else None
+        index[token] = seq if seq in records else None
+        for group in ids:
+            if group in records:
+                records[group]["parcel_key"] = token
+    return {"schema_version": cx.SCHEMA_VERSION, "book_version": BOOK_VERSION,
+            "through_month": months[0][:4] + "-" + months[0][4:], "history_months": len(months),
+            "code": code, "homes": homes, "by_seq": records, "parcels": index,
+            "ambiguous_names": {n: True for n in names if n not in homes}}
+
+
+def compatible_names(listed, official):
+    """A parcel cannot excuse conflicting phases or lettered blocks."""
+    if listed == official:
+        return True
+    def labels(name):
+        base = re.sub(r"\([0-9]+(?:-[0-9]+)?\)$", "", name.strip())
+        return cx._canon(base)
+    a, b = labels(listed), labels(official)
+    if not a or not b:
+        return False
+    for pattern in (r"[0-9]+", r"([a-z])(?:블럭|블록|단지|동|$)"):
+        left, right = re.findall(pattern, a), re.findall(pattern, b)
+        if left and right and left != right:
+            return False
+    # Do not use an unrelated name even on a currently unique trading parcel.
+    if a == b:
+        return True
+    a, b = (re.sub(r"단지|블럭|블록|[0-9]+차|[0-9]+", "", n) for n in (a, b))
+    return any(a[i:i+2] in b for i in range(len(a)-1))

@@ -465,7 +465,8 @@ def listing_analysis(request: Request, key: str, stage: str = "full", cache_only
             zones = []
         schedule = analysis.official_schedule(row.get("단지명"), zones)
         out = {"status": "ready", **analysis.build(row, detail, profile=profile, schedule=schedule)}
-        if detail and detail.get("status") in {"unavailable", "stale", "failed"}:
+        if (detail and detail.get("status") in {"unavailable", "stale", "failed"}
+                and not out["price"].get("evidence_status")):
             out["partial_failures"] = ["trade_cache_unavailable" if cache_only else
                                        "trade_source_unavailable"]
         if not profile_unavailable:

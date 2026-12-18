@@ -114,9 +114,18 @@
     if (stale) return '<b>현재 호가를 먼저 확인해 주세요</b><p class="v2-muted">수집 후 시간이 지나 현재 가격과 다를 수 있습니다. 아래 거래 자료는 참고용입니다.</p>';
     const diff = Number(price?.['호가차이율']);
     if (listingTradeSampleReady(price) && price['호가차이율'] != null && Number.isFinite(diff)) {
+      if (price.비교개월 > 6) {
+        const delta = diff ? `${Math.abs(diff).toLocaleString('ko-KR')}% ${diff < 0 ? '낮아요' : '높아요'}` : '같아요';
+        return `<b>${esc(price.비교개월)}개월 거래 중앙값${diff ? '보다' : '과'} ${esc(delta)}</b>`;
+      }
       const verdict = diff < 0 ? `비슷한 조건의 최근 거래보다 ${Math.abs(diff).toLocaleString('ko-KR',{maximumFractionDigits:1})}% 낮아요` :
         diff > 0 ? `비슷한 조건의 최근 거래보다 ${diff.toLocaleString('ko-KR',{maximumFractionDigits:1})}% 높아요` : '비슷한 조건의 최근 거래와 비슷해요';
       return `<b>${esc(verdict)}</b>`;
+    }
+    const ref = price?.전체층참고;
+    if (price?.상태==='보류' && ref?.건수>=3 && ref.최저>0 && ref.최고>=ref.최저) {
+      return `<b>같은 면적 전체 층은 ${money(ref.최저)} ~ ${money(ref.최고)}</b>
+        <p class="v2-muted">최근 6개월 · ${esc(ref.건수)}건 · ${esc(ref.층범위?.[0])}~${esc(ref.층범위?.[1])}층. 비슷한 층의 거래가 부족해 호가 차이는 계산하지 않았어요.</p>`;
     }
     const refreshable = (failures || []).includes('trade_cache_unavailable');
     const checked = price?.evidence_status;
@@ -159,6 +168,7 @@
   function priceBandFacts(item, price) {
     const band = price?.['가격대'];
     if (!listingTradeSampleReady(price) || item.stale || item.source_conflict) return '';
+    if (price.비교개월 > 6) return '<p class="v2-muted">최근 6개월 거래가 3건 미만이라 기간을 넓혔어요. 급매 판정과 가격 차이 순위에서 제외해요.</p>';
     if (!band) {
       const why = price['입력층'] == null ? '층을 확인하지 못해 전체 층과 비교했어요.'
         : price['표본수'] < 5 ? '거래가 5건 미만이라 가격대 해석에 주의하세요.'
@@ -186,7 +196,7 @@
       <div><small>비교 거래</small><b>${esc(price['표본수'])}건</b></div>
       <div><small>중앙값</small><b>${money(price['중앙값'])}</b></div>
       <div><small>관측 범위</small><b>${esc(range)}</b></div>
-    </div><p class="v2-muted lr-comparison-basis">${esc(price['비교기준'] || '같은 단지·전용면적의 최근 신고 거래')} · ${esc(price['거래월범위'] || price['비교기준일'] || '기준일 미확인')}</p>
+    </div><p class="v2-muted lr-comparison-basis">${price.match_method==='parcel_apt_seq'?'주소·국토부 단지번호 대조 · ':''}${esc(price['비교기준'] || '같은 단지·전용면적의 최근 신고 거래')} · ${esc(price['거래월범위'] || price['비교기준일'] || '기준일 미확인')}</p>
     <p class="v2-muted">층·집 상태·거래 시점에 따라 달라집니다. 가격 차이를 할인율로 해석하지 마세요.</p>`;
   }
 
@@ -577,7 +587,7 @@
           <div class="v2-answer"><span class="v2-answer-label">02 · 권리·현금</span><h4>확인 전 판단 보류</h4>
             <p class="v2-muted">법원 서류와 점유·인수 권리, 잔금 자금 확인 전에는 권리 안전성·필요 현금·입찰가를 판단할 수 없습니다.</p></div></div></section>`
         : `<section id="lrPrice" class="v2-report-section lr-price-section" aria-label="가격 비교" tabindex="-1">
-          <h3>호가, 최근 거래와 비교하면?</h3>
+          <h3>${price.비교개월>6?'호가와 과거 거래 비교':'호가, 최근 거래와 비교하면?'}</h3>
           <div class="lr-verdict">${item.source_conflict
             ? '<b>원천별 호가가 달라 확인이 필요해요</b><p class="v2-muted">현재 판매 가격을 확인하기 전에는 가격 차이를 계산하지 않습니다.</p>'
             : listingPriceSummary(price, report.partial_failures, item.stale)}</div>
@@ -859,7 +869,7 @@
           ${entries.map(entry => { const listing = entry.listing || {}, price = entry.price || {};
             return `<div class="v2-row"><b>${esc(listing.name || '단지 미확인')}</b> · ${money(listing.asking_manwon)}
               <p>${esc(listing.region || '')} · ${listing.exclusive_m2 ? `${esc(listing.exclusive_m2)}㎡` : '면적 미확인'} · 수집 ${esc(listing.collected_at || '시점 미확인')}</p>
-              <p>당시 가격 근거: ${price['상태'] === '관측비교' ? `동일 조건 실거래 ${esc(price['표본수'])}건 대비 ${esc(price['호가차이율'])}%` : esc(price['이유'] || '비교 보류')}</p></div>`;
+              <p>당시 가격 근거: ${price['상태'] === '관측비교' ? `${price.비교개월>6?esc(price.비교개월)+'개월 참고 · ':''}동일 조건 실거래 ${esc(price['표본수'])}건 대비 ${esc(price['호가차이율'])}%` : esc(price['이유'] || '비교 보류')}</p></div>`;
           }).join('')}
           ${(report.cautions || []).map(text => `<p class="v2-caution">${esc(text)}</p>`).join('')}
           <p class="v2-muted">당시 미비교 항목: ${(report.unknowns || []).map(esc).join(' · ') || '기록 없음'}</p>

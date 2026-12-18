@@ -70,7 +70,7 @@ def _locality(raw_name: str, district: str) -> tuple[str | None, str | None]:
         if not match or not after.strip():
             continue
         locality = after.strip()
-        if re.fullmatch(r"[가-힣][가-힣0-9]{0,11}(?:동|읍|면|리)", locality):
+        if re.fullmatch(r"[가-힣][가-힣0-9]{0,11}(?:동|읍|면|리|[동로]?[0-9]{1,2}가)", locality):
             return locality, city.strip() or None
     return None, None
 
@@ -101,7 +101,7 @@ def normalize(row: dict) -> dict | None:
         lat = lng = None
     locality, locality_city = _locality(raw_name, str(row.get("sggNm") or "").strip())
     return {
-        "hanbang_id": str(source_id), "hanbang_complex_id": str(row.get("hsmpInfoPk") or "") or None,
+        "hanbang_id": str(source_id), "hanbang_complex_id": listing_source_id(row.get("hsmpInfoPk")),
         "단지명": name, "지역": str(row.get("sggNm") or "").strip(),
         "동": locality, "_동표기시도": locality_city,
         "호가": round(price), "전용면적": area, "평형": round(area / 3.3058, 1) if area else None,
@@ -176,11 +176,11 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int,
                         skipped += 1
                     continue
                 ad_id = item["hanbang_id"]
-                # Only for the current scan's exact building check. Never put an
+                # Only for local identity checks and existing pin verification. Never put an
                 # address, block description or parcel in a listing or status.
                 if parcels is not None and item.get("동") and item["동"] == raw.get("emdLiNm"):
                     lot = str(raw.get("lotno") or "").strip()
-                    if re.fullmatch(r"[1-9]\d{0,4}(?:-[1-9]\d{0,4})?", lot):
+                    if re.fullmatch(r"(?:[가-힣]+리 )?[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?", lot):
                         parcels[ad_id] = lot if parcels.get(ad_id, lot) == lot else None
                 previous = seen.get(ad_id) or fresh.get(ad_id)
                 if previous is None:
