@@ -27,6 +27,18 @@ def _client(email):
     return client
 
 
+def test_distant_pin_is_removed_without_remapping_the_ad(tmp_path, monkeypatch):
+    path = tmp_path / "hanbang.json"
+    monkeypatch.setattr(api, "HANBANG_FILE", path)
+    row = {"지역": "강북구", "시도": "서울", "단지명": "테스트", "호가": 50000,
+           "lat": 37.0, "lng": 127.25}
+    near = dict(row, lat=37.64, lng=127.051)
+    path.write_text(json.dumps({"_scan_ver": 99, "listings": [row, near]}))
+    for rows in (api._hanbang_verified_rows(), api.hanbang()["listings"]):
+        assert rows == [dict(row, lat=None, lng=None, location_conflict=True), near]
+    assert json.loads(path.read_text())["listings"][0] == row
+
+
 def test_normalize_apartment_sale_only_and_whitelists_private_fields():
     row = hanbang.normalize(_raw())
     assert row["단지명"] == "상계주공" and row["호가"] == 53_000

@@ -210,6 +210,71 @@ def test_partial_refresh_keeps_unscanned_regions_with_stale_flag(tmp_path):
     assert out[1]["stale"] is True
 
 
+def test_carried_ads_expire_even_when_cache_file_is_fresh(tmp_path, monkeypatch):
+    path = tmp_path / "quicksale.json"
+    monkeypatch.setattr(api, "QUICKSALE_FILE", path)
+    now = 1_800_000_000
+    monkeypatch.setattr(api.time, "time", lambda: now)
+    limit = now - 7 * 86400
+    rows = [{"지역": "A", "stale": True, "fetched_at": stamp, "naver_id": str(i)}
+            for i, stamp in enumerate([limit - 1, limit, now + 60, None, "bad"])]
+    path.write_text(json.dumps({"_scan_ver": 99, "count": len(rows), "listings": rows}))
+    assert api._preserve_unscanned(path, [], {"successful_regions": []}) == [rows[1]]
+    assert [row["naver_id"] for row in api._radar_verified_rows(path, 1)] == ["1"]
+    assert api.quicksale()["count"] == 1
+    now += 1
+    assert api.quicksale()["count"] == 0
+    assert not api._radar_verified_rows(path, 1)
+    assert not api._preserve_unscanned(path, [], {"successful_regions": []})
+
+
+def test_scan_release_gap_uses_only_matching_published_buy(monkeypatch):
+    ref = {"asof": "2026-12-07", "region_id": "kb:1135000000"}
+    label = dict(ref, assessment_status="held", display_signal="HELD", risk_flags=["source_stale"],
+                 last_published=dict(ref, assessment_id="issued", grade="BUY"))
+    monkeypatch.setattr(api.md, "assessed_signal_labels", lambda _: {"노원구": label})
+    monkeypatch.setattr(api, "_code_of", lambda _: "1135000000")
+    monkeypatch.setattr(api, "_timing_asof", lambda: "2026-12-07")
+    assert api._buy_scan_regions() == ["노원구"]
+    for key, value in [("region_id", "kb:1129000000"), ("asof", "2026-11-30"),
+                       ("grade", "WATCH"), ("assessment_id", "")]:
+        with monkeypatch.context() as context:
+            context.setitem(label["last_published"], key, value)
+            assert not api._buy_scan_regions()
+    label["risk_flags"].append("region_identity_ambiguous")
+    assert not api._buy_scan_regions()
+
+
+def test_new_buy_coverage_expedites_once_and_honors_source_retry(tmp_path, monkeypatch):
+    path = tmp_path / "certified.json"
+    path.write_text(json.dumps({"_scan_ver": 99}))
+    monkeypatch.setattr(api, "CERTIFIED_FILE", path)
+    monkeypatch.setattr(api, "_buy_scan_regions", lambda: ["구리시"])
+    status = {"ok": True, "successful_regions": ["노원구"]}
+    monkeypatch.setattr(api, "_radar_refresh_status", lambda _: status)
+    assert api._certified_stale()
+    status["retry_at"] = time.time() + 3600
+    assert not api._certified_stale()
+    del status["retry_at"]
+    status["attempted_regions"] = ["노원구", "구리시"]
+    assert not api._certified_stale()
+
+
+def test_summary_only_feed_is_rechecked_daily_not_hourly(tmp_path, monkeypatch):
+    path = tmp_path / "sale.json"
+    monkeypatch.setattr(api, "QUICKSALE_FILE", path)
+    now = 1_800_000_000
+    monkeypatch.setattr(api.time, "time", lambda: now)
+    monkeypatch.setattr(api, "_buy_scan_regions", lambda: ["구리시"])
+    api._record_radar_refresh(path, {"attempted_at": now, "ok": False, "failed_requests": 1,
+                                    "summary_only_regions": 1, "attempted_regions": ["구리시"]})
+    assert api._radar_refresh_status(path)["retry_at"] == now + 86400
+    now += 3600
+    assert not api._quicksale_stale()
+    monkeypatch.setattr(api, "_buy_scan_regions", lambda: ["구리시", "군포시"])
+    assert api._quicksale_stale()
+
+
 def test_radar_response_distinguishes_verified_zero_from_failure(tmp_path):
     path = tmp_path / "quicksale.json"
     path.write_text(json.dumps({"ready": True, "listings": [], "regions": ["노원구"],

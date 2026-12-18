@@ -53,6 +53,23 @@ def test_assembled_listings_reuse_until_a_source_file_changes(monkeypatch, tmp_p
         api._listing_assembly_cache.clear()
 
 
+def test_warm_cache_expires_carried_quotations_without_a_file_change(monkeypatch):
+    now = 1_800_000_000
+    row = {"source": "baroezip", "preserved": True, "fetched_at": now - 7 * 86400}
+    calls = []
+    def assemble(*args):
+        calls.append(1)
+        return ([row], 1) if len(calls) == 1 else ([], 0)
+    monkeypatch.setattr(api.time, "time", lambda: now)
+    monkeypatch.setattr(api, "_listing_assembly_key", lambda *_: ("test",))
+    monkeypatch.setattr(api, "_listing_assembly_cache", {})
+    monkeypatch.setattr(api, "_assemble_listings", assemble)
+    assert api._assembled_listings({"급매"}, True) == ([row], 1)
+    assert api._assembled_listings({"급매"}, True) == ([row], 1)
+    now += 1
+    assert api._assembled_listings({"급매"}, True) == ([], 0)
+
+
 def test_presale_and_redev_lists_are_rebuilt_every_read(monkeypatch):
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     api._listing_assembly_cache.clear()

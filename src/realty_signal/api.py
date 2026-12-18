@@ -344,20 +344,23 @@ async def _auto_refresh_loop():
         ("telegram_updates", telegram_update_job, 900),
         ("hank", hank_job, 12 * 3600),
     ]
-    # Each loop owns a renewable lease and its own retry/due clock.
+    # Run both the due check and lease claim off the event loop. A cold KB
+    # assessment must not block other sources or require a second worker slot.
+    def run_job(name, fn, interval, first):
+        expedite = ((name == "complex_prefetch" and first)
+                    or (name == "kb" and _kb_due_now())
+                    or (name == "hanbang" and bool(config.personal_listing_email()) and _hanbang_stale())
+                    or (name == "quicksale" and _quicksale_stale())
+                    or (name == "certified" and _certified_stale())
+                    or (name == "hank" and hank_due()))
+        jobs.run(name, fn, interval=interval, expedite=expedite,
+                 retry={"presale_documents": 900, "tier_rotation": 180, "kb": KB_RETRY}.get(name, 3600))
+
     async def serve(name, fn, interval):
         first = True
         while True:
             try:
-                await asyncio.to_thread(jobs.run, name, fn, interval=interval,
-                                        retry={"presale_documents": 900, "tier_rotation": 180, "kb": KB_RETRY}.get(name, 3600),
-                                        expedite=(name == "complex_prefetch" and first) or
-                                                 (name == "kb" and _kb_due_now()) or
-                                                 (name == "hanbang" and bool(config.personal_listing_email())
-                                                  and _hanbang_stale()) or
-                                                 (name == "quicksale" and _quicksale_stale()) or
-                                                 (name == "certified" and _certified_stale()) or
-                                                 (name == "hank" and hank_due()))
+                await asyncio.to_thread(run_job, name, fn, interval, first)
             except Exception as exc:
                 log.error("job state failure: %s %s", name, jobs.error_code(exc))
             first = False
@@ -2146,9 +2149,21 @@ def _radar_due(path, min_ver, *, scope_version=None) -> bool:
     refresh = _radar_refresh_status(path)
     retry_at = refresh.get("retry_at")
     if type(retry_at) in (int, float) and math.isfinite(retry_at):
-        return time.time() >= retry_at
-    return ((scope_version is not None and refresh.get("scope_version") != scope_version)
-            or _radar_cache_stale(path, min_ver))
+        if time.time() >= retry_at:
+            return True
+        # Only the daily summary-only retry can be advanced by a new KB scope.
+        if not refresh.get("summary_only_regions") or refresh["summary_only_regions"] != refresh.get("failed_requests"):
+            return False
+    elif (scope_version is not None and refresh.get("scope_version") != scope_version
+            or _radar_cache_stale(path, min_ver)):
+        return True
+    if path in {QUICKSALE_FILE, CERTIFIED_FILE}:
+        # A pre-publication scan cannot cover a newly eligible district. Include
+        # skipped targets in the attempted set so they don't cause a busy loop.
+        attempted = refresh.get("attempted_regions", refresh.get("successful_regions"))
+        if isinstance(attempted, list):
+            return any(region not in attempted for region in _buy_scan_regions())
+    return False
 
 
 def _quicksale_stale() -> bool:
@@ -2190,6 +2205,24 @@ def _record_radar_refresh(path, status: dict) -> None:
     atomic_json(_radar_refresh_file(path), record_scan(_radar_refresh_status(path), status))
 
 
+def _recent_radar_rows(rows, fallback: float, *, preserving=False) -> list[dict]:
+    """Bound carryovers by the original observation, not each cache rewrite."""
+    now = time.time()
+    result = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        if preserving or row.get("stale"):
+            # A previously carried row without its own timestamp has no proof of age.
+            stamp = row.get("fetched_at", None if row.get("stale") else fallback)
+            if type(stamp) not in (int, float) or not 0 <= now - stamp <= _LISTING_PRICE_MAX_AGE:
+                continue
+            if preserving:
+                row = {**row, "fetched_at": stamp, "stale": True}
+        result.append(row)
+    return result
+
+
 def _radar_cached_response(path, min_ver: int) -> dict:
     """0건·필터·원천 실패·지난 결과를 화면에서 구분할 상태 계약."""
     refresh = _radar_refresh_status(path)
@@ -2203,6 +2236,11 @@ def _radar_cached_response(path, min_ver: int) -> dict:
             refresh_due = _radar_cache_stale(path, min_ver)
             stale = (time.time() - path.stat().st_mtime > _LISTING_PRICE_MAX_AGE
                      or out.get("_scan_ver", 0) < min_ver)
+            if path in {QUICKSALE_FILE, CERTIFIED_FILE}:
+                from realty_signal.ingest.baroezip import safe_market_rows
+                rows = _recent_radar_rows(out.get("listings"), path.stat().st_mtime)
+                out["listings"] = safe_market_rows(rows)
+                out["count"] = len(out["listings"])
             count = len(out.get("listings") or [])
             if refresh.get("ok") is False:
                 state = "stale_failed"
@@ -2220,9 +2258,6 @@ def _radar_cached_response(path, min_ver: int) -> dict:
             out["state"] = state
             out["last_success_at"] = path.stat().st_mtime
             out["refresh"] = refresh
-            if path in {QUICKSALE_FILE, CERTIFIED_FILE}:
-                from realty_signal.ingest.baroezip import safe_market_rows
-                out["listings"] = safe_market_rows(out.get("listings"))
             return out
         except Exception:  # noqa: BLE001
             pass
@@ -2236,7 +2271,7 @@ def _radar_verified_rows(path, min_ver: int) -> list[dict]:
         cached = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(cached, dict) or cached.get("_scan_ver", 0) < min_ver:
             return []
-        rows = cached.get("listings")
+        rows = _recent_radar_rows(cached.get("listings"), path.stat().st_mtime)
         from realty_signal.ingest.baroezip import safe_market_rows
         return safe_market_rows(rows)
     except (FileNotFoundError, ValueError, TypeError):
@@ -3557,6 +3592,31 @@ def _sigungu_identity_at(lat, lng) -> tuple[str, str, str] | None:
     return None
 
 
+@lru_cache(maxsize=1)
+def _district_bounds():
+    return {(name, sido): bounds for name, sido, _, _, bounds in _sigungu_polys()}
+
+
+def _hanbang_map_rows(rows: list[dict]) -> list[dict]:
+    """Keep the supplier district and price, suppress only clearly misplaced pins.
+
+    A simplified border can cut through a building. Require a point outside the
+    entire district bounding box plus roughly 1 km, not just across a polygon.
+    """
+    bounds = _district_bounds()
+    result = []
+    for row in rows:
+        box = bounds.get((row.get("지역"), row.get("시도")))
+        lat, lng = row.get("lat"), row.get("lng")
+        if box and lat is not None and lng is not None:
+            x0, y0, x1, y1 = box
+            if not (type(lat) in (int, float) and type(lng) in (int, float)
+                    and x0 - .012 <= lng <= x1 + .012 and y0 - .01 <= lat <= y1 + .01):
+                row = {**row, "lat": None, "lng": None, "location_conflict": True}
+        result.append(row)
+    return result
+
+
 def _radar_scan_with_status(regions: list[str], *, kind: str = "급매") -> tuple[list[dict], dict]:
     """baroezip spatialmarket 스캔 → 급매 또는 찐매물 + 지역 시그널.
 
@@ -3564,7 +3624,7 @@ def _radar_scan_with_status(regions: list[str], *, kind: str = "급매") -> tupl
     bbox 스캔은 인접 구를 덮으므로, 매물 좌표로 시군구를 역판정해 지역·급지 오분류를 막는다.
     원천 요청이 전부 실패했을 때 ``빈 결과``와 구분할 수 있도록 요청 커버리지를 남긴다.
     """
-    from realty_signal.ingest.baroezip import bbox_around, fetch_market_with_status
+    from realty_signal.ingest.baroezip import SUMMARY_ONLY, bbox_around, fetch_market_with_status
 
     scope = "all" if kind == "찐매물" else None
     try:
@@ -3626,6 +3686,8 @@ def _radar_scan_with_status(regions: list[str], *, kind: str = "급매") -> tupl
     required = max(1, (queryable + 1) // 2)
     status = {
         "requested_regions": len(regions),
+        "attempted_regions": regions,
+        "summary_only_regions": sum(f["error"] == SUMMARY_ONLY for f in failures),
         "queryable_regions": queryable,
         "successful_requests": succeeded,
         "successful_regions": successful_regions,
@@ -3866,6 +3928,8 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                        published_at=None, spatial_grain="listing")
         if kind == "일반매물":
             import time
+            if raw.get("location_conflict"):
+                row["location_conflict"] = True
             fetched = raw.get("fetched_at") or HANBANG_FILE.stat().st_mtime
             row.update(source="hanbang", fetched_at=fetched,
                        preserved=bool(raw.get("stale")),
@@ -3947,7 +4011,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
 _LISTING_CACHEABLE = frozenset({"일반매물", "급매", "찐매물", "경매"})
 _LISTING_KIND_ORDER = {"일반매물": 0, "급매": 0, "찐매물": 0,
                        "청약": 1, "경매": 2, "재건축": 3}
-_listing_assembly_cache: dict[tuple, tuple[list[dict], int]] = {}
+_listing_assembly_cache: dict[tuple, tuple[list[dict], int, float]] = {}
 _listing_assembly_lock = threading.Lock()
 _listing_build_locks = [threading.Lock() for _ in range(32)]
 
@@ -4039,14 +4103,17 @@ def _assembled_listings(types: set[str], include_private: bool) -> tuple[list[di
     with _listing_build_locks[hash(key) % len(_listing_build_locks)]:
         with _listing_assembly_lock:
             hit = _listing_assembly_cache.get(key)
-        if hit is None:
+        if hit is None or time.time() > hit[2]:
             rows, count = _assemble_listings(types, include_private)
-            hit = (rows, count)
+            expires = min((row["fetched_at"] + _LISTING_PRICE_MAX_AGE for row in rows
+                           if row.get("source") == "baroezip" and row.get("preserved")
+                           and type(row.get("fetched_at")) in (int, float)), default=math.inf)
+            hit = (rows, count, expires)
             with _listing_assembly_lock:
                 if len(_listing_assembly_cache) >= 8:
                     _listing_assembly_cache.pop(next(iter(_listing_assembly_cache)))
                 _listing_assembly_cache[key] = hit
-        rows, count = hit
+        rows, count, _ = hit
     return [dict(row) for row in rows], count
 
 
@@ -4128,6 +4195,9 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     kinds = ("경매", "급매", "찐매물", "일반매물", "청약", "재건축")
     general_refresh = (_radar_refresh_status(HANBANG_FILE)
                        if private_access and "일반매물" in requested_types else {})
+    summary_only = [kind for kind, path in (("급매", QUICKSALE_FILE), ("찐매물", CERTIFIED_FILE))
+                    if private_access and kind in requested_types
+                    and _radar_refresh_status(path).get("summary_only_regions")]
     general_scope = None
     if general_refresh.get("ok") is True:
         failed = general_refresh.get("failed_requests")
@@ -4165,6 +4235,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
             "presale_refresh_failed": ("청약" in requested_types and
                                        (db.kv_get("presale_fetch_status") or {}).get("ok") is False),
             "general_refresh_failed": general_refresh.get("ok") is False,
+            "summary_only_sources": summary_only,
             "general_scope": general_scope,
             "sale_version": sale_version,
             "source_record_count": source_record_count,
@@ -4196,6 +4267,8 @@ def hanbang():
         out["regions"] = []
         out["count"] = 0
         out["state"] = "identity_unverified"
+    else:
+        out["listings"] = _hanbang_map_rows(out.get("listings") or [])
     return out
 
 
@@ -4205,10 +4278,37 @@ def _hanbang_verified_rows() -> list[dict]:
         cached = json.loads(HANBANG_FILE.read_text(encoding="utf-8"))
         if not isinstance(cached, dict) or cached.get("_scan_ver", 0) < _HANBANG_SCAN_VER:
             return []
-        return cached.get("listings") or []
+        return _hanbang_map_rows(cached.get("listings") or [])
     except (FileNotFoundError, ValueError, TypeError):
         return []
 
+
+
+def _buy_scan_regions() -> list[str]:
+    """Only a verified, same-observation publication may bridge the release gap."""
+    from realty_signal.services.signal_assessment import listing_reference
+
+    try:
+        labels = md.assessed_signal_labels(today_kst().isoformat())
+        asof = None
+        buy = []
+        for region, label in labels.items():
+            if label.get("assessment_status") == "ready":
+                grade = label.get("display_signal")
+            elif label.get("risk_flags") == ["source_stale"]:
+                asof = asof or _timing_asof()
+                ref = listing_reference(label, asof)
+                if not ref or ref["region_id"] != f"kb:{_code_of(region)}":
+                    continue
+                grade = ref["grade"]
+            else:
+                continue
+            if grade in {"STRONG_BUY", "BUY"} and _scan_region_current(region):
+                buy.append(region)
+        return buy
+    except Exception as exc:  # No raw signal fallback when KB is unavailable.
+        log.warning("급매 대상 지역 안전 판정 미확인: %s", type(exc).__name__)
+        return []
 
 
 def _scan_regions() -> list[str]:
@@ -4224,14 +4324,7 @@ def _scan_regions() -> list[str]:
     except Exception as exc:  # noqa: BLE001 - KB 실패가 외부 매물 수집까지 막지 않게 한다
         log.warning("급매 대상 지역 시그널 미확인: %s", type(exc).__name__)
         df, valid = None, known
-    try:
-        labels = md.assessed_signal_labels(today_kst().isoformat()) if df is not None else {}
-    except Exception as exc:  # noqa: BLE001 - 오래된 원시 BUY로 스캔 대상을 고르지 않는다
-        log.warning("급매 대상 지역 안전 판정 미확인: %s", type(exc).__name__)
-        labels = {}
-    buy = ([r for r in df["region"] if (labels.get(r) or {}).get("assessment_status") == "ready"
-            and (labels.get(r) or {}).get("display_signal") in {"STRONG_BUY", "BUY"}]
-           if df is not None else [])
+    buy = [r for r in _buy_scan_regions() if r in valid] if df is not None else []
     owner_email = config.personal_listing_email()
     owner = db.user_by_email(owner_email) if owner_email else None
     favs = ([region for region in db.actionable_region_favs(owner["id"])
@@ -4428,8 +4521,8 @@ def _preserve_unscanned(path, listings, scan):
         return listings
     successful = set(scan["successful_regions"])
     current = {listing_source_id(row.get("naver_id")) for row in listings} - {None}
-    old = [{**row, "stale": True, "fetched_at": row.get("fetched_at") or path.stat().st_mtime}
-           for row in previous if row.get("지역") not in successful and listing_source_id(row.get("naver_id")) not in current]
+    old = [row for row in _recent_radar_rows(previous, path.stat().st_mtime, preserving=True)
+           if row.get("지역") not in successful and listing_source_id(row.get("naver_id")) not in current]
     return listings + old
 
 
