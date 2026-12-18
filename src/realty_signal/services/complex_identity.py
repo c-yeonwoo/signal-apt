@@ -10,7 +10,7 @@ import re
 from realty_signal.ingest import complex as cx, transaction_source
 from realty_signal.services.listing_inventory import source_id
 
-BOOK_VERSION = 2
+BOOK_VERSION = 3
 HISTORY_MONTHS = 12
 _LOT = re.compile(r"[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?")
 
@@ -26,6 +26,19 @@ def parcel_key(code, dong, lot):
     return sha256(f"{code}|{locality}|{number}".encode()).hexdigest()[:32]
 
 
+def building_key(token, value):
+    """Only a published, literal building number scoped to this exact parcel."""
+    building = re.fullmatch(r"([1-9][0-9]{0,3})(?:동)?", (value or "").strip())
+    if token and building:
+        return sha256(f"{token}|{building[1]}".encode()).hexdigest()[:32]
+    return None
+
+
+def _label(name):
+    # Same provider ID may show an individual tower suffix on just some ads.
+    return cx._canon(re.sub(r"\s+(?:[0-9]{0,4}[A-Z]|[가나다라마바사아자차카타파하])동$", "", name))
+
+
 def mark_parcels(rows, code, parcels):
     """Reject inconsistent observations within a supplier ID, including across pages."""
     observed, labels = defaultdict(set), defaultdict(set)
@@ -34,7 +47,7 @@ def mark_parcels(rows, code, parcels):
         if not cid or row.get("source_conflict"):
             continue
         if row.get("동"):
-            labels[cid].add((row["동"], cx._canon(row.get("단지명") or "")))
+            labels[cid].add((row["동"], _label(row.get("단지명") or "")))
         key = parcel_key(code, row.get("동"), parcels.get(row["hanbang_id"]))
         if key:
             observed[cid].add(key)
@@ -51,11 +64,15 @@ def mark_parcels(rows, code, parcels):
               and row["hanbang_id"] not in parcels):
             # Missing lot, same verified district, supplier ID, name and locality.
             row["_parcel_key"] = next(iter(values))
+        building = building_key(row.get("_parcel_key"), row.pop("_building_no", None))
+        if building:
+            row["_building_key"] = building
 
 
 def build_book(code, sales, months):
     """One-to-many parcel or name indexes are explicit conflicts, never last-write-wins."""
     by_seq, names, parcels = defaultdict(list), defaultdict(set), defaultdict(set)
+    towers = defaultdict(set)
     for item in sales:
         if transaction_source.cancelled(item):
             continue
@@ -74,6 +91,9 @@ def build_book(code, sales, months):
         names[name].add(group)
         if token:
             parcels[token].add(seq)
+            building = building_key(token, item.findtext("aptDong"))
+            if building:
+                towers[token, building].add(seq)
     records = {}
     for group, items in by_seq.items():
         data = cx._aggregate(items[0].findtext("aptNm"), items, [], comparison_months=len(months))
@@ -91,7 +111,16 @@ def build_book(code, sales, months):
         for group in ids:
             if group in records:
                 records[group]["parcel_key"] = token
+    # Shared lots require an observed building, never infer a phase from digits.
+    buildings = {}
+    for (token, key), ids in towers.items():
+        if len(parcels[token]) <= 1 or None in parcels[token] or len(ids) != 1:
+            continue
+        seq = next(iter(ids))
+        if seq in records:
+            buildings[key] = seq
     return {"schema_version": cx.SCHEMA_VERSION, "book_version": BOOK_VERSION,
+            "buildings": buildings,
             "through_month": months[0][:4] + "-" + months[0][4:], "history_months": len(months),
             "code": code, "homes": homes, "by_seq": records, "parcels": index,
             "ambiguous_names": {n: True for n in names if n not in homes}}

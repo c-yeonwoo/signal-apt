@@ -86,7 +86,10 @@ def _price_band(rows: list[dict], asof: date) -> dict | None:
 def price_screen(price: dict, listing: dict) -> dict | None:
     """Require both trade and independent asking evidence. No inference of urgency."""
     band = price.get("가격대")
-    if (not band or (price.get("비교개월") or 0) > 6 or price.get("상태") != "관측비교" or not price.get("입력층")
+    # One provider complex can span several official complexes on the same
+    # parcel. Its other asks cannot independently corroborate a price screen.
+    if (not band or price.get("match_method") == "building_apt_seq"
+            or (price.get("비교개월") or 0) > 6 or price.get("상태") != "관측비교" or not price.get("입력층")
             or listing.get("region_identity_status") != "matched"
             or not listing.get("collected_at") or not listing.get("complex_source_id")
             or any(listing.get(k) for k in ("stale", "source_conflict", "refresh_due",

@@ -113,7 +113,8 @@ def _resolve(row, previous, book):
     base = {"schema_version": book["schema_version"], "through_month": book["through_month"]}
     home = book["homes"].get(canonical)
     verified = False
-    if book.get("book_version") == complex_identity.BOOK_VERSION:
+    building_match = False
+    if book.get("book_version") in (2, complex_identity.BOOK_VERSION):
         records, parcels = book.get("by_seq"), book.get("parcels")
         if not isinstance(records, dict) or not isinstance(parcels, dict):
             return previous
@@ -122,6 +123,9 @@ def _resolve(row, previous, book):
         seq = home if isinstance(home, str) else None
         if token and token in parcels:
             matched = parcels[token]
+            if not matched and row.get("_building_key"):
+                matched = (book.get("buildings") or {}).get(row["_building_key"])
+                building_match = bool(matched)
             if not matched or (seq and seq != matched):
                 return ambiguous
             candidate = records.get(matched)
@@ -144,7 +148,10 @@ def _resolve(row, previous, book):
     elif previous or book.get("book_version") is not None:
         return previous
     if not home:
-        return previous or {**base, "status": "no_exact_trade"}
+        # An empty or fuzzy deep dive must not mask a completed district lookup.
+        if previous and previous.get("평형별") and previous.get("exact_name") is not False:
+            return previous
+        return {**base, "status": "no_exact_trade"}
     if (not isinstance(home, dict) or not isinstance(home.get("단지명"), str)
             or not isinstance(home.get("평형별"), list)):
         return previous
@@ -153,7 +160,8 @@ def _resolve(row, previous, book):
             book["homes"].get(canonical) == home["apt_seq"]):
         return previous
     return {**home, **base, "identity_status": "single_observed", "exact_name": exact or not verified,
-            "verified_seq": verified, "match_method": "parcel_apt_seq" if verified else "exact_name",
+            "verified_seq": verified, "match_method": ("building_apt_seq" if building_match else
+                                                       "parcel_apt_seq" if verified else "exact_name"),
             "price_only": True}
 
 
@@ -180,7 +188,11 @@ def _cached_details(rows):
         except Exception:
             book = None
         for row in group:
-            result[id(row)] = _resolve(row, details.get(_cache_key(row)), book)
+            try:
+                result[id(row)] = _resolve(row, details.get(_cache_key(row)), book)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                # A malformed index entry cannot invalidate unrelated districts.
+                result[id(row)] = None
     return result
 
 
@@ -207,7 +219,9 @@ def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[d
         if not current_summary(detail) and not quote_check.ambiguous_identity(detail):
             detail = {"status": "unavailable"}
         comparison = quote_check.assess_listing(detail, property_analysis.snapshot(row))
-        out.append({**row, "price_comparison": comparison})
+        enriched = {**row, "price_comparison": comparison}
+        enriched.pop("price_screen", None)
+        out.append(enriched)
     out = listing_price_history.attach(out)
     result = _attach_asking_comparison(out, cohort_rows if cohort_rows is not None else rows)
     for row in result:

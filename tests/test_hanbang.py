@@ -235,7 +235,7 @@ def test_private_cache_and_integrated_listings_do_not_leak(tmp_path, monkeypatch
     monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "owner@example.com")
     cache = tmp_path / "hanbang.json"
     cache.write_text(json.dumps({"ready": True, "listings": [
-        {**hanbang.normalize(_raw()), "지역": "노원구", "시도": "서울", "_parcel_key": "private-test-token", "fetched_at": time.time()}],
+        {**hanbang.normalize(_raw()), "지역": "노원구", "시도": "서울", "_parcel_key": "private-test-token", "_building_key": "private-tower-key", "fetched_at": time.time()}],
         "regions": ["노원구"], "_scan_ver": api._HANBANG_SCAN_VER}, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(api, "HANBANG_FILE", cache)
     monkeypatch.setattr(api, "_regime", lambda: {"regions": {"노원구": {"급지": "C"}}})
@@ -245,6 +245,8 @@ def test_private_cache_and_integrated_listings_do_not_leak(tmp_path, monkeypatch
     monkeypatch.setattr(api, "_code_of", lambda region: "1135000000" if region == "노원구" else "")
     owner, guest = _client("owner@example.com"), _client("guest@example.com")
     assert len(owner.get("/api/general-listings").json()["listings"]) == 1
+    assert "private-tower-key" not in owner.get("/api/general-listings").text
+    assert "private-tower-key" not in owner.get("/api/listings/all?types=일반매물&view=card").text
     assert "private-test-token" not in owner.get("/api/general-listings").text
     assert "private-test-token" not in owner.get("/api/listings/all?types=일반매물&view=card").text
     assert guest.get("/api/general-listings").json()["listings"] == []
@@ -666,3 +668,14 @@ def test_automatic_hanbang_scan_uses_same_page_limit_for_favorites_and_buy_regio
     assert not api._hanbang_stale()
     monkeypatch.setattr(api.time, "time", lambda: result["scan"]["attempted_at"] + 601)
     assert api._hanbang_stale()
+
+def test_disclosed_building_number_is_internal_only_and_never_inferred_from_unit():
+    from realty_signal.services import complex_identity as ci
+    for flag, suffix in (("Y", "102호"), ("N", "102동"), ("Y", "102동 901호"), ("Y", "0102동")):
+        raw = _raw(hsmpNm=f"상계주공 {suffix}\n서울 노원구 상계동", bldgAptcmplIndctYn=flag)
+        assert "_building_no" not in hanbang.normalize(raw)
+    row = hanbang.normalize(_raw(bldgAptcmplIndctYn="Y"))
+    assert row["_building_no"] == "102"
+    ci.mark_parcels([row], "11350", {"1": "51-2"})
+    assert "_building_no" not in row
+    assert row["_building_key"] == ci.building_key(row["_parcel_key"], "102동")

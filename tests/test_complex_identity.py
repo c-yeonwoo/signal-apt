@@ -122,3 +122,64 @@ def test_verified_trade_number_under_old_boundary_is_not_a_district_code():
     assert book["code"] == CODE
     with pytest.raises(cx.SourceUnavailable):
         ci.build_book("41590", [trade(0)], transaction_months(12))
+
+
+def test_shared_lot_uses_only_explicit_unique_building_without_pooling():
+    sales = []
+    for phase, amount in ((1, 80000), (2, 99000)):
+        for age in (0, 1, 2):
+            t = trade(age, seq=f"11350-{phase}", name=f"센트럴{phase}단지", amount=amount)
+            ET.SubElement(t, "aptDong").text = f"{phase}01동" if age == 1 else " "
+            sales.append(t)
+    book = publish(sales)
+    row = ad("센트럴")
+    assert assess(row)["price"]["evidence_status"] == "ambiguous"
+    assert book["parcels"][row["_parcel_key"]] is None
+    for number, expected in (("101", 80000), ("201", 99000), ("102", None)):
+        building = ci.building_key(row["_parcel_key"], number)
+        result = assess({**row, "_building_key": building})
+        assert result["price"]["중앙값"] == expected
+        if expected:
+            assert result["price"]["match_method"] == "building_apt_seq"
+            assert result["price"]["표본수"] == 3
+            assert all(t["price_manwon"] == expected for t in result["trades"])
+    first = ci.building_key(row["_parcel_key"], "101")
+    assert assess({**ad("센트럴2단지"), "_building_key": first})["price"]["중앙값"] is None
+    sales[-1].find("aptDong").text = "101"
+    publish(sales)
+    assert assess({**row, "_building_key": first})["price"]["중앙값"] is None
+
+
+def test_tower_suffix_same_id_does_not_relabel_another_complex_or_expose_building():
+    rows = [{"hanbang_id": str(i), "hanbang_complex_id": "234", "동": "상계동", "단지명": name}
+            for i, name in enumerate(("센트럴 A동", "센트럴 B동"))]
+    ci.mark_parcels(rows, CODE, {"0": "51-2", "1": "51-2"})
+    assert all(r["_parcel_key"] == ad()["_parcel_key"] and "_building_key" not in r for r in rows)
+    rows[1]["단지명"] = "다른단지 B동"
+    ci.mark_parcels(rows, CODE, {"0": "51-2", "1": "51-2"})
+    assert all(r["_parcel_conflict"] for r in rows)
+
+
+def test_book_upgrade_keeps_existing_proven_parcels_available():
+    book = publish([trade(i) for i in range(3)])
+    db.kv_set(cx.listing_prices_key(CODE), {**book, "book_version": 2})
+    assert assess(ad())["price"]["중앙값"] == 80000
+
+
+def test_shared_supplier_asking_group_cannot_confirm_one_public_complex_as_a_bargain():
+    price = {"상태": "관측비교", "중앙값": 80000, "가격대": {"하단": 75000},
+             "비교개월": 3, "입력층": 8, "match_method": "building_apt_seq"}
+    listing = {**property_analysis.snapshot(ad()), "collected_at": "today",
+               "asking_comparison": {"상태": "관측비교", "표본수": 5, "공급사": "hanbang", "중앙값": 78000}}
+    assert quote_check.price_screen(price, listing) is None
+    assert quote_check.price_screen({**price, "match_method": "parcel_apt_seq"}, listing)
+    assert not listing_prices.attach([{**ad(), "price_screen": {"candidate": True}}])[0].get("price_screen")
+
+
+def test_one_damaged_record_does_not_drop_other_complexes():
+    book = publish([trade(i) for i in range(3)])
+    book["parcels"]["broken"] = ["invalid-id"]
+    db.kv_set(cx.listing_prices_key(CODE), book)
+    bad, good = listing_prices.attach([{**ad(), "_parcel_key": "broken"}, ad()])
+    assert bad["price_comparison"]["상태"] == "보류"
+    assert good["price_comparison"]["중앙값"] == 80000

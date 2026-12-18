@@ -196,7 +196,7 @@
       <div><small>비교 거래</small><b>${esc(price['표본수'])}건</b></div>
       <div><small>중앙값</small><b>${money(price['중앙값'])}</b></div>
       <div><small>관측 범위</small><b>${esc(range)}</b></div>
-    </div><p class="v2-muted lr-comparison-basis">${price.match_method==='parcel_apt_seq'?'주소·국토부 단지번호 대조 · ':''}${esc(price['비교기준'] || '같은 단지·전용면적의 최근 신고 거래')} · ${esc(price['거래월범위'] || price['비교기준일'] || '기준일 미확인')}</p>
+    </div><p class="v2-muted lr-comparison-basis">${price.match_method==='building_apt_seq'?'지번·건물 동·국토부 단지번호 대조 · ':price.match_method==='parcel_apt_seq'?'주소·국토부 단지번호 대조 · ':''}${esc(price['비교기준'] || '같은 단지·전용면적의 최근 신고 거래')} · ${esc(price['거래월범위'] || price['비교기준일'] || '기준일 미확인')}</p>
     <p class="v2-muted">층·집 상태·거래 시점에 따라 달라집니다. 가격 차이를 할인율로 해석하지 마세요.</p>`;
   }
 
