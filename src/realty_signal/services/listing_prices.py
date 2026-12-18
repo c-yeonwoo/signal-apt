@@ -4,7 +4,7 @@ from bisect import bisect_left
 from math import isfinite
 
 from realty_signal import db
-from realty_signal.area import area_group
+from realty_signal.area import area_hundredths
 from realty_signal.ingest.complex import current_summary, listing_prices_key, _canon
 from realty_signal.services import quote_check, property_analysis
 from realty_signal.services import complex_identity, listing_price_history
@@ -22,7 +22,7 @@ def _asking_group(row):
     code = row.get("지역코드")
     area = ref.get("전용면적") or row.get("전용면적")
     try:
-        area = area_group(area)
+        area = area_hundredths(area)
     except (TypeError, ValueError):
         return None
     if (row.get("유형") not in SALE_KINDS or source not in _SOURCE_COMPLEX_FIELDS
@@ -114,11 +114,12 @@ def _resolve(row, previous, book):
     home = book["homes"].get(canonical)
     verified = False
     building_match = False
-    if book.get("book_version") in (2, complex_identity.BOOK_VERSION):
+    if book.get("book_version") in (2, 3, complex_identity.BOOK_VERSION):
         records, parcels = book.get("by_seq"), book.get("parcels")
         if not isinstance(records, dict) or not isinstance(parcels, dict):
             return previous
         base["history_months"] = book.get("history_months")
+        base["district_code"] = code
         token = row.get("_parcel_key") if _provider_id(row) and row.get("동") else None
         seq = home if isinstance(home, str) else None
         if token and token in parcels:

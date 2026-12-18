@@ -350,6 +350,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         data.partial_failures=['trade_cache_unavailable'];
       if(url.pathname==='/api/v2/listings/report') {
         const key=url.searchParams.get('key');
+        if(key==='일반매물:adjusted'){
+          data.subject.floor=4;
+          data.price={상태:'보류',입력층:4,중앙값:null,호가차이율:null,
+            adjusted:{price:55000,gap_pct:-9.1,count:5,first:'2026-05',last:'2026-09',
+              area_m2:59,raw_median:54000,floor_median:53800,index_date:'2026-09-28'}};
+        }
         if(key==='일반매물:floor-12'||key==='일반매물:same-12'){
           data.subject.floor=12;
           data.subject.ad_token=key==='일반매물:floor-12'?'token-A':'token-B';
@@ -2455,6 +2461,12 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         assert.doesNotMatch(await page.locator('#lrBudget').textContent(),/예산 안에 들어와요/);
       }
     }
+    await page.evaluate(()=>SignalV2.openListing('일반매물:adjusted'));
+    assert.match(await page.locator('#lrPrice').innerText(),/보정 참고가보다 9.1% 낮아요/);
+    assert.doesNotMatch(await page.locator('#lrPrice').innerText(),/실거래 중앙값|거래가 부족해요/);
+    await page.locator('#lrPrice .lr-adjustment summary').click();
+    assert.match(await page.locator('#lrPrice').innerText(),/4층 기준[\s\S]*2026-09-28[\s\S]*급매 판정과 가격 차이 순위에서 제외/);
+    assert.equal(await page.locator('#lrPrice').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     await page.evaluate(()=>SignalV2.openListing('일반매물:above-report'));
     assert.match(await page.locator('#lrBudget').textContent(),/상한보다 2,000만원 높습니다/);
     await page.keyboard.press('Escape');

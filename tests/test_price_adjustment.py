@@ -1,0 +1,106 @@
+"""Price adjustment uses only known, verified past evidence. No network, ads or API key."""
+from datetime import date, timedelta
+from functools import lru_cache
+from pathlib import Path
+from runpy import run_path
+
+import pandas as pd
+import pytest
+
+from realty_signal.area import area_hundredths
+from realty_signal.ingest.kb_weekly import KBWeekly
+from realty_signal.services import market_data, price_adjustment as adj
+
+TODAY = date(2026, 12, 18)
+
+
+def market():
+    rows = [(day, name, "sale_change", value)
+            for day in pd.date_range("2026-01-05", "2026-12-21", freq="W-MON")
+            for name, value in (("전국", 0.), ("노원구", .1), ("구리시", -.1))]
+    return KBWeekly(pd.DataFrame(rows, columns=["date", "region", "metric", "value"]),
+                    {"전국":"0000000000", "노원구":"1135000000", "구리시":"4131000000"}, True)
+
+
+def test_compound_only_published_observations_of_verified_district_no_parent_fallback():
+    kb = market()
+    factors = adj.make_factors(kb, TODAY)
+    assert factors["11350"][0] == "2026-12-14"
+    assert factors["11350"][1]["2026-11"] == pytest.approx(1.001**5)
+    assert factors["41310"][1]["2026-11"] == pytest.approx(.999**5)
+    assert factors["11350"][1]["2026-12"] == 1
+    assert adj.make_factors(kb, TODAY - timedelta(days=1))["11350"][0] == "2026-12-07"
+    kb.long = kb.long[~((kb.long.date == "2026-11-30") & (kb.long.region == "노원구"))]
+    assert "2026-11" not in adj.make_factors(kb, TODAY)["11350"][1]
+    kb.codes["중복"] = kb.codes["노원구"]
+    assert "11350" not in adj.make_factors(kb, TODAY)
+    kb.identity_verified = False
+    assert not adj.make_factors(kb, TODAY)
+
+
+def test_no_stale_or_impossible_index_and_same_day_correction_invalidates_cache(monkeypatch):
+    kb = market()
+    monkeypatch.setattr(market_data, "kb", lru_cache(maxsize=1)(lambda: kb))
+    market_data.clear_caches()
+    assert adj.district_factors(TODAY)
+    kb.long.loc[kb.long.date=="2026-12-14", "value"] = float("inf")
+    market_data.clear_caches()
+    assert not adj.district_factors(TODAY)
+    market_data.clear_caches()
+    assert not adj.make_factors(kb, TODAY + timedelta(days=30))
+
+
+def samples():
+    return [{"층": f, "가격": p, "거래월": m, "준공연도": 2010, "area100": 5998}
+            for f,p,m in [(1,91400,"2026-11"), (7,100000,"2026-10"), (9,100000,"2026-10")]]
+
+
+def calculate(rows, floor=2, area=59.98):
+    return adj.reference(rows, area, floor, TODAY, 12,
+                         ("2026-12-14", {"2026-11":1., "2026-10":1.05, "2026-06":1.1}))
+
+
+def test_floor_then_kb_on_each_trade_before_median_and_fine_area_rounding():
+    rows = samples() + [dict(samples()[1], area100=5997, 가격=50000)]
+    assert area_hundredths("59.975") == 5998
+    result = calculate(rows)
+    assert result["raw_median"] == 100000
+    assert result["floor_median"] == 94900
+    assert result["price"] == 99645
+    assert result["count"] == 3 and result["months"] == 3
+    assert calculate(rows, area=59.97) is None
+    assert calculate(rows, area=84.98) is None
+    assert calculate(rows, floor=31) is None
+    assert rows[0]["가격"] == 91400
+
+
+@pytest.mark.parametrize("change", [{"층": None}, {"층": True}, {"층": 31}, {"준공연도": 2011},
+                                   {"가격": 1}, {"가격": float("nan")}, {"area100": None},
+                                   {"거래월":"2026-09"}, {"거래월":"2027-01"}])
+def test_sparse_invalid_or_mixed_history_does_not_get_an_estimate(change):
+    rows = samples()
+    rows[0].update(change)
+    assert calculate(rows) is None
+
+
+def test_requires_two_contract_months_and_recent_sale_even_if_history_is_large():
+    rows = [dict(r, 거래월="2026-11") for r in samples()]
+    assert calculate(rows) is None
+    rows.append(dict(rows[0], 거래월="2026-06"))
+    assert calculate(rows)["months"] == 9
+    assert not calculate([dict(r, 거래월="2026-06") for r in rows])
+
+
+def test_month_replay_excludes_late_contracts_and_the_whole_target_month():
+    replay = run_path(str(Path(__file__).resolve().parents[1] / "scripts/audit/adjusted_sales.py"))["replay"]
+    def sale(day, floor, price=100000):
+        return date.fromisoformat(day), {"층": floor, "가격": price, "거래월": day[:7],
+                                         "area100": 5998, "준공연도": 2010}
+    data = {("11350", "a", 60.0, 2010, "상계동", "1"): [
+        sale("2026-08-10", 6), sale("2026-08-12", 12), sale("2026-09-01", 11),
+        sale("2026-09-25", 1, 200000), sale("2026-10-01", 1, 200000),
+        sale("2026-11-01", 1), sale("2026-11-30", 1, 200000)]}
+    early = replay(data, market(), 45, months=["202611"])["all"]
+    assert early["targets"] == early["additional"]["n"] == 2
+    assert "previous" not in early
+    assert replay(data, market(), 65, months=["202611"])["all"] == {"targets": 2}

@@ -14,7 +14,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
-from realty_signal.area import area_group
+from realty_signal.area import area_group, area_hundredths
 from realty_signal.auction import _recent_yms
 from realty_signal.time_kst import today_kst, transaction_months
 
@@ -172,7 +172,8 @@ def comparison_evidence(trades: list[dict], *, asof: date | None = None, months=
             "층범위": [min(floors), max(floors)] if floors else None,
             "층미상건수": len(usable) - len(floors), "층미통제": True,
             "층별표본": [{"층": t.get("floor"), "가격": t["amt"], "거래월": t["ym"],
-                      "준공연도": t.get("built")}
+                      "준공연도": t.get("built"),
+                      **({"area100": area_hundredths(t["area"])} if t.get("area") else {})}
                      for t in usable],
             "거래유형미상건수": unknown,
             "직거래제외": len(direct), "기준일": today.isoformat()}

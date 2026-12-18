@@ -192,8 +192,10 @@ def data_age_days() -> float | None:
 
 def clear_caches() -> None:
     from realty_signal.signals.engine import clear_backtest_caches
+    from realty_signal.services.price_adjustment import district_factors
 
     kb.cache_clear()
+    district_factors.cache_clear()
     clear_rotation()
     backtest.cache_clear()
     codes_nospace.cache_clear()
