@@ -366,6 +366,12 @@ def _recover_history(detail, result, area, floor, code):
         result.update(sparse=band, 비교기준일=asof.isoformat(),
                       비교기준=f"동일 단지 · {basis} · 최근 {band['months']}개월 중개거래 · 층과 시점 보정",
                       이유="비교할 거래가 드물어 범위만 추정했어요.")
+    elif not price_adjustment.floor_factor(floor):
+        result["hold_group"] = "floor"
+    else:
+        size = area_hundredths(area)
+        count = sum(price_adjustment._close_area(size, r.get("area100")) for r in rows)
+        result["hold_group"] = "no_sales" if not count else "one_sale" if count == 1 else "quality"
 
 
 def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = None) -> dict:
@@ -423,4 +429,8 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
                                   else detail.get("match_method"))
     if detail.get("history_months"):
         result["history_months"] = detail.get("available_months") or detail["history_months"]
+    if (result.get("상태") == "보류" and not result.get("adjusted") and not result.get("sparse")
+            and (result.get("evidence_status") in {"ambiguous", "locality_mismatch", "no_exact_trade"}
+                 or (detail.get("price_only") and not detail.get("verified_seq")))):
+        result["hold_group"] = "identity"
     return {**result, **meta}

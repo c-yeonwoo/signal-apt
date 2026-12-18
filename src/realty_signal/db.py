@@ -1077,6 +1077,28 @@ def kv_get(k: str, max_age: int | None = None):
     return json.loads(row[0])
 
 
+def _publish_price_revision(c, keys, now):
+    # The global version also covers legacy writers. Keep a district delta in the
+    # same transaction so readers can prove that all changes are accounted for.
+    codes = {k.split(":", 2)[1] for k in keys}
+    markers = ["revision:complex"]
+    if len(codes) == 1:
+        code = codes.pop()
+        if len(code) == 5 and code.isdigit():
+            markers.append(f"revision:prices:{code}")
+    c.executemany("INSERT INTO kv(k,v,ts) VALUES(?,'1',?) ON CONFLICT(k) "
+                  "DO UPDATE SET v=CAST(v AS INTEGER)+1,ts=excluded.ts", [(k, now) for k in markers])
+
+
+def price_revisions():
+    c = conn()
+    try:
+        return {k.rsplit(":", 1)[1]: int(v) for k, v in c.execute(
+            "SELECT k,v FROM kv WHERE k GLOB 'revision:prices:*' OR k='revision:complex'")}
+    finally:
+        c.close()
+
+
 def kv_set(k: str, v) -> None:
     c = conn()
     try:
@@ -1086,8 +1108,7 @@ def kv_set(k: str, v) -> None:
                       (k, json.dumps(v, ensure_ascii=False), now))
             # Same transaction and monotone revision even for two writes in one second.
             if k.startswith(("complex:", "listing_prices:")):
-                c.execute("INSERT INTO kv(k,v,ts) VALUES('revision:complex','1',?) "
-                          "ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1,ts=excluded.ts", (now,))
+                _publish_price_revision(c, (k,), now)
     finally:
         c.close()
 
@@ -1111,8 +1132,7 @@ def put_complex_batch(updates: dict, *, samples: dict | None = None) -> None:
                 c.execute("INSERT INTO kv(k,v,ts) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE "
                           "SET v=excluded.v, ts=excluded.ts WHERE kv.ts < ?",
                           (key, json.dumps(sample, ensure_ascii=False), now, now - 6 * 3600))
-            c.execute("INSERT INTO kv(k,v,ts) VALUES('revision:complex','1',?) "
-                      "ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1,ts=excluded.ts", (now,))
+            _publish_price_revision(c, updates, now)
     finally:
         c.close()
 
