@@ -5483,6 +5483,10 @@ async function checkVisibleSaleVersion(){
   if(_saleVersionPending || document.visibilityState!=='visible' || !document.body.classList.contains('tab-all'))return;
   const types=_laCurrentTypes, cached=_laCache.get(types), epoch=_laCacheEpoch;
   if(!cached?.data?.meta?.sale_version || types!==[..._laSel].join(',') || _laRevalidating.has(types))return;
+  if(cached.data.meta.sale_expires_at && Date.now()>=cached.data.meta.sale_expires_at*1000){
+    _laRevalidate(types,cached.data);
+    return;
+  }
   _saleVersionPending=true;
   try{
     const r=await readDuringDeploy('/api/listings/sale-version',()=>epoch===_laCacheEpoch &&
@@ -5506,6 +5510,7 @@ function _laRevalidate(types,old){
   }).then(d=>{
     if(epoch!==_laCacheEpoch || _laCache.get(types)?.data!==old) return;
     const changed=d.meta?.sale_version!==old.meta?.sale_version ||
+      d.meta?.sale_expires_at!==old.meta?.sale_expires_at ||
       JSON.stringify(d.listings)!==JSON.stringify(old.listings) || d.asof!==old.asof ||
       d.meta?.private_access!==old.meta?.private_access ||
       d.meta?.confirmed_budget!==old.meta?.confirmed_budget || d.meta?.budget_manwon!==old.meta?.budget_manwon ||
@@ -9777,7 +9782,7 @@ function setupComplexPrices(current,data,feed,preferredArea,quote){
     }
     panel.append(status);
     const unique=items.length===1?items[0]:null;
-    const incoming=quote&&key(quote.exclusive_m2)===key(area)?quote:null;
+    const incoming=quote&&key(quote.area_group ?? quote.exclusive_m2)===key(area)?quote:null;
     const chosen=incoming||unique;
     const estimate=chosen?.asking||(offers&&!items.length&&credible(p)?c.중앙값:null);
     loadCxTxCosts(estimate,region,chosen?.exclusive_m2||area,chosen?'호가':'실거래 중앙값');
@@ -9791,7 +9796,7 @@ function setupComplexPrices(current,data,feed,preferredArea,quote){
     draw();
   };
   const initial=ranked()[0];
-  const quoted=quote&&types.find(p=>key(p['전용㎡'])===key(quote.exclusive_m2));
+  const quoted=quote&&types.find(p=>key(p['전용㎡'])===key(quote.area_group ?? quote.exclusive_m2));
   const missingArea=preferredArea&&!quoted&&(!initial||Math.abs(+initial['전용㎡']-preferredArea)>5);
   if(missingArea){
     const placeholder=new Option('면적 선택','',true,true);
@@ -9953,7 +9958,7 @@ ${d.degraded?'<p style="color:var(--warn)">수집이 지연되어 이전 자료�
     body.querySelector('#cxQuoteDetails').open=true;
     const result=body.querySelector('#cxQuoteResult');
     const matched=(d['평형별']||[]).find(p=>Number.isFinite(+p['전용㎡'])
-      && Math.round(+p['전용㎡']*10)===Math.round(quote.exclusive_m2*10));
+      && Math.round(+p['전용㎡']*10)===Math.round((quote.area_group ?? quote.exclusive_m2)*10));
     if(!matched){
       result.textContent='공급사 전용면적과 같은 단지·면적 거래를 찾지 못했습니다. 다른 면적의 거래로 대신 비교하지 않습니다.';
     }else{

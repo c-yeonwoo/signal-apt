@@ -20,7 +20,8 @@ def detail():
         return {"전용㎡": size, "비교거래": {"상태": "관측", "건수": 3,
                 "기준일": today_kst().isoformat(), "중앙값": price, "최저": price, "최고": price,
                 "층별표본": [{"층": n, "가격": price, "거래월": "2026-09"} for n in [7, 8, 9]]}}
-    return {"schema_version": 6, "through_month": today_kst().strftime("%Y-%m"), "identity_status": "single_observed",
+    from realty_signal.ingest.complex import SCHEMA_VERSION
+    return {"schema_version": SCHEMA_VERSION, "through_month": today_kst().strftime("%Y-%m"), "identity_status": "single_observed",
             "평형별": [area(59, 50000), area(84, 80000)]}
 
 
@@ -123,7 +124,7 @@ def test_list_report_and_discovery_endpoints_share_cached_evidence(monkeypatch):
     db.kv_set("complex:11350:비교단지", detail())
     listed = client.get("/api/listings/all", params={"types": "일반매물"})
     assert listed.status_code == 200
-    assert build_calls[:2] == [({"일반매물"}, True), ({"일반매물", "급매", "찐매물"}, True)]
+    assert build_calls == [({"일반매물"}, True)]  # Provider-specific comparisons need no second scan.
     listed_rows = {r["key"]: r for r in listed.json()["listings"]}
     compact = client.get("/api/listings/all", params={"types": "일반매물", "view":"card"})
     assert compact.status_code == 200 and compact.headers["cache-control"] == "private, no-store"
@@ -367,3 +368,44 @@ def test_recent_three_months_only_with_sufficient_floor_matches():
     assert (price["비교개월"], price["표본수"], price["중앙값"]) == (6, 5, 50000)
     rows[2]["거래월"] = "2099-01"
     assert quote_check.assess(data, asking=47500, exclusive_m2=59, floor=8)["상태"] == "보류"
+
+
+def test_decimal_boundaries_share_one_price_key_across_ads_and_transactions():
+    target = asking_row("self", 42000, area=73.55)
+    peers = [asking_row(f"other-{i}", 50000 + i, area=area)
+             for i, area in enumerate([73.55, 73.56, 73.6, 73.47])]
+    compared = listing_prices._attach_asking_comparison([target], [target, *peers])[0]
+    assert compared["asking_comparison"]["중앙값"] == 50001
+    assert compared["asking_comparison"]["표본수"] == 3
+    data = detail()
+    data["평형별"][0]["전용㎡"] = 73.6
+    assert property_analysis.build(row(73.55), data)["price"]["중앙값"] == 50000
+    assert property_analysis.build(row(73.47), data)["price"]["중앙값"] is None
+    for bad in [True, "NaN", "Inf", -1]:
+        assert listing_prices._asking_group(asking_row("a", 45000, area=bad)) is None
+    for invalid in ["000", "null", 0, True]:
+        assert listing_prices._asking_group(asking_row("a", 45000, complex_id=invalid)) is None
+
+
+def test_report_trades_are_the_selected_window_and_kst_day():
+    from datetime import datetime, timezone
+    data, home, _ = _priced_home()
+    samples = data["평형별"][0]["비교거래"]["층별표본"]
+    for sample in samples[:2]:
+        sample["거래월"] = (today_kst().replace(day=1) - timedelta(days=100)).strftime("%Y-%m")
+    home["fetched_at"] = datetime(2026, 12, 17, 15, 20, tzinfo=timezone.utc).timestamp()
+    report = property_analysis.build(home, data)
+    assert report["listing"]["collected_at"] == "2026-12-18"
+    assert report["price"]["비교개월"] == 3
+    assert len(report["trades"]) == report["price"]["표본수"] == 3
+    assert sorted(t["price_manwon"] for t in report["trades"]) == [50000, 52000, 71000]
+    for floor in (True, -1, "잘못된 층"):
+        home["ref"]["층"] = floor
+        assert property_analysis.build(home, data)["price"]["상태"] == "보류"
+
+
+def test_different_dong_or_partial_name_never_compares():
+    data = dict(detail(), trade_dong="하계동")
+    assert property_analysis.build(row(동="상계동"), data)["price"]["상태"] == "보류"
+    assert property_analysis.build(row(동="하계동"), data)["price"]["상태"] == "관측비교"
+    assert property_analysis.build(row(), dict(data, exact_name=False))["price"]["상태"] == "보류"

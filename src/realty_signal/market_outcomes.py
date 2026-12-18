@@ -11,9 +11,10 @@ import sqlite3
 from statistics import median
 import xml.etree.ElementTree as ET
 
+from realty_signal.area import area_group
 from realty_signal.services.quote_check import select_window
 from realty_signal.ingest import transaction_source as source
-from realty_signal.ingest.complex import _TRADE
+from realty_signal.ingest.complex import _RENT, _TRADE
 from realty_signal.real_trade_validation import shift_month
 from realty_signal.time_kst import KST
 
@@ -30,7 +31,7 @@ def as_trade(node, ym):
     try:
         day = date(*(int(field("deal"+part)) for part in ("Year", "Month", "Day")))
         price = int(field("dealAmount").replace(",", ""))
-        area = round(float(field("excluUseAr")), 1)
+        area = area_group(field("excluUseAr"))
         district = field("sggCd")
         building, year = field("aptSeq"), int(field("buildYear"))
         floor = int(field("floor"))
@@ -68,6 +69,10 @@ def read_archive(path, asof):
                 continue
             district = ET.fromstring(month["items"][0]).findtext("sggCd")
             expected = sha256(f"{source.SCHEMA_VERSION}:{_TRADE}:{district}:{ym}".encode()).hexdigest()
+            rent = sha256(f"{source.SCHEMA_VERSION}:{_RENT}:{district}:{ym}".encode()).hexdigest()
+            if identity == rent:
+                counts["rental_months_skipped"] += 1
+                continue
             if expected != identity or month["schema_version"] != source.SCHEMA_VERSION:
                 raise ValueError("district/month or source mismatch")
             counts["months"] += 1

@@ -1085,7 +1085,7 @@ def kv_set(k: str, v) -> None:
             c.execute("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)",
                       (k, json.dumps(v, ensure_ascii=False), now))
             # Same transaction and monotone revision even for two writes in one second.
-            if k.startswith("complex:"):
+            if k.startswith(("complex:", "listing_prices:")):
                 c.execute("INSERT INTO kv(k,v,ts) VALUES('revision:complex','1',?) "
                           "ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1,ts=excluded.ts", (now,))
     finally:

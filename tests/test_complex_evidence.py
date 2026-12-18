@@ -6,7 +6,7 @@ from realty_signal.ingest import complex as cx
 
 def item(**kw):
     data = dict(aptNm="테스트", umdNm="가동", jibun="1", excluUseAr="84.9",
-                dealAmount="50000", deposit="30000", dealYear="2026", dealMonth="8") | kw
+                dealAmount="50000", deposit="30000", monthlyRent="0", dealYear="2026", dealMonth="8") | kw
     node = ET.Element("item")
     for k, v in data.items():
         ET.SubElement(node, k).text = v
@@ -95,3 +95,24 @@ def test_build_year_is_from_the_record_and_never_later_than_the_contract(monkeyp
     samples = detail["평형별"][0]["비교거래"]["층별표본"]
     assert detail["exact_name"] and [s["준공연도"] for s in samples] == [2006, None, None]
     assert not cx._aggregate("테스트1", rows, [])["exact_name"]
+
+
+def test_invalid_transactions_and_uncertain_rent_are_not_prices():
+    sales = [item(dealAmount=amount, excluUseAr="73.55") for amount in ["-1", "0", "NaN", "inf", "75000"]]
+    sales.append(item(excluUseAr="NaN"))
+    rents = [item(monthlyRent=rent, excluUseAr="73.55") for rent in ["-1", "invalid", "10", ""]]
+    rents.append(item(excluUseAr="73.55", deposit="-1"))
+    unknown = item(excluUseAr="73.55")
+    unknown.remove(unknown.find("monthlyRent"))
+    result = cx._aggregate("테스트", sales, rents + [unknown])
+    assert result["총거래"] == 1
+    assert result["평형별"][0]["전용㎡"] == 73.6
+    assert result["평형별"][0]["최근전세"] is None
+
+
+def test_lettered_blocks_and_other_neighborhoods_do_not_supply_rental_or_sale_evidence():
+    homes = cx.aggregate_many([item(aptNm="단지A"), item(aptNm="단지B", jibun="2")],
+                              [item(aptNm="단지B", jibun="2")], ["단지A", "단지B"])
+    assert homes["단지A"]["총거래"] == 1 and homes["단지A"]["평형별"][0]["최근전세"] is None
+    assert homes["단지B"]["평형별"][0]["최근전세"] == 30000
+    assert cx._aggregate("테스트", [item(), item(umdNm="다동", jibun="")], [])["status"] == "ambiguous"

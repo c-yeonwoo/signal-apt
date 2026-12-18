@@ -1,4 +1,5 @@
 """Prepare public transaction summaries without storing user IDs or personal quotes."""
+from collections import defaultdict
 import logging
 import os
 import time
@@ -47,15 +48,72 @@ def _targets():
     return result
 
 
-def _listed_names(identity):
-    # Only observed names are used as hints. Never put asking prices, listing IDs,
-    # or the owner in the public transaction summary.
+def _listed_districts():
+    """Read the verified inventory once. Only pass validated districts to MOLIT."""
     from realty_signal import api
-    if not config.personal_listing_email():
-        return []
-    return [row["단지명"] for row in api._hanbang_verified_rows()
-            if row.get("지역") == identity["name"] and row.get("시도") == identity["sido"]
-            and not row.get("stale") and row.get("단지명")]
+    owner = config.personal_listing_email()
+    if not owner or not db.user_by_email(owner):
+        return {}
+    listed = defaultdict(list)
+    now = time.time()
+    for row in api._hanbang_verified_rows():
+        region, sido, name = row.get("지역"), row.get("시도"), row.get("단지명")
+        stamp = row.get("fetched_at")
+        if (not region or not sido or not name or row.get("source_conflict") or row.get("stale")
+                or type(stamp) not in (int, float) or not 0 <= now - stamp <= api._LISTING_PRICE_MAX_AGE):
+            continue
+        listed[region, sido].append((name, row.get("지역코드")))
+    result = {}
+    for (region, sido), names in listed.items():
+        identity = md.current_region_identity(f"kb:{md.code_of(region)}")
+        if (not identity or identity["sido"] != sido or identity["name"] != region
+                or identity["code"][2:5] == "000"):
+            continue
+        code = identity["code"][:5]
+        observed = list(dict.fromkeys(name for name, supplied in names if not supplied or str(supplied) == code))
+        if observed:
+            result[code] = observed
+    return result
+
+
+def _prepare_listing_prices(listed, key, months):
+    """One small sale-only snapshot per district, separate from 24-month deep dives."""
+    completed = 0
+    blocked = False
+    for code in listed:
+        cache_key = cx.listing_prices_key(code)
+        cached = db.kv_get(cache_key, max_age=DISTRICT_REFRESH_SECONDS)
+        if cx.current_summary(cached) and cached.get("code") == code and isinstance(cached.get("homes"), dict):
+            completed += 1
+            continue
+        if blocked or transaction_source.quota_blocked(key) or not transaction_source.room_for_prefetch():
+            blocked = True
+            continue
+        try:
+            sales = cx._items_parallel(cx._TRADE, code, key, months[:6], background=True)
+        except cx.SourceUnavailable as exc:
+            if str(exc) in {"prefetch_storage", "prefetch_quota", "quota_exhausted"}:
+                blocked = True
+            continue
+        # Build all names from public records. No user list, prices or source IDs are saved.
+        grouped = defaultdict(list)
+        for item in sales:
+            name = cx._canon(item.findtext("aptNm") or "")
+            if name:
+                grouped[name].append(item)
+        homes = {}
+        for name, records in grouped.items():
+            data = cx._aggregate(records[0].findtext("aptNm"), records, [])
+            if data.get("identity_status") != "single_observed":
+                continue
+            homes[name] = {"단지명": data["단지명"], "trade_dong": data.get("trade_dong"),
+                           "평형별": [{k: p[k] for k in ("전용㎡", "비교거래")} for p in data["평형별"]]}
+        if transaction_months(1)[0] != months[0] or not transaction_source.room_for_prefetch():
+            break
+        db.kv_set(cache_key, {"schema_version": cx.SCHEMA_VERSION, "code": code,
+                              "through_month": months[0][:4] + "-" + months[0][4:], "homes": homes})
+        completed += 1
+    return completed
 
 
 def prices_key(code, area, month):
@@ -68,7 +126,7 @@ def prices_result(identity, area, sample):
             "source": "국토교통부 아파트 매매 실거래 공개자료"}
 
 
-def _prepare(identity, favorites, key, months):
+def _prepare(identity, favorites, key, months, *, listed_names=()):
     code, region = identity["code"][:5], identity["name"]
     sales = cx._items_parallel(cx._TRADE, code, key, months, background=True)
     recent_months = set(months[:6])
@@ -86,7 +144,7 @@ def _prepare(identity, favorites, key, months):
     # never displace an existing result. Include additional recently traded homes.
     official = {cx._canon(row.findtext("aptNm") or "") for row in sales}
     # Give homes on the map a share of the bounded cache even in busy districts.
-    listed = list(dict.fromkeys(name for name in _listed_names(identity) if cx._canon(name) in official))
+    listed = list(dict.fromkeys(name for name in listed_names if cx._canon(name) in official))
     names = ([name for name in favorites if cx._canon(name) in official]
              + listed[:COMPLEXES // 2] + names + listed[COMPLEXES // 2:])
     names.extend((row.findtext("aptNm") or "").strip() for row in recent)
@@ -126,6 +184,18 @@ def run():
     months = transaction_months(24)
     prepared = failed = districts = 0
     targets = _targets()
+    try:
+        listed = _listed_districts()
+        covered = _prepare_listing_prices(listed, key, months)
+    except (OSError, ValueError, KeyError, TypeError):
+        # An invalid optional inventory must not prevent verified favorites from refreshing.
+        listed, covered = {}, 0
+        failed += 1
+    if listed:
+        db.kv_set("health:listing_prices", {
+            "through_month": months[0], "checked_at": int(time.time()),
+            "targeted": len(listed), "completed": covered, "pending": len(listed) - covered,
+        })
     up_to_date = 0
     for code, (identity, names) in targets.items():
         marker = f"prepared:year:v{cx.SCHEMA_VERSION}:{code}"
@@ -136,7 +206,7 @@ def run():
             failed += 1
             break
         try:
-            prepared += _prepare(identity, names, key, months)
+            prepared += _prepare(identity, names, key, months, listed_names=listed.get(code, ()))
         except cx.SourceUnavailable as exc:
             failed += 1
             if str(exc) in {"prefetch_storage", "prefetch_quota", "quota_exhausted"}:
@@ -154,4 +224,4 @@ def run():
         log.info("complex_prefetch districts=%d prepared=%d", districts, prepared)
     if failed:
         log.warning("complex_prefetch deferred=%d prepared=%d", failed, prepared)
-    return {"ok": not failed, "prepared": prepared, "districts": districts}
+    return {"ok": not failed and covered == len(listed), "prepared": prepared, "districts": districts}
