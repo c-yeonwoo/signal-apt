@@ -49,21 +49,24 @@ def evaluate(data, kb, months, lag=45):
                     stats["total"]["existing"] += 1
                     continue
                 inputs = history, size/100, floor, day, 24, factors.get(code)
-                previous = model.history_band(*inputs)
+                previous = model.local_band(*inputs, tower=t.get("tower"), stabilize=False)
                 # The target's tower is conditional on the ad disclosing it. Report the
                 # identical replay without it, since past ads cannot be reconstructed.
-                band = model.local_band(*inputs, tower=t.get("tower"))
+                band = model.local_band(*inputs, tower=t.get("tower")) or model.supported_band(*inputs)
                 if not band:
                     if previous:
                         raise AssertionError("lost a previously eligible comparison")
                     continue
-                anonymous = model.local_band(*inputs)
+                anonymous = model.local_band(*inputs) or model.supported_band(*inputs)
                 midpoint = (band["low"] + band["high"])/2
                 prices = [r["가격"] for age, _, r in available if age < band["months"]
-                          and model.floor_factor(r["층"]) and band["min_m2"] <= r["area100"]/100 <= band["max_m2"]]
+                          and (model.floor_factor(r["층"]) or band.get("support") == "upper")
+                          and band["min_m2"] <= r["area100"]/100 <= band["max_m2"]]
                 keys = ["total", "similar" if band["similar"] else "exact",
                         "older" if band["months"] > 12 else "recent", code,
                         "paired" if previous else "new", ("paired:" if previous else "new:") + code]
+                if band.get("support"):
+                    keys.append(band["support"])
                 if band.get("same_tower_count"):
                     keys.append("same_tower")
                 if band.get("trend_pairs"):

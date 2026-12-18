@@ -16,7 +16,7 @@ from realty_signal.services import price_adjustment
 from realty_signal.services.price_adjustment import select_window
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v11"
+VERSION = "same-area-brokered-v12"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -354,17 +354,30 @@ def _recover_history(detail, result, area, floor, code):
         month, level, price, year, size = item[:5]
         rows.append({"거래월": month, "층": level, "가격": price, "준공연도": year, "area100": size,
                      "tower": item[5] if len(item) == 6 else None})
-    band = price_adjustment.local_band(rows, area, floor, asof, months,
-                                       price_adjustment.district_factors(today_kst()).get(code),
-                                       tower=detail.get("_target_tower"))
-    if band and missing_lot:
+    factors = price_adjustment.district_factors(today_kst()).get(code)
+    band = price_adjustment.local_band(rows, area, floor, asof, months, factors, tower=detail.get("_target_tower"))
+    if not band and detail.get("verified_seq"):
+        band = price_adjustment.supported_band(rows, area, floor, asof, months, factors)
+    if band and detail.get("alternative_address"):
+        if band["first"] == band["last"] or price_adjustment._age(band["last"], asof) >= 12:
+            return
+        if detail.get("registry_only"):
+            if band["similar"] or band["count"] < 3 or price_adjustment._age(band["last"], asof) >= 6:
+                return
+            band["registry_name"] = True
+        band["address_check"] = detail["alternative_address"]
+    elif band and missing_lot:
         if band["similar"] or band["first"] == band["last"] or price_adjustment._age(band["last"], asof) >= 9:
             return
         band["missing_parcel"] = True
     if band:
         basis = "유사 전용면적" if band["similar"] else "동일 세부 면적"
+        if band.get("support") in {"pooled", "adjacent_size", "corroborated"}:
+            basis = "다른 평형 환산"
+        identity = "단지 후보" if band.get("address_check") else "동일 단지"
+        method = "인근 층 · 시점 보정" if band.get("support") == "upper" else "층과 시점 보정"
         result.update(sparse=band, 비교기준일=asof.isoformat(),
-                      비교기준=f"동일 단지 · {basis} · 최근 {band['months']}개월 중개거래 · 층과 시점 보정",
+                      비교기준=f"{identity} · {basis} · 최근 {band['months']}개월 중개거래 · {method}",
                       이유="비교할 거래가 드물어 범위만 추정했어요.")
     elif not price_adjustment.floor_factor(floor):
         result["hold_group"] = "floor"
@@ -414,6 +427,16 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
         try:
             _recover_rounded_area(detail, result, area, floor, asking, listing.get("region_code"))
             _recover_history(detail, result, area, floor, listing.get("region_code"))
+            alternative = detail.get("_range_candidate")
+            if (alternative and result.get("상태") == "보류"
+                    and not result.get("adjusted") and not result.get("sparse")):
+                estimate = held("단지와 주소를 다시 확인해 주세요.")
+                _recover_history(alternative, estimate, area, floor, listing.get("region_code"))
+                if estimate.get("sparse"):
+                    estimate.update(입력층=floor, 입력호가=asking, match_method="area_signature",
+                                    history_months=alternative["available_months"], evidence_status="address_check",
+                                    이유="법정동·단지명·면적을 대조했어요. 주소 확인 전에는 추정 범위만 보세요.")
+                    return estimate
             if detail.get("verified_seq") and detail.get("registry"):
                 verified = detail["registry"]
                 from realty_signal.services import parcel_registry

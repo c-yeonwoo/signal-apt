@@ -231,9 +231,10 @@ def _local_midpoint(rows, selected, size, tower, asof, months, ratios):
     return total / weights, info
 
 
-def local_band(rows, area, floor, asof, months, factors, *, tower=None):
+def local_band(rows, area, floor, asof, months, factors, *, tower=None, stabilize=True):
     """Reprice established bands. A separate rescue uses all close sizes in six months."""
-    band = history_band(rows, area, floor, asof, months, factors, weighted=True, tower=tower)
+    band = history_band(rows, area, floor, asof, months, factors, weighted=True, tower=tower,
+                        stabilize=stabilize)
     if band or not factors or not floor_factor(floor) or not 6 <= months <= 24:
         return band
     size, target = area_hundredths(area), floor_factor(floor)
@@ -287,7 +288,7 @@ def _close_area(size, other):
             and not any(min(other, size) <= boundary < max(other, size) for boundary in (6000, 8500)))
 
 
-def history_band(rows, area, floor, asof, months, factors, *, weighted=False, tower=None):
+def history_band(rows, area, floor, asof, months, factors, *, weighted=False, tower=None, stabilize=True):
     """Last resort for a verified parcel. No point estimate, rank, or discount."""
     target = floor_factor(floor)
     if not target or not factors or not 1 <= months <= 24:
@@ -336,6 +337,130 @@ def history_band(rows, area, floor, asof, months, factors, *, weighted=False, to
         return None
     info = {}
     if weighted:
+        baseline = mid
         mid, info = _local_midpoint(rows, selected, size, tower, asof, months, ratios)
+        if stabilize and len(selected) == 2 and last_age >= 6:
+            # A newer ground-floor sale can dominate even after adjustment.
+            latest = max(r["거래월"] for r, _ in selected)
+            newest = next(r for r, _ in selected if r["거래월"] == latest)
+            crosses_low = (newest["층"] <= 3) != (floor <= 3)
+            old_low = last_age >= 12 and floor > 5 and all(r["층"] <= 5 for r, _ in selected)
+            if crosses_low or old_low:
+                mid = (baseline + mid) / 2
+                info["stabilized"] = True
     width = 18 if last_age >= 12 or any(ratios[m] > 1.25 for m in dates) else 16
     return _range(mid, info, size, [r["area100"] for r, _ in selected], dates, window, stamp, width)
+
+
+def _nearby_band(rows, area, floor, asof, months, factors, *, pooled=False):
+    """Last resort for a verified complex only. Never grade, rank or compare a point price."""
+    if not factors or type(floor) is not int or not 1 <= floor <= 100 or not 12 <= months <= 24:
+        return None
+    stamp, ratios = factors
+    size = area_hundredths(area)
+    high = floor > 30
+    window = min(18, months) if high or pooled else 12
+    candidates = []
+    for r in rows:
+        other, level = r.get("area100"), r.get("층")
+        if (type(other) is not int or other <= 0 or type(level) is not int or not 1 <= level <= 100
+                or any(min(other, size) <= limit < max(other, size) for limit in (6000, 8500))):
+            continue
+        if high:
+            if not _close_area(size, other) or abs(level - floor) > 7:
+                continue
+        elif not floor_factor(level) or abs(other - size) > (.2 * size if pooled else min(800, .10 * size)):
+            continue
+        month = r["거래월"]
+        age = _age(month, asof)
+        if age >= window:
+            continue
+        price, year = r.get("가격"), r.get("준공연도")
+        if (age < 0 or type(year) is not int or not 1900 <= year <= int(month[:4])
+                or type(price) not in (int, float) or not isfinite(price) or price <= 0
+                or not .8 <= ratios.get(month, 0) <= 1.45):
+            return None
+        # No extrapolation of the floor premium above the calibrated 30 levels.
+        scale = 1 if high else .9 * floor_factor(floor) / floor_factor(level) + .1
+        value = price * (size / other) ** (.80 if pooled else .85) * scale * (1 + .75 * (ratios[month] - 1))
+        weight = exp(-.16 * age) * (2 if other == size else 1)
+        candidates.append((r, value, weight))
+    if len({r["준공연도"] for r, _, _ in candidates}) != 1:
+        return None
+    # Select by distance and floor alone. Never remove a sale based on its price.
+    near = [x for x in candidates if _close_area(size, x[0]["area100"]) and abs(x[0]["층"] - floor) <= 3]
+    if pooled:
+        method, selected, minimum, freshness, spread = "pooled", candidates, 5, 6, 1.18
+    elif high:
+        method, selected, minimum, freshness, spread = "upper", candidates, 3, 9, 1.18
+    elif len({r["거래월"] for r, _, _ in near}) >= 2 and _age(max(r["거래월"] for r, _, _ in near), asof) < 6:
+        method, selected, minimum, freshness, spread = "near_floor", near, 2, 6, 1.15
+    else:
+        method, selected, minimum, freshness, spread = "adjacent_size", candidates, 3, 6, 1.16
+    dates = {r["거래월"] for r, _, _ in selected}
+    if len(selected) < minimum or len(dates) < 2 or _age(max(dates), asof) >= freshness:
+        return None
+    values = [v for _, v, _ in selected]
+    if not all(isfinite(v) and v > 0 for v in values) or max(values) > min(values) * spread:
+        return None
+    mid = sum(v*w for _, v, w in selected) / sum(w for _, _, w in selected)
+    sizes = [r["area100"] for r, _, _ in selected]
+    return _range(mid, {"support": method}, size, sizes, dates, window, stamp, 18)
+
+
+def _corroborated_band(rows, area, floor, asof, months, factors):
+    # One sale alone is never enough. Require a separate, recent peer market
+    # within the same verified complex and the same 60/85 m² segment.
+    size = area_hundredths(area)
+    stamp, ratios = factors
+    anchor, others = [], []
+    for row in rows:
+        other, level = row.get("area100"), floor_factor(row.get("층"))
+        if (type(other) is not int or not level or abs(other-size) > .5*size
+                or any(min(other, size) <= x < max(other, size) for x in (6000, 8500))):
+            continue
+        age = _age(row["거래월"], asof)
+        if not 0 <= age < months:
+            return None
+        if _close_area(size, other):
+            anchor.append(row)
+        elif age < 18:
+            others.append((abs(log(other/size)), row))
+    if len(anchor) != 1 or len(others) < 3:
+        return None
+    nearest = min(delta for delta, _ in others)
+    peers = [r for delta, r in others if delta < nearest + .02]
+    dates = {r["거래월"] for r in peers}
+    if len(peers) < 3 or len(dates) < 2 or _age(max(dates), asof) >= 6:
+        return None
+    chosen = anchor + peers
+    if len({r.get("준공연도") for r in chosen}) != 1:
+        return None
+    values = []
+    for r in chosen:
+        price, year, month = r.get("가격"), r.get("준공연도"), r["거래월"]
+        if (type(price) not in (int, float) or not isfinite(price) or price <= 0
+                or type(year) is not int or not 1900 <= year <= int(month[:4])
+                or not .8 <= ratios.get(month, 0) <= 1.45):
+            return None
+        scale = .1 + .9*floor_factor(floor)/floor_factor(r["층"])
+        values.append(price * scale * (1 + .75*(ratios[month] - 1)))
+    point, nearby = values[0] * size/anchor[0]["area100"], values[1:]
+    if max(nearby) > min(nearby)*1.30:
+        return None
+    check = median(v*(size/r["area100"])**.72 for v, r in zip(nearby, peers))
+    if not isfinite(check) or not isfinite(point) or abs(check/point - 1) > .13:
+        return None
+    info = {"support": "corroborated", "anchor_m2": anchor[0]["area100"]/100,
+            "anchor_month": anchor[0]["거래월"], "peer_min_m2": min(r["area100"] for r in peers)/100,
+            "peer_max_m2": max(r["area100"] for r in peers)/100}
+    return _range(.6*point + .4*check, info, size, [r["area100"] for r in chosen],
+                  dates | {anchor[0]["거래월"]}, months, stamp, 18)
+
+
+def supported_band(rows, area, floor, asof, months, factors):
+    band = _nearby_band(rows, area, floor, asof, months, factors)
+    if band or not factors or not floor_factor(floor) or not 12 <= months <= 24:
+        return band
+    return (_corroborated_band(rows, area, floor, asof, months, factors)
+            or _nearby_band(rows, area, floor, asof, months, factors, pooled=True))

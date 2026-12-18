@@ -62,6 +62,54 @@ def _label(name):
     return cx._canon(re.sub(r"\s+(?:[0-9]{0,4}[A-Z]|[가나다라마바사아자차카타파하])동$", "", name))
 
 
+def comparison_name(name):
+    """Spelling only. Retain block letters, phase numbers and development names."""
+    label = cx._canon(re.sub(r"\(주상복합\)$", "", name.strip()))
+    return label.replace("e편한세상", "이편한세상").replace("skview", "sk뷰").replace("s클래스", "에스클래스")
+
+
+def parcel_alias(listed, official, locality):
+    """Preserve phase numbers. Allow repeated phase and a local prefix on a proven parcel."""
+    def parts(label):
+        clean = comparison_name(re.sub(r"\([^()]*[0-9]+[~,-][0-9]+동\)$", "", label))
+        clean = clean.removeprefix(locality.removesuffix("동"))
+        digits = set(re.findall("[0-9]+", clean))
+        words = re.sub(r"[0-9]+(?:차|단지)?", "", clean)
+        return digits, words
+
+    left, right = parts(listed), parts(official)
+    if left[0] != right[0] or len(left[0]) != 1:
+        return False
+    a, b = left[1], right[1]
+    return len(a) >= 2 and a == b
+
+
+def area_signatures(rows):
+    """Collect independent area observations without relying on asks or ad count."""
+    signatures = defaultdict(set)
+    for row in rows:
+        row.pop("_observed_sizes", None)
+        ref = row.get("ref") or {}
+        cid = source_id(ref.get("hanbang_complex_id"))
+        if (row.get("source") != "hanbang" or not cid or not row.get("동")
+                or row.get("지역식별상태") != "matched" or row.get("동출처") == "직접 입력"
+                or any(row.get(k) for k in ("_parcel_conflict", "source_conflict", "location_conflict",
+                                             "stale", "degraded", "preserved", "refresh_failed", "refresh_due"))):
+            continue
+        try:
+            area = area_hundredths(ref.get("전용면적"))
+        except ValueError:
+            continue
+        key = (row.get("지역코드"), cid, row["동"], row.get("단지명"), row.get("_parcel_key"))
+        signatures[key].add(area)
+    signatures = {key: tuple(sorted(values)) for key, values in signatures.items()}
+    for row in rows:
+        cid = source_id((row.get("ref") or {}).get("hanbang_complex_id"))
+        key = (row.get("지역코드"), cid, row.get("동"), row.get("단지명"), row.get("_parcel_key"))
+        if row.get("source") == "hanbang" and signatures.get(key):
+            row["_observed_sizes"] = signatures[key]
+
+
 def mark_parcels(rows, code, parcels):
     """Reject inconsistent observations within a supplier ID, including across pages."""
     observed, labels = defaultdict(set), defaultdict(set)

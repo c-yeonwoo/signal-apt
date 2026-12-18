@@ -485,3 +485,53 @@ def test_only_unique_road_plus_title_can_bridge_an_old_kapt_lot(monkeypatch):
     assert "registry" not in compare(sales + [trade(2, seq="11350-89", name="상계2단지", lot="33")])
     sales[0].find("roadNmBubun").text = "00004"
     assert "registry" not in compare(sales)
+
+
+def test_signature_never_promotes_a_conflicting_address_to_a_price(monkeypatch):
+    from realty_signal.services import parcel_registry, price_adjustment
+    factors = {m[:4]+"-"+m[4:]: 1.0 for m in transaction_months(24)}
+    monkeypatch.setattr(price_adjustment, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    name = "상계센트럴1단지"
+    book = publish([trade(i, area="59.97") for i in (1, 7)] + [trade(4, area="84.91")], 24)
+    row = ad(name, lot="55")
+    second = {**row, "ref": {**row["ref"], "전용면적": 84.91}}
+    registry = {ad()["_parcel_key"]: ["A1", name, "20090201", 1000]}
+    monkeypatch.setattr(parcel_registry, "index", lambda: (parcel_registry.today_kst(), registry))
+    ci.area_signatures([row, {**second, "stale": True}, {**second, "ref": {**second["ref"], "hanbang_complex_id": "other"}}])
+    assert "sparse" not in assess(row)["price"]
+    ci.area_signatures([row, second])
+    report = assess(row)
+    price = report["price"]
+    assert price["sparse"]["address_check"] == "different"
+    assert price["상태"] == "보류" and price["중앙값"] is price["호가차이율"] is None
+    assert price["evidence_status"] == "address_check" and not report["listing"]["price_screen"]
+    assert "_observed_sizes" not in json.dumps(report)
+    assert "sparse" not in assess({**row, "_parcel_conflict": True})["price"]
+    assert "sparse" not in assess({**row, "location_conflict": True})["price"]
+    assert "sparse" not in assess({**row, "refresh_due": True})["price"]
+    assert "_range_candidate" not in listing_prices._resolve(row, {"identity_status": "ambiguous"}, book)
+    registry[row["_parcel_key"]] = ["A2", name, "20090201", 1000]
+    assert "sparse" not in assess(row)["price"]
+    registry.pop(row["_parcel_key"])
+    registry[ad()["_parcel_key"]][2] = "20100201"
+    assert "sparse" not in assess(row)["price"]
+    registry.clear()
+    assert "sparse" not in assess(row)["price"]
+    ci.area_signatures([{**row, "_parcel_key": None}])
+    assert not ci.parcel_alias("상계현대2단지", "상계현대1단지", "상계동")
+    assert not ci.parcel_alias("현대1,2단지", "현대1단지", "상계동")
+
+
+def test_single_observed_area_needs_repeated_transactions_and_two_public_names(monkeypatch):
+    from realty_signal.services import parcel_registry, price_adjustment
+    factors = {m[:4]+"-"+m[4:]: 1.0 for m in transaction_months(24)}
+    monkeypatch.setattr(price_adjustment, "district_factors", lambda _: {CODE: ("2026-12-14", factors)})
+    name = "상계센트럴1단지"
+    row = ad(name, lot="55")
+    ci.area_signatures([row])
+    registry = {ad()["_parcel_key"]: ["A1", name, "20090201", 1000]}
+    monkeypatch.setattr(parcel_registry, "index", lambda: (parcel_registry.today_kst(), registry))
+    publish([trade(i, area="59.97") for i in (1, 2, 4)], 24)
+    assert assess(row)["price"]["sparse"]["registry_name"]
+    registry[ad()["_parcel_key"]][1] = "상계센트럴2단지"
+    assert "sparse" not in assess(row)["price"]

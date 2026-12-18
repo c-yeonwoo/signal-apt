@@ -1696,6 +1696,26 @@ test('long history shows size conversion, age, band width and separate registry 
   assert.doesNotMatch(ctx.listingPriceCoverage([row],{...history,pause:'sensitive'}),/sensitive|한도/);
 });
 
+test('address checks and different floor plans stay explicit on cards, coverage and reports', () => {
+  const ctx=reportFunctions();
+  vm.runInContext(extract('function listingPriceLine(', 'function _laAsk(')+
+    extract('function listingPriceCoverage(', 'function _laApplyResponse('),ctx);
+  const p={상태:'보류',입력호가:30000,입력층:10,sparse:{address_check:'different',extended:true,months:12,
+    count:3,low:50000,high:72000,area_m2:59.98,min_m2:59.98,max_m2:59.98,index_date:'2026-12-14'}};
+  assert.match(ctx.listingPriceLine(p,true),/주소 재확인/);
+  assert.match(ctx.listingPriceHeading(p),/단지 후보/);
+  assert.match(ctx.listingPriceSummary(p),/지번이 달라요/);
+  assert.doesNotMatch(ctx.listingPriceSummary(p),/범위 아래|범위 위/);
+  assert.match(ctx.listingPriceCoverage([{source:'hanbang',유형:'일반매물',price_comparison:p}]),/주소 재확인 1건/);
+  delete p.sparse.address_check;
+  for(const [support,note] of [['upper',/7층/],['adjacent_size',/10%/],['pooled',/20%/],
+      ['corroborated',/60%, 40%/],['near_floor',/3층/]]) {
+    Object.assign(p.sparse,{support,anchor_month:'2026-05',anchor_m2:59.98,peer_min_m2:52,peer_max_m2:52});
+    assert.match(ctx.adjustmentDetails(p,{}),note);
+    assert.doesNotMatch(ctx.adjustmentDetails(p,{}),/undefined/);
+  }
+});
+
 test('report separates complex trends and registered towers from layout asking samples', () => {
   const ctx=reportFunctions();
   vm.runInContext(signalV2.slice(signalV2.indexOf('function askingHistory('),
