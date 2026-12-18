@@ -22,7 +22,9 @@ from realty_signal import db, jsonx
 _LOCKS = [threading.Lock() for _ in range(64)]
 _NETWORK = threading.BoundedSemaphore(4)
 SCHEMA_VERSION = "molit-v2"
-PREFETCH_DAILY_LIMIT = 600
+# Up to 30 active districts × 24 months, plus bounded pagination headroom.
+# The account-wide half-quota reservation, upstream blocks and disk guard still apply.
+PREFETCH_DAILY_LIMIT = 750
 
 
 def cancelled(item):

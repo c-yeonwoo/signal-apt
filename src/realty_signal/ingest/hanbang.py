@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 
 from realty_signal import jsonx
-from realty_signal.services.listing_inventory import source_id as listing_source_id
+from realty_signal.services.listing_inventory import DIRECTIONS, source_id as listing_source_id
 
 BASE = "https://m.karhanbang.com"
 SOURCE_URL = f"{BASE}/mptl/main2"
@@ -92,6 +92,10 @@ def normalize(row: dict) -> dict | None:
     if not name:
         return None
     area = _positive(row.get("prvuseArea"))
+    direction = row.get("drcNm")
+    supply = _positive(row.get("splyArea"))
+    if not area or not supply or not area < supply <= min(2000, area * 2.5):
+        supply = None
     floor = row.get("flrCnt")
     try:
         floor = int(floor) if floor is not None else None
@@ -107,6 +111,7 @@ def normalize(row: dict) -> dict | None:
         "동": locality, "_동표기시도": locality_city,
         **({"_building_no": building[1]} if building else {}),
         "호가": round(price), "전용면적": area, "평형": round(area / 3.3058, 1) if area else None,
+        "방향": direction if direction in DIRECTIONS else None, "공급면적": supply,
         "층": floor, "방수": _rooms(row.get("roomCnt")), "lat": lat, "lng": lng,
         "등록일": row.get("atlfslTrsmDt"),
         "급매표시": row.get("atlfslSttsCd") == "02", "검증표시": row.get("atlfslVrfcYn") == "Y",
@@ -188,7 +193,8 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int,
                 if previous is None:
                     fresh[ad_id] = item
                 elif any(previous.get(k) != item.get(k) for k in
-                         ("hanbang_complex_id", "단지명", "지역", "동", "_building_no", "전용면적", "층", "방수", "호가")):
+                         ("hanbang_complex_id", "단지명", "지역", "동", "_building_no", "전용면적",
+                          "공급면적", "층", "방수", "방향", "호가")):
                     # A contradictory repeat cannot replace an observation or
                     # point to a single report. Quarantine both under the same ID.
                     previous["source_conflict"] = True

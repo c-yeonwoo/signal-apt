@@ -8,7 +8,7 @@ from realty_signal.area import area_hundredths
 from realty_signal.ingest.complex import current_summary, listing_prices_key, _canon
 from realty_signal.services import quote_check, property_analysis
 from realty_signal.services import complex_identity, listing_price_history, parcel_registry
-from realty_signal.services.listing_inventory import SALE_KINDS, ad_identity, source_id
+from realty_signal.services.listing_inventory import DIRECTIONS, SALE_KINDS, ad_identity, source_id
 
 
 _SOURCE_COMPLEX_FIELDS = {"baroezip": "complex_no", "hanbang": "hanbang_complex_id"}
@@ -46,6 +46,38 @@ def _asking_price(row):
     return value if isfinite(value) and value > 0 else None
 
 
+def _layout_group(row, group):
+    """Listing facts only. No inferred floor plan, contract premium or cross-provider ID."""
+    ref = row.get("ref") or {}
+    rooms, facing = ref.get("방수"), ref.get("방향")
+    if (not group or group[0] != "hanbang" or row.get("location_conflict")
+            or type(rooms) is not int or not 1 <= rooms <= 15 or facing not in DIRECTIONS):
+        return None
+    try:
+        supply = area_hundredths(ref.get("공급면적"))
+    except ValueError:
+        return None
+    if group[-1] < supply <= group[-1] * 2.5:
+        return (*group, supply, rooms, facing)
+    return None
+
+
+def _peer_stats(prices, ordered, identity, price):
+    # Exclude only this advertisement, including when others have the same asking price.
+    excluded = prices.get(identity)
+    count = len(ordered) - (excluded is not None)
+    if count < 3:
+        return None
+    cut = bisect_left(ordered, excluded) if excluded is not None else len(ordered)
+
+    def peer_at(index):
+        return ordered[index + (index >= cut)]
+
+    mid = count // 2
+    median = peer_at(mid) if count % 2 else (peer_at(mid - 1) + peer_at(mid)) / 2
+    return {"표본수": count, "중앙값": median, "호가차이율": round((price - median) / median * 100, 1)}
+
+
 def _attach_asking_comparison(rows: list[dict], cohort_rows: list[dict]) -> list[dict]:
     cohorts = {}
     for row in cohort_rows:
@@ -55,6 +87,8 @@ def _attach_asking_comparison(rows: list[dict], cohort_rows: list[dict]) -> list
         if group and identity and price is not None:
             # collapse() has already selected one current record for each proven source ID.
             cohorts.setdefault(group, {})[identity] = price
+            if layout := _layout_group(row, group):
+                cohorts.setdefault(layout, {})[identity] = price
     ordered_cohorts = {group: sorted(prices.values()) for group, prices in cohorts.items()}
     result = []
     for row in rows:
@@ -63,19 +97,14 @@ def _attach_asking_comparison(rows: list[dict], cohort_rows: list[dict]) -> list
                     "price_kind": "source_asking_sample", "scope": "same_provider_complex_area",
                     "공급사": row.get("source")}
         if group and identity and price is not None:
-            ordered = ordered_cohorts.get(group, [])
-            excluded = cohorts.get(group, {}).get(identity)
-            count = len(ordered) - (excluded is not None)
-            if count >= 3:
-                # One current source identity is excluded, including when another listing
-                # has the same asking price. The sorted cohort is built only once.
-                cut = bisect_left(ordered, excluded) if excluded is not None else len(ordered)
-                def peer_at(index):
-                    return ordered[index + (index >= cut)] if excluded is not None else ordered[index]
-                mid = count // 2
-                median = peer_at(mid) if count % 2 else (peer_at(mid - 1) + peer_at(mid)) / 2
-                evidence.update({"상태": "관측비교", "표본수": count, "중앙값": median,
-                                 "호가차이율": round((price - median) / median * 100, 1)})
+            stats = _peer_stats(cohorts.get(group, {}), ordered_cohorts.get(group, []), identity, price)
+            if stats:
+                evidence.update(stats, 상태="관측비교")
+                layout = _layout_group(row, group)
+                if layout in cohorts:
+                    similar = _peer_stats(cohorts[layout], ordered_cohorts[layout], identity, price)
+                    if similar:
+                        evidence["layout_peers"] = similar
         result.append({**row, "asking_comparison": evidence})
     return result
 
@@ -114,17 +143,31 @@ def _resolve(row, previous, book):
     home = book["homes"].get(canonical)
     verified = name_size = False
     building_match = area_match = registry_alias = False
-    if book.get("book_version") in (2, 3, 4, 5, complex_identity.BOOK_VERSION):
+    if book.get("book_version") in (2, 3, 4, 5, 6, complex_identity.BOOK_VERSION):
         records, parcels = book.get("by_seq"), book.get("parcels")
         if not isinstance(records, dict) or not isinstance(parcels, dict):
             return previous
         base["history_months"] = book.get("history_months")
         base["district_code"] = code
-        if book["book_version"] == complex_identity.BOOK_VERSION:
+        if book["book_version"] >= 6:
             base["available_months"] = book.get("available_months")
         token = row.get("_parcel_key") if _provider_id(row) and row.get("동") else None
         seq = home if isinstance(home, str) else None
-        if token and token in parcels:
+        road_seq = (book.get("road_parcels") or {}).get(token) if token and token not in parcels else None
+        if road_seq:
+            candidate = records.get(road_seq) or {}
+            registry = candidate.get("registry")
+            if (prior_hold or row.get("location_conflict") or row.get("동출처") == "직접 입력"
+                    or row.get("지역식별상태") != "matched" or canonical in book.get("ambiguous_names", {})
+                    or (seq and seq != road_seq) or candidate.get("apt_seq") != road_seq
+                    or parcels.get(candidate.get("parcel_key")) != road_seq
+                    or not parcel_registry.current(registry) or not registry.get("road")
+                    or registry.get("name") != canonical
+                    or not quote_check._same_locality(row["동"], candidate.get("trade_dong"))
+                    or not complex_identity.compatible_phases(name, candidate["단지명"])):
+                return ambiguous
+            verified, registry_alias, home = True, True, candidate
+        elif token and token in parcels:
             matched = parcels[token]
             if not matched and row.get("_building_key"):
                 matched = (book.get("buildings") or {}).get(row["_building_key"])
@@ -189,7 +232,8 @@ def _resolve(row, previous, book):
         return previous
     if not verified and home.get("registry"):
         home = {k: v for k, v in home.items() if k != "registry"}
-    return {**home, **base, "range_only": name_size, "identity_status": "single_observed",
+    return {**home, **base, "_target_tower": row.get("_building_key") if verified else None,
+            "range_only": name_size, "identity_status": "single_observed",
             "exact_name": exact or not verified,
             "verified_seq": verified, "match_method": ("registry_alias" if registry_alias else
                                                        "parcel_area_apt_seq" if area_match else

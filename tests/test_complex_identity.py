@@ -424,3 +424,64 @@ def test_packaged_registry_snapshot_is_nonempty_and_contains_no_raw_address():
     stamp, data = parcel_registry.index()
     assert stamp and len(data) >= 7000
     assert all(len(k) == 32 and len(v) == 4 and v[0].startswith("A") for k, v in data.items())
+
+
+def test_book_keeps_registered_tower_private_and_can_read_previous_cache(monkeypatch):
+    from realty_signal.services import price_adjustment as model
+    ratios = {m[:4]+"-"+m[4:]: 1. for m in transaction_months(24)}
+    monkeypatch.setattr(model, "district_factors", lambda _: {CODE: ("2026-12-14", ratios)})
+    sales = [trade(age, area="59.97", amount=price) for age, price in ((3, 85000), (15, 78000))]
+    for r in sales:
+        ET.SubElement(r, "aptDong").text = "102동"
+        ET.SubElement(r, "rgstDate").text = ci.today_kst().strftime("%y.%m.%d")
+    sales[0].find("rgstDate").text = "invalid"
+    token = ci.building_key(ad()["_parcel_key"], "102")
+    row = dict(ad(), _building_key=token)
+    book = publish(sales, 24)
+    report = assess(row)
+    assert report["price"]["sparse"]["same_tower_count"] == 1
+    assert token not in json.dumps(report)
+    assert token not in json.dumps(cx._aggregate("상계센트럴1단지", sales, []))
+    book["book_version"] = 6
+    book["by_seq"]["11350-45"]["older_sales"][0] = book["by_seq"]["11350-45"]["older_sales"][0][:5]
+    db.kv_set(cx.listing_prices_key(CODE), book)
+    assert assess(row)["price"]["sparse"]["same_tower_count"] == 0
+    no_lot = ad("상계센트럴1단지", lot=None)
+    assert assess(no_lot)["price"]["sparse"]["missing_parcel"]
+    no_lot["ref"]["전용면적"] = 59.99
+    assert "sparse" not in assess(no_lot)["price"]
+
+
+def test_only_unique_road_plus_title_can_bridge_an_old_kapt_lot(monkeypatch):
+    from realty_signal.services import parcel_registry as registry
+    from runpy import run_path
+    from pathlib import Path
+    build = run_path(str(Path(__file__).resolve().parents[1] / "scripts/data/kapt_index.py"))["build"]
+    def index_row(kid, lot):
+        return ("서울특별시", "노원구", None, "상계동", kid, "상계센트럴1단지", "아파트",
+                f"서울특별시 노원구 상계동 {lot} 센트럴", "", "서울특별시 노원구 상계로 45-2",
+                "분양", "20090101", "", "2", "120.0")
+    roads = {}
+    build([index_row("A1", "33"), index_row("A2", "34")], {"노원구": CODE}, roads=roads)
+    assert not roads
+    parcels = build([index_row("A1", "33")], {"노원구": CODE}, roads=roads)
+    old = ad("상계센트럴1단지", lot="33")
+    assert roads == {ci.road_key(CODE, "상계동", "상계로", "45-2"): old["_parcel_key"]}
+    monkeypatch.setattr(registry, "_snapshot", lambda: (registry.today_kst(), parcels, roads))
+    sales = [trade(i, area="59.97") for i in (1, 2, 3)]
+    for r in sales:
+        for tag, value in dict(umdCd="10500", bonbun="0051", bubun="0002", roadNm="상계로",
+                               roadNmBonbun="00045", roadNmBubun="00002", roadNmSggCd=CODE).items():
+            ET.SubElement(r, tag).text = value
+    def compare(rows):
+        book = publish(rows)
+        registry.enrich(book, rows, ["상계센트럴1단지"], "key")
+        db.kv_set(cx.listing_prices_key(CODE), book)
+        return assess(old)["price"]
+    monkeypatch.setattr(registry, "_title", lambda *a: True)
+    price = compare(sales)
+    assert price["registry"]["road"] and price["match_method"] == "registry_alias"
+    assert "registry" not in assess(ad("별개단지", lot="33"))["price"]
+    assert "registry" not in compare(sales + [trade(2, seq="11350-89", name="상계2단지", lot="33")])
+    sales[0].find("roadNmBubun").text = "00004"
+    assert "registry" not in compare(sales)

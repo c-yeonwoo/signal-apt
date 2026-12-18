@@ -112,8 +112,8 @@ def _prepare_listing_prices(listed, key, months):
                         break
                     if str(exc) in {"prefetch_quota", "quota_exhausted"}:
                         cache_only = True
-                    if (cache_only and cx.current_summary(cached)
-                            and cached.get("book_version") == complex_identity.BOOK_VERSION
+                    if (cx.current_summary(cached) and (cache_only or cached.get("available_months") == requested)
+                            and cached.get("book_version") in (6, complex_identity.BOOK_VERSION)
                             and cached.get("code") == code and cached.get("by_seq")):
                         continue
                     wanted = primary

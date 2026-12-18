@@ -1,9 +1,10 @@
 """A separate floor/time reference. Never overwrite observed medians or price screens."""
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import date, timedelta
 from functools import lru_cache
-from math import ceil, isfinite, prod
+from math import ceil, exp, isfinite, log, prod
 from statistics import median
 
 from realty_signal.area import area_hundredths
@@ -166,7 +167,127 @@ def reference(rows, area, floor, asof, months, factors, *, sparse=False, blend=T
             "floor_median": round(median(leveled))}
 
 
-def history_band(rows, area, floor, asof, months, factors):
+def _age(month, asof):
+    day = date.fromisoformat(month + "-01")
+    return (asof.year - day.year) * 12 + asof.month - day.month
+
+
+def _complex_drift(rows, size, year, asof, months, ratios):
+    """Estimate monthly deviation from KB within repeated fine sizes, never across sizes."""
+    groups = defaultdict(list)
+    for r in rows:
+        other, month = r.get("area100"), r.get("거래월")
+        price, level = r.get("가격"), floor_factor(r.get("층"))
+        if (r.get("준공연도") != year or type(other) is not int or not .55*size <= other <= 1.8*size
+                or not level or type(price) not in (int, float) or not isfinite(price) or price <= 0
+                or not .8 <= ratios.get(month, 0) <= 1.45):
+            continue
+        age = _age(month, asof)
+        if 0 <= age < months:
+            groups[other].append((age, log(price/level), log(ratios[month])))
+
+    slopes = []
+    for observations in groups.values():
+        ages = [x[0] for x in observations]
+        if max(ages) - min(ages) < 5:
+            continue
+        split = (min(ages) + max(ages)) / 2
+        newer = [x for x in observations if x[0] <= split]
+        older = [x for x in observations if x[0] > split]
+        # Cap the influence of the most actively traded floor plan.
+        gap, change, index = (median(x[i] for x in newer) - median(x[i] for x in older)
+                              for i in range(3))
+        if abs(change) <= .5:
+            slopes.extend([(change + index) / max(7, -gap)] * min(4, len(newer), len(older)))
+    if len(slopes) < 2:
+        return 0, 0
+    return median(slopes), len(slopes)
+
+
+def _local_midpoint(rows, selected, size, tower, asof, months, ratios):
+    slope, pairs = _complex_drift(rows, size, selected[0][0]["준공연도"], asof, months, ratios)
+    total = weights = adjustment = 0.
+    same = 0
+    for r, leveled in selected:
+        month = r["거래월"]
+        age = _age(month, asof)
+        close = bool(tower and r.get("tower") == tower)
+        same += close
+        # Approx. 4.3-month half-life. No implicit preference for missing tower IDs.
+        weight = exp(-.16 * age) * (1.7 if close else 1) * (2 if r["area100"] == size else 1)
+        raw = r["가격"] * size / r["area100"]
+        move = ratios[month] - 1
+        delta = 0.
+        if abs(move) > .02:
+            delta = .5 * min(pairs / 5, 1) * max(-.10, min(.10, slope * age))
+        total += weight * (.9 * leveled + .1 * raw) * (1 + .75 * move + delta)
+        weights += weight
+        adjustment += weight * delta
+
+    info = {"weighted": True, "same_tower_count": same}
+    if adjustment:
+        info.update(trend_pairs=pairs, trend_pp=round(100 * adjustment / weights, 2),
+                    trend_months=months)
+    return total / weights, info
+
+
+def local_band(rows, area, floor, asof, months, factors, *, tower=None):
+    """Reprice established bands. A separate rescue uses all close sizes in six months."""
+    band = history_band(rows, area, floor, asof, months, factors, weighted=True, tower=tower)
+    if band or not factors or not floor_factor(floor) or not 6 <= months <= 24:
+        return band
+    size, target = area_hundredths(area), floor_factor(floor)
+    stamp, ratios = factors
+    selected = []
+    for r in rows:
+        other, level = r.get("area100"), floor_factor(r.get("층"))
+        if not level or not _close_area(size, other):
+            continue
+        month = r["거래월"]
+        age = _age(month, asof)
+        if not 0 <= age < months:
+            return None
+        if age >= 6:
+            continue
+        price, year = r.get("가격"), r.get("준공연도")
+        if (type(price) not in (int, float) or not isfinite(price) or price <= 0
+                or type(year) is not int or not 1900 <= year <= int(month[:4])
+                or not .8 <= ratios.get(month, 0) <= 1.25):
+            return None
+        selected.append((r, price * size / other * target / level))
+    dates = {r["거래월"] for r, _ in selected}
+    sizes = [r["area100"] for r, _ in selected]
+    if len(selected) < 2 or len({r["준공연도"] for r, _ in selected}) != 1:
+        return None
+    if len(dates) == 1:
+        # Distinct floors rule out repeated records from a single unit.
+        if set(sizes) != {size} or len({r["층"] for r, _ in selected}) < 2:
+            return None
+    elif len(selected) < 3:
+        return None
+    levels = [value * (1 + .75 * (ratios[r["거래월"]] - 1)) for r, value in selected]
+    if not all(isfinite(x) and x > 0 for x in levels) or max(levels) > min(levels) * 1.15:
+        return None
+    mid, info = _local_midpoint(rows, selected, size, tower, asof, months, ratios)
+    return _range(mid, info, size, sizes, dates, 6, stamp, 16)
+
+
+def _range(mid, info, size, sizes, dates, window, stamp, width):
+    low, high = int(mid * (100-width) / 10000) * 100, ceil(mid * (100+width) / 10000) * 100
+    if low > 0:
+        return {**info, "area_m2": size / 100, "count": len(sizes), "months": window,
+                "first": min(dates), "last": max(dates), "index_date": stamp,
+                "low": low, "high": high, "width_pct": width, "extended": True,
+                "similar": set(sizes) != {size}, "min_m2": min(sizes)/100, "max_m2": max(sizes)/100}
+    return None
+
+
+def _close_area(size, other):
+    return (type(other) is int and other > 0 and abs(other - size) <= min(80, size * .01)
+            and not any(min(other, size) <= boundary < max(other, size) for boundary in (6000, 8500)))
+
+
+def history_band(rows, area, floor, asof, months, factors, *, weighted=False, tower=None):
     """Last resort for a verified parcel. No point estimate, rank, or discount."""
     target = floor_factor(floor)
     if not target or not factors or not 1 <= months <= 24:
@@ -176,8 +297,7 @@ def history_band(rows, area, floor, asof, months, factors):
     candidates = []
     for row in rows:
         other = row.get("area100")
-        if (type(other) is not int or other <= 0 or abs(other - size) > min(80, size * .01)
-                or any(min(other, size) <= boundary < max(other, size) for boundary in (6000, 8500))):
+        if not _close_area(size, other):
             continue
         day = date.fromisoformat(row["거래월"] + "-01")
         age = (asof.year - day.year) * 12 + asof.month - day.month
@@ -214,12 +334,8 @@ def history_band(rows, area, floor, asof, months, factors):
     mid = median(values)
     if not isfinite(mid) or mid <= 0 or max(values) > min(values) * (1.15 if last_age >= 12 else 1.20):
         return None
+    info = {}
+    if weighted:
+        mid, info = _local_midpoint(rows, selected, size, tower, asof, months, ratios)
     width = 18 if last_age >= 12 or any(ratios[m] > 1.25 for m in dates) else 16
-    low, high = int(mid * (100-width) / 10000) * 100, ceil(mid * (100+width) / 10000) * 100
-    sizes = [r["area100"] for r, _ in selected]
-    if low > 0:
-        return {"area_m2": size / 100, "count": len(selected), "months": window,
-                "first": min(dates), "last": max(dates), "index_date": stamp,
-                "low": low, "high": high, "width_pct": width, "extended": True,
-                "similar": similar, "min_m2": min(sizes)/100, "max_m2": max(sizes)/100}
-    return None
+    return _range(mid, info, size, [r["area100"] for r, _ in selected], dates, window, stamp, width)

@@ -14,14 +14,30 @@ from realty_signal.time_kst import today_kst
 
 
 @lru_cache(maxsize=1)
-def index():
+def _snapshot():
     path = Path(building.__file__).with_name("kapt_index.json.gz")
     try:
         with gzip.open(path, "rt", encoding="utf-8") as f:
             data = json.load(f)
-        return date.fromisoformat(data["asof"]), data["parcels"]
+        return date.fromisoformat(data["asof"]), data["parcels"], data.get("roads", {})
     except (OSError, ValueError, KeyError, TypeError, EOFError):
-        return None, {}
+        return None, {}, {}
+
+
+def index():
+    return _snapshot()[:2]
+
+
+def _road(item, code):
+    def text(key):
+        return (item.findtext(key) or "").strip()
+
+    main, sub = text("roadNmBonbun"), text("roadNmBubun")
+    if (text("roadNmSggCd") != code or text("roadNmbCd") not in ("", "0")
+            or not all(re.fullmatch(r"[0-9]{5}", n) for n in (main, sub))):
+        return None
+    number = str(int(main)) + (f"-{int(sub)}" if int(sub) else "")
+    return ci.road_key(code, text("umdNm"), text("roadNm"), number)
 
 
 def verify(rows, address, record, trade_name):
@@ -75,18 +91,33 @@ def enrich(book, sales, names, key, *, limit=3):
         return
     code, addresses = book["code"], {}
     wanted = {cx._canon(n) for n in names}
-    ranked = {}
+    ranked, bridge, owners = {}, {}, {}
+    roads = _snapshot()[2]
     for item in sales:
         if cx._ym_of(item) == "" or transaction_source.cancelled(item):
             continue
         seq = (item.findtext("aptSeq") or "").strip()
+        road = _road(item, code)
+        alternate = roads.get(road)
+        if alternate:
+            owners.setdefault(alternate, set()).add(seq)
         home = book["by_seq"].get(seq)
         if not home or not home.get("parcel_key"):
             continue
         token = home["parcel_key"]
         record = parcels.get(token)
-        if not record or book["parcels"].get(token) != seq:
+        if book["parcels"].get(token) != seq:
             continue
+        if not record:
+            # Old K-apt parcel and current MOLIT parcel must share exactly one road
+            # address throughout the book. An occupied alternate parcel is a veto.
+            if (not alternate or alternate in book["parcels"]
+                    or bridge.setdefault(seq, alternate) != alternate):
+                addresses[seq] = None
+                continue
+            record = parcels.get(alternate)
+            if not record or not ci.compatible_phases(record[1], home["단지명"]):
+                continue
         name = cx._canon(home["단지명"])
         if name not in wanted and record[1] not in wanted:
             continue
@@ -102,12 +133,12 @@ def enrich(book, sales, names, key, *, limit=3):
     # Reuse complete checks. Limit cold calls across the district, never per ad.
     calls = 0
     # Prioritize a K-apt name alias that cannot be resolved by the trade name alone.
-    priority = sorted(ranked, key=lambda s: ranked[s][1] not in wanted or
-                      cx._canon(book["by_seq"][s]["단지명"]) in wanted)
+    priority = sorted(ranked, key=lambda s: (s not in bridge, ranked[s][1] not in wanted or
+                      cx._canon(book["by_seq"][s]["단지명"]) in wanted))
     for seq in priority:
         record = ranked[seq]
         address = addresses[seq]
-        if not address:
+        if not address or (seq in bridge and owners.get(bridge[seq]) != {seq}):
             continue
         home = book["by_seq"][seq]
         token = home["parcel_key"]
@@ -127,6 +158,9 @@ def enrich(book, sales, names, key, *, limit=3):
             db.kv_set(cache, result)
         if result.get("valid") is True:
             home["registry"] = {"asof": stamp.isoformat(), "checked": result["checked"], "name": record[1]}
+            if seq in bridge:
+                home["registry"]["road"] = True
+                book.setdefault("road_parcels", {})[bridge[seq]] = seq
 
 
 def current(value):

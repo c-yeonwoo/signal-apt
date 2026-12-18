@@ -7,6 +7,7 @@ import json
 from math import isfinite
 import re
 
+DIRECTIONS = ("동", "서", "남", "북", "남동", "남서", "북동", "북서")
 SALE_KINDS = {"일반매물", "급매", "찐매물"}
 
 
@@ -105,7 +106,7 @@ def collapse(rows: list[dict]) -> list[dict]:
                       for field in ("지역코드", "시도", "지역", "동", "단지명")]
         signatures += [{str((r.get("ref") or {}).get(field)) for r in group
                         if (r.get("ref") or {}).get(field) not in (None, "")}
-                       for field in ("complex_no", "hanbang_complex_id", "전용면적", "층", "방수", "방향")]
+                       for field in ("complex_no", "hanbang_complex_id", "전용면적", "공급면적", "층", "방수", "방향")]
         conflict = any(len(values) > 1 for values in signatures) or any(r.get("source_conflict") for r in group)
         if len(group) > 1:
             # Two simultaneous observations cannot settle a disputed asking price.

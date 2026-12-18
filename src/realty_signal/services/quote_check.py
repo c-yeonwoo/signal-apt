@@ -16,7 +16,7 @@ from realty_signal.services import price_adjustment
 from realty_signal.services.price_adjustment import select_window
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v10"
+VERSION = "same-area-brokered-v11"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -328,8 +328,10 @@ def _recover_history(detail, result, area, floor, code):
     from realty_signal.ingest.complex import current_summary
 
     months = detail.get("available_months")
+    missing_lot = detail.get("range_only")
     if (not months or not code or code != detail.get("district_code") or not current_summary(detail)
-            or not detail.get("price_only") or not detail.get("verified_seq") or not detail.get("apt_seq")
+            or not detail.get("price_only") or not (detail.get("verified_seq") or missing_lot)
+            or not detail.get("apt_seq")
             or detail.get("status") or detail.get("degraded") or not floor or result.get("evidence_status")
             or detail.get("identity_status") != "single_observed"
             or result.get("상태") != "보류" or result.get("adjusted") or result.get("sparse")):
@@ -346,10 +348,19 @@ def _recover_history(detail, result, area, floor, code):
     asof = date.fromisoformat(dates.pop())
     if not 0 <= (today_kst() - asof).days <= MAX_SOURCE_AGE_DAYS:
         return
-    for month, level, price, year, size in detail.get("older_sales", ()):
-        rows.append({"거래월": month, "층": level, "가격": price, "준공연도": year, "area100": size})
-    band = price_adjustment.history_band(rows, area, floor, asof, months,
-                                         price_adjustment.district_factors(today_kst()).get(code))
+    for item in detail.get("older_sales", ()):
+        if len(item) not in (5, 6):  # version 6 has no tower key
+            return
+        month, level, price, year, size = item[:5]
+        rows.append({"거래월": month, "층": level, "가격": price, "준공연도": year, "area100": size,
+                     "tower": item[5] if len(item) == 6 else None})
+    band = price_adjustment.local_band(rows, area, floor, asof, months,
+                                       price_adjustment.district_factors(today_kst()).get(code),
+                                       tower=detail.get("_target_tower"))
+    if band and missing_lot:
+        if band["similar"] or band["first"] == band["last"] or price_adjustment._age(band["last"], asof) >= 9:
+            return
+        band["missing_parcel"] = True
     if band:
         basis = "유사 전용면적" if band["similar"] else "동일 세부 면적"
         result.update(sparse=band, 비교기준일=asof.isoformat(),
@@ -402,6 +413,8 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
                 from realty_signal.services import parcel_registry
                 if parcel_registry.current(verified):
                     result["registry"] = {k: verified[k] for k in ("asof", "checked")}
+                    if verified.get("road"):
+                        result["registry"]["road"] = True
         except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError):
             pass  # Optional cross-bucket check must preserve the original decision.
     if detail.get("price_only"):

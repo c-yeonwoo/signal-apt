@@ -160,6 +160,8 @@ def snapshot(row: dict) -> dict:
     naver_no = str(ref.get("complex_no") or "").strip()
     if not re.fullmatch(r"[1-9][0-9]{0,11}", naver_no):
         naver_no = None
+    from realty_signal.services.listing_inventory import DIRECTIONS
+
     kind = row.get("유형")
     price = _number(row.get("총액"))
     area = _number(ref.get("전용면적"))
@@ -185,6 +187,8 @@ def snapshot(row: dict) -> dict:
         "price_reduction": row.get("price_reduction"),
         "region": row.get("지역"), "region_sido": row.get("시도"),
         "region_code": row.get("지역코드"), "dong": row.get("동"), "asking_manwon": price,
+        "direction": ref.get("방향") if ref.get("방향") in DIRECTIONS else None,
+        "supply_m2": _number(ref.get("공급면적")),
         "exclusive_m2": area, "rooms": _rooms(ref.get("방수")), "floor": floor,
         "source": row.get("source") or kind,
         "published_at": row.get("published_at") or ref.get("등록일"),
@@ -339,7 +343,8 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
                          "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
                          "asof": price["adjusted"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
     if price.get("registry"):
-        evidence.append({"id": "registry", "label": "단지 지번·사용승인일·세대수 대조",
+        evidence.append({"id": "registry", "label": ("단지 도로명·사용승인일·세대수 대조"
+                         if price["registry"].get("road") else "단지 지번·사용승인일·세대수 대조"),
                          "source": "K-apt 단지 기본정보 · 건축물대장 표제부",
                          "url": "https://www.k-apt.go.kr/web/board/webReference/boardList.do",
                          "asof": price["registry"]["asof"], "grain": "단지", "status": "일치"})

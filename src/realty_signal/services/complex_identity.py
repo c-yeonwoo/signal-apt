@@ -4,14 +4,16 @@ A provider number is not an aptSeq. No address, ad ID or provider crosswalk
 belongs in a public district book. Keep one set of samples per public complex.
 """
 from collections import defaultdict
+from datetime import date
 from hashlib import sha256
 import re
 
 from realty_signal.area import area_hundredths
 from realty_signal.ingest import complex as cx, transaction_source
 from realty_signal.services.listing_inventory import source_id
+from realty_signal.time_kst import today_kst
 
-BOOK_VERSION = 6
+BOOK_VERSION = 7
 HISTORY_MONTHS = 24
 PRIMARY_MONTHS = 12
 _LOT = re.compile(r"[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?")
@@ -28,11 +30,30 @@ def parcel_key(code, dong, lot):
     return sha256(f"{code}|{locality}|{number}".encode()).hexdigest()[:32]
 
 
+def road_key(code, locality, street, number):
+    """Identical district, legal locality and above-ground road building number only."""
+    if not (re.fullmatch(r"[0-9]{5}", code or "") and locality and
+            re.fullmatch(r"[가-힣A-Za-z0-9·.]+(?:로|길)", street or "") and _LOT.fullmatch(number or "")):
+        return None
+    return sha256(f"{code}|{locality}|{street}|{number}".encode()).hexdigest()[:32]
+
+
 def building_key(token, value):
     """Only a published, literal building number scoped to this exact parcel."""
     building = re.fullmatch(r"([1-9][0-9]{0,3})(?:동)?", (value or "").strip())
     if token and building:
         return sha256(f"{token}|{building[1]}".encode()).hexdigest()[:32]
+    return None
+
+
+def registered_on(value):
+    """MOLIT exposes the literal tower after registration. Missing date means no weight."""
+    value = (value or "").strip()
+    if re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}", value):
+        try:
+            return date.fromisoformat("20" + value.replace(".", "-"))
+        except ValueError:
+            pass
     return None
 
 
@@ -79,6 +100,7 @@ def build_book(code, sales, months):
     older = {m[:4] + "-" + m[4:] for m in months[primary:]}
     by_seq, names, parcels = defaultdict(list), defaultdict(set), defaultdict(set)
     towers = defaultdict(set)
+    tower_keys, asof = {}, today_kst()
     for item in sales:
         if transaction_source.cancelled(item):
             continue
@@ -102,9 +124,18 @@ def build_book(code, sales, months):
             building = building_key(token, item.findtext("aptDong"))
             if building:
                 towers[token, building].add(seq)
+                registered = registered_on(item.findtext("rgstDate"))
+                if registered and registered <= asof:
+                    try:
+                        contract = date.fromisoformat(f"{cx._ym_of(item)}-{cx._day_of(item):02d}")
+                    except ValueError:
+                        continue
+                    if contract <= registered:
+                        tower_keys[item] = building
     records = {}
     for group, items in by_seq.items():
-        data = cx._aggregate(items[0].findtext("aptNm"), items, [], comparison_months=primary)
+        data = cx._aggregate(items[0].findtext("aptNm"), items, [], comparison_months=primary,
+                             tower_keys=tower_keys)
         if data.get("identity_status") != "single_observed":
             continue
         records[group] = {"단지명": data["단지명"], "trade_dong": data["trade_dong"],
@@ -121,7 +152,8 @@ def build_book(code, sales, months):
                 sale = as_trade(item, ym.replace("-", ""))
                 if sale:
                     (_, _, _, year), (_, floor, price) = sale
-                    history.append((ym, floor, price, year, area_hundredths(item.findtext("excluUseAr"))))
+                    history.append((ym, floor, price, year, area_hundredths(item.findtext("excluUseAr")),
+                                    tower_keys.get(item)))
             if history:
                 records[group]["older_sales"] = history
     unique = {name: next(iter(ids)) for name, ids in names.items() if len(ids) == 1}

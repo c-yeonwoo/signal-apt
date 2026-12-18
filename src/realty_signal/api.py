@@ -4001,6 +4001,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                 "등록일", m.get("등록일"), "", m, m.get("lat"), m.get("lng"),
                 {"hanbang_id": m.get("hanbang_id"), "hanbang_complex_id": m.get("hanbang_complex_id"),
                  "전용면적": m.get("전용면적"), "층": m.get("층"), "방수": m.get("방수"), "호가": m.get("호가"),
+                 "방향": m.get("방향"), "공급면적": m.get("공급면적"),
                  "등록일": m.get("등록일"), "검증표시": m.get("검증표시")},
                 total=m.get("호가"))
     if "청약" in want:
@@ -4257,7 +4258,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         if general_refresh.get("empty_reason") == "no_favorite_complexes":
             general_scope = {"failed_regions": 0, "page_limited_regions": 0,
                              "no_favorite_complexes": True}
-        elif general_refresh.get("scope_version") in (4, 5, 6, 7, 8, _HANBANG_SCOPE_VER):
+        elif general_refresh.get("scope_version") in (4, 5, 6, 7, 8, 9, _HANBANG_SCOPE_VER):
             general_scope = {"failed_regions": failed, "page_limited_regions": limited,
                              "successful_regions": general_refresh.get("successful_requests"),
                              "complete_regions": len(general_refresh.get("complete_regions") or []),
@@ -4417,7 +4418,7 @@ def _scan_region_current(region: str) -> bool:
 
 
 _HANBANG_FAVORITE_CAP = 16
-_HANBANG_SCOPE_VER = 9
+_HANBANG_SCOPE_VER = 10
 
 
 def _complex_name_key(name: str) -> str:
