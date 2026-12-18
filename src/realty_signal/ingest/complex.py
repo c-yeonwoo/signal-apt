@@ -7,21 +7,21 @@
 from __future__ import annotations
 
 import difflib
+import math
 import re
 import statistics
-import urllib.request
-import xml.etree.ElementTree as ET
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
-from realty_signal.auction import _norm, _recent_yms
+from realty_signal.area import area_group
+from realty_signal.auction import _recent_yms
 from realty_signal.time_kst import today_kst, transaction_months
 
 _TRADE = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
 _RENT = "https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
-_HDR = {"User-Agent": "Mozilla/5.0", "Accept": "*/*"}
 _PYEONG = 3.3058
-SCHEMA_VERSION = 6  # 당월 신고분을 포함하고 가격 기준월을 저장
+SCHEMA_VERSION = 7  # 전용면적 0.1㎡ 십진 반올림 및 유효 거래만 집계
 
 
 class SourceUnavailable(RuntimeError):
@@ -38,6 +38,8 @@ def _items_parallel(base: str, lawd5: str, key: str, yms: list[str], *, backgrou
 
     with ThreadPoolExecutor(max_workers=2 if background else 4) as ex:
         for items in ex.map(load, yms):
+            if any((row.findtext("sggCd") or lawd5).strip() != lawd5 for row in items):
+                raise SourceUnavailable("inconsistent_district")
             out.extend(items)
     if base == _TRADE and len(yms) >= 16 and not lawd5.startswith("11"):
         from realty_signal.services.cycle_volume import save_district
@@ -74,6 +76,10 @@ def _valid_contract(row, ym: str, today: date) -> bool:
     return day <= today
 
 
+def listing_prices_key(code):
+    return f"listing_prices:{code}"
+
+
 def current_summary(data) -> bool:
     return (isinstance(data, dict) and data.get("schema_version") == SCHEMA_VERSION
             and data.get("through_month") == today_kst().strftime("%Y-%m"))
@@ -85,10 +91,10 @@ _ROMAN = {"Ⅰ": "1", "Ⅱ": "2", "Ⅲ": "3", "Ⅳ": "4", "Ⅴ": "5", "Ⅵ": "6"
 
 
 def _canon(s: str) -> str:
-    """비교용 표준형 — 로마숫자→아라비아, _norm(한글·숫자만), 철자변형 통일, '마을' 표기차 흡수."""
+    """비교용 표준형 — 로마숫자→아라비아, 영문 블록 구분 유지, 철자변형 통일, '마을' 표기차 흡수."""
     for a, b in _ROMAN.items():
         s = s.replace(a, b)
-    n = _norm(s)
+    n = re.sub(r"[^가-힣a-z0-9]", "", s.casefold().replace("아파트", ""))
     for a, b in _SPELL.items():
         n = n.replace(a, b)
     return n.replace("마을", "")   # '강선마을8단지'(국토부) ↔ '강선8단지'(통용) 정렬
@@ -117,7 +123,8 @@ def _match(nm: str, target_canon: str) -> bool:
 
 def _amt(it, tag: str) -> float | None:
     try:
-        return float((it.findtext(tag) or "").replace(",", "").strip())
+        value = float((it.findtext(tag) or "").replace(",", "").strip())
+        return value if math.isfinite(value) else None
     except (ValueError, AttributeError):
         return None
 
@@ -164,9 +171,9 @@ def comparison_evidence(trades: list[dict], *, asof: date | None = None) -> dict
             "거래월범위": f"{min(t['ym'] for t in usable)}~{max(t['ym'] for t in usable)}",
             "층범위": [min(floors), max(floors)] if floors else None,
             "층미상건수": len(usable) - len(floors), "층미통제": True,
-            "층별표본": [{"층": t["floor"], "가격": t["amt"], "거래월": t["ym"],
+            "층별표본": [{"층": t.get("floor"), "가격": t["amt"], "거래월": t["ym"],
                       "준공연도": t.get("built")}
-                     for t in usable if t.get("floor") is not None],
+                     for t in usable],
             "거래유형미상건수": unknown,
             "직거래제외": len(direct), "기준일": today.isoformat()}
 
@@ -212,7 +219,8 @@ def aggregate_many(trades, rents, names, *, through=None):
     for name in names:
         target = _canon(name)
         sale = select(sales, target)
-        lease = select(leases, target)
+        # A similar rental name without a shared address is not proof of a matching lease.
+        lease = leases.get(target, []) if target in sales else []
         data = _aggregate(name, sale, lease)
         data["through_month"] = period
         # Show the latest filings, but don't score a partially reported month as a trend.
@@ -237,7 +245,9 @@ def _aggregate(apt_name, trade_items, rent_items):
     identities.discard("")
     addresses = {((it.findtext("umdNm") or "").strip(), (it.findtext("jibun") or "").strip())
                  for it in trade_items + rent_items if it.findtext("umdNm") and it.findtext("jibun")}
-    if len(identities) > 1 or len(addresses) > 1:
+    dongs = {(it.findtext("umdNm") or "").strip() for it in trade_items + rent_items}
+    dongs.discard("")
+    if len(identities) > 1 or len(addresses) > 1 or len(dongs) > 1:
         return {"단지명": apt_name, "status": "ambiguous", "identity_status": "ambiguous",
                 "message": "같은 이름에 여러 단지·주소가 연결됩니다. 정확한 주소를 확인하기 전 가격을 합치지 않습니다.",
                 "매매추이": [], "평형별": [], "schema_version": SCHEMA_VERSION}
@@ -245,11 +255,11 @@ def _aggregate(apt_name, trade_items, rent_items):
     trades: list[dict] = []
     for it in trade_items:
         area, amt = _amt(it, "excluUseAr"), _amt(it, "dealAmount")
-        if not area or area <= 0 or not amt:
+        if not area or not 0.05 <= area <= 2000 or not amt or amt <= 0:
             continue
         try:
             floor = int((it.findtext("floor") or "").strip())
-            if floor <= 0:
+            if not 1 <= floor <= 200:
                 floor = None
         except ValueError:
             floor = None
@@ -263,11 +273,11 @@ def _aggregate(apt_name, trade_items, rent_items):
                        "pyeong": round(area / _PYEONG), "ppy": amt / (area / _PYEONG)})
     rents: list[dict] = []
     for it in rent_items:
-        mr = _amt(it, "monthlyRent") or 0
-        if mr > 0:  # 전세만 (월세 제외)
+        mr = _amt(it, "monthlyRent")
+        if mr != 0:  # 전세만 (월세 제외)
             continue
         area, dep = _amt(it, "excluUseAr"), _amt(it, "deposit")
-        if not area or area <= 0 or not dep:
+        if not area or not 0.05 <= area <= 2000 or not dep or dep <= 0:
             continue
         rents.append({"ym": _ym_of(it), "day": _day_of(it), "area": area, "pyeong": round(area / _PYEONG), "deposit": dep})
     if not trades:
@@ -285,12 +295,15 @@ def _aggregate(apt_name, trade_items, rent_items):
     def _recent(rows, kk):
         return sorted(rows, key=lambda r: (r["ym"], r.get("day", 0)))[-1][kk] if rows else None
 
-    areas = sorted({round(t["area"], 1) for t in trades})
+    by_area, rents_by_area = defaultdict(list), defaultdict(list)
+    for trade in trades:
+        by_area[area_group(trade["area"])].append(trade)
+    for lease in rents:
+        rents_by_area[area_group(lease["area"])].append(lease)
     평형별 = []
-    for area in areas:
+    for area, ts in sorted(by_area.items()):
         py = round(area / _PYEONG)
-        ts = [t for t in trades if round(t["area"], 1) == area]
-        rs = [r for r in rents if round(r["area"], 1) == area]
+        rs = rents_by_area.get(area, [])
         recent_amt = _recent(ts, "amt")
         recent_dep = _recent(rs, "deposit")
         def month_index(ym):
@@ -303,7 +316,7 @@ def _aggregate(apt_name, trade_items, rent_items):
             recent_dep = None
         jeonse_ratio = round(recent_dep / recent_amt * 100) if (recent_amt and recent_dep) else None
         평형별.append({
-            "평형": py, "전용㎡": round(sum(t["area"] for t in ts) / len(ts), 1),
+            "평형": py, "전용㎡": area,
             "최근매매": recent_amt and round(recent_amt), "평단가": round(sum(t["ppy"] for t in ts) / len(ts)),
             "매매건수": len(ts), "최근전세": recent_dep and round(recent_dep),
             "비교거래": (comparison_evidence(ts) if identity_confirmed else
@@ -318,6 +331,7 @@ def _aggregate(apt_name, trade_items, rent_items):
     first = 추이[0]["평단가"] if 추이 else None
     return {
         "단지명": apt_name, "매매추이": 추이, "평형별": 평형별, "schema_version": SCHEMA_VERSION,
+        "trade_dong": next(iter(dongs)) if len(dongs) == 1 else None,
         "exact_name": bool(trade_items) and all(
             _canon(it.findtext("aptNm") or "") == _canon(apt_name) for it in trade_items),
         "identity_status": "single_observed" if identity_confirmed else "unverified",

@@ -16,7 +16,7 @@ IDENTITY = {"code": "1135000000", "region_id": "kb:1135000000", "name": "노원�
 def _row(name, size=84, seq="1", age=1):
     month = previous_months(age)[-1]
     return ET.fromstring(f"""<item><aptNm>{name}</aptNm><aptSeq>{seq}</aptSeq>
-        <excluUseAr>{size}</excluUseAr><dealAmount>80,000</dealAmount><deposit>42,000</deposit>
+        <excluUseAr>{size}</excluUseAr><dealAmount>80,000</dealAmount><deposit>42,000</deposit><monthlyRent>0</monthlyRent>
         <dealYear>{month[:4]}</dealYear><dealMonth>{month[4:]}</dealMonth><dealDay>5</dealDay>
         <dealingGbn>중개거래</dealingGbn><umdNm>상계동</umdNm><jibun>{seq}</jibun></item>""")
 
@@ -24,7 +24,7 @@ def _row(name, size=84, seq="1", age=1):
 def _setup(monkeypatch):
     monkeypatch.setattr(warm.config, "public_data_key", lambda: "key")
     monkeypatch.setattr(warm, "_targets", lambda: {"11350": (IDENTITY, ["주공1", "주공"])})
-    monkeypatch.setattr(warm, "_listed_names", lambda _: ["주공10"])
+    monkeypatch.setattr(warm, "_listed_districts", lambda: {})
     monkeypatch.setattr(source, "room_for_prefetch", lambda: True)
 
 
@@ -160,10 +160,116 @@ def test_favorite_district_and_exact_name_get_slots_before_popular_samples(monke
     monkeypatch.setattr(warm.md, "current_region_identity", lambda _: {**IDENTITY, "code": "1168000000"})
     db.kv_set("region_trade_prices:v2:11680:84:202611", {"region_id": "kb:1168000000"})
     assert warm._targets() == {"11350": (IDENTITY, ["관심단지"])}
-    monkeypatch.setattr(warm, "_listed_names", lambda _: [])
     monkeypatch.setattr(source, "room_for_prefetch", lambda: True)
     monkeypatch.setattr(cx, "_items_parallel", lambda *_a, **_k:
                         [_row("인기주공")] * 8 + [_row("관심단지", seq="2", age=7)])
     assert warm._prepare(IDENTITY, ["관심단지"], "key", warm.transaction_months(24)) == 1
     assert db.kv_get("complex:11350:관심단지")["총거래"] == 1
     assert db.kv_get("complex:11350:인기주공") is None
+
+
+def test_inventory_prepares_six_month_evidence_without_deep_dive_or_private_fields(monkeypatch):
+    from realty_signal.services import listing_prices, property_analysis
+    _setup(monkeypatch)
+    monkeypatch.setattr(warm, "_targets", lambda: {})
+    monkeypatch.setattr(warm, "_listed_districts", lambda: {"11350": ["주공1"]})
+    calls = []
+    def fetch(base, code, key, months, *, background):
+        calls.append((base, code, months, background))
+        trades = [_row("주공1", 73.55) for _ in range(3)]
+        for t in trades:
+            ET.SubElement(t, "floor").text = "9"
+        return trades + [_row("동명"), _row("동명", seq="2")]
+    monkeypatch.setattr(cx, "_items_parallel", fetch)
+    assert warm.run()["ok"] and warm.run()["ok"]
+    assert calls == [(cx._TRADE, "11350", warm.transaction_months(6), True)]
+    assert db.kv_get("complex:11350:주공1") is None
+    assert db.kv_get("health:listing_prices")["completed"] == 1
+    book = db.kv_get(cx.listing_prices_key("11350"))
+    assert set(book["homes"]) == {"주공1"}
+    assert "최근전세" not in str(book) and "호가" not in str(book)
+    row = {"유형": "일반매물", "지역코드": "11350", "단지명": "주공1", "지역식별상태": "matched",
+           "총액": 70000, "ref": {"전용면적": 73.6, "층": 8}, "동": "상계동"}
+    card = listing_prices.attach([row])[0]
+    report = property_analysis.build(row, {"status": "unavailable"})
+    assert card["price_comparison"] == report["price"]
+    assert report["price"]["중앙값"] == 80000 and len(report["trades"]) == 3
+    for override in [{"단지명":"주공"}, {"동":"다른동"}, {"지역코드":"11680"}, {"지역식별상태":"held"}]:
+        assert listing_prices.attach([{**row, **override}])[0]["price_comparison"]["상태"] == "보류"
+    db.kv_set("complex:11350:주공1", {**book, "identity_status": "ambiguous"})
+    assert listing_prices.attach([row])[0]["price_comparison"]["상태"] == "보류"
+
+
+def test_district_price_failure_does_not_publish_empty_book_or_replace_old(monkeypatch):
+    _setup(monkeypatch)
+    monkeypatch.setattr(warm, "_targets", lambda: {})
+    monkeypatch.setattr(warm, "_listed_districts", lambda: {"11350": ["주공1"], "11680": ["다른단지"]})
+    db.kv_set(cx.listing_prices_key("11350"), {"old": True})
+    def fail(*a, **kw):
+        raise cx.SourceUnavailable("prefetch_quota")
+    monkeypatch.setattr(cx, "_items_parallel", fail)
+    assert not warm.run()["ok"]
+    assert db.kv_get(cx.listing_prices_key("11350")) == {"old": True}
+    assert db.kv_get(cx.listing_prices_key("11680")) is None
+    assert db.kv_get("health:listing_prices")["pending"] == 2
+
+
+def test_inventory_index_requires_current_verified_region_and_owner(monkeypatch):
+    monkeypatch.setattr(warm.config, "personal_listing_email", lambda: "owner@example.com")
+    monkeypatch.setattr(db, "user_by_email", lambda _: {"id": 1})
+    monkeypatch.setattr(warm.md, "code_of", lambda _: IDENTITY["code"])
+    monkeypatch.setattr(warm.md, "current_region_identity", lambda _: IDENTITY)
+    row = {"시도":"서울", "지역":"노원구", "단지명":"주공1", "fetched_at":time.time()}
+    readings = []
+    def inventory():
+        readings.append(True)
+        return [row, row, *[{**row, "단지명":"제외", **bad} for bad in
+                            ({"시도":"경기"}, {"지역":"다른구"}, {"지역코드":"11680"},
+                             {"stale":True}, {"fetched_at":time.time()-8*86400})]]
+    monkeypatch.setattr(api, "_hanbang_verified_rows", inventory)
+    assert warm._listed_districts() == {"11350": ["주공1"]}
+    monkeypatch.setattr(db, "user_by_email", lambda _: None)
+    assert warm._listed_districts() == {} and readings == [True]
+
+
+def test_cache_references_the_archive_and_reload_preserves_new_cancellation_metadata(monkeypatch):
+    from contextlib import closing
+    args = ("https://test", "11350", "secret", "202610")
+    xml = b"<response><resultCode>000</resultCode><totalCount>1</totalCount><item><aptNm>A</aptNm></item></response>"
+    monkeypatch.setattr(source.urllib.request, "urlopen", lambda *_a, **_kw: SimpleNamespace(read=lambda: xml))
+    assert not source.fetch_items(*args)["cached"]
+    with closing(db.conn()) as c:
+        identity = c.execute("SELECT identity FROM source_revisions").fetchone()[0]
+    k = "molit:z1:" + identity
+    pointer = db.kv_get(k)
+    assert "items" not in pointer and pointer["revision"]
+    db.kv_set(k, {**pointer, "valid_until":0})
+    xml = xml.replace(b">1</total", b">2</total").replace(b"</response>", b"<item><cdealType>O</cdealType></item></response>")
+    assert not source.fetch_items(*args)["cached"]
+    cached = source.fetch_items(*args)
+    assert cached["cached"] and cached["cancelled"] == 1 and cached["api_total"] == 2
+    with closing(db.conn()) as c, c:
+        assert c.execute("SELECT COUNT(*) FROM source_revisions").fetchone()[0] == 1
+        c.execute("DELETE FROM source_revisions")
+    assert not source.fetch_items(*args)["cached"]
+    assert source.fetch_items(*args)["cached"]
+
+
+def test_wrong_district_fails_before_parallel_batch_can_be_cached(monkeypatch):
+    import pytest
+    row = _row("다른지역")
+    ET.SubElement(row, "sggCd").text = "11680"
+    monkeypatch.setattr(cx, "_items", lambda *a, **kw: [row])
+    with pytest.raises(cx.SourceUnavailable, match="inconsistent_district"):
+        cx._items_parallel(cx._TRADE, "11350", "key", ["202610"], background=True)
+
+
+def test_old_counters_expire_without_touching_observation_or_personal_history():
+    from contextlib import closing
+    old = int(time.time() - 8 * 86400)
+    keys = ["molit:calls:2001-02-03:old", "molit:prefetch:2001-02-03:old", "molit:blocked:2001-02-03:old",
+            "molit:z1:old", "unrelated", "complex:11350:주공1"]
+    with closing(db.conn()) as c, c:
+        c.executemany("INSERT INTO kv(k,v,ts) VALUES(?,'42',?)", [(k, old) for k in keys])
+    assert source._claim_request("new")
+    assert [db.kv_get(key) for key in keys] == [None, None, None, 42, 42, 42]

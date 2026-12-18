@@ -1131,6 +1131,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.waitForFunction(()=>!_laRevalidating.size && _laAccessDenied);
     assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorInventory+1);
     assert.equal(await page.locator('#laSourceScope').isVisible(),false);
+    // Same source version, but the supplier refresh/price age boundary has passed.
+    await page.evaluate(()=>{
+      const types=[..._laSel].join(',');
+      _laCache.set(types,{at:Date.now(),data:{listings:[],meta:{private_access:true,
+        sale_version:'version-2',sale_expires_at:Date.now()/1000-1}}});
+      return checkVisibleSaleVersion();
+    });
+    await page.waitForFunction(()=>!_laRevalidating.size);
+    assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorInventory+2);
     await page.unroute('**/api/listings/sale-version');
     let transientReads=0;
     await page.route('**/api/listings/all?*',route=>{

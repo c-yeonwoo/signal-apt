@@ -4,10 +4,11 @@ from bisect import bisect_left
 from math import isfinite
 
 from realty_signal import db
-from realty_signal.ingest.complex import current_summary
+from realty_signal.area import area_group
+from realty_signal.ingest.complex import current_summary, listing_prices_key, _canon
 from realty_signal.services import quote_check, property_analysis
 from realty_signal.services import listing_price_history
-from realty_signal.services.listing_inventory import SALE_KINDS, ad_identity
+from realty_signal.services.listing_inventory import SALE_KINDS, ad_identity, source_id
 
 
 _SOURCE_COMPLEX_FIELDS = {"baroezip": "complex_no", "hanbang": "hanbang_complex_id"}
@@ -17,19 +18,19 @@ def _asking_group(row):
     """Only compare verified, exact-area, same-provider current asking samples."""
     source = row.get("source")
     ref = row.get("ref") or {}
-    complex_id = ref.get(_SOURCE_COMPLEX_FIELDS.get(source, ""))
+    complex_id = source_id(ref.get(_SOURCE_COMPLEX_FIELDS.get(source, "")))
     code = row.get("지역코드")
     area = ref.get("전용면적") or row.get("전용면적")
     try:
-        area = round(float(area), 1)
+        area = area_group(area)
     except (TypeError, ValueError):
         return None
     if (row.get("유형") not in SALE_KINDS or source not in _SOURCE_COMPLEX_FIELDS
-            or type(complex_id) not in (str, int) or not complex_id or row.get("지역식별상태") != "matched"
+            or not complex_id or row.get("지역식별상태") != "matched"
             or row.get("source_conflict") or row.get("stale") or row.get("degraded")
             or row.get("refresh_failed") or row.get("preserved") or row.get("refresh_due")
             or not isinstance(code, str) or len(code) != 5 or not code.isdigit()
-            or not isfinite(area) or area <= 0 or row.get("price_kind") != "asking"):
+            or row.get("price_kind") != "asking"):
         return None
     return (source, code, str(complex_id), area)
 
@@ -37,6 +38,8 @@ def _asking_group(row):
 def _asking_price(row):
     value = row.get("총액") or (row.get("ref") or {}).get("호가")
     try:
+        if isinstance(value, bool):
+            return None
         value = float(value)
     except (TypeError, ValueError):
         return None
@@ -86,12 +89,54 @@ def _cache_key(row):
     return f"complex:{code}:{name}"
 
 
+def _cached_details(keys):
+    ttl = quote_check.MAX_SOURCE_AGE_DAYS * 86400
+    details = db.kv_get_many(sorted(keys), max_age=ttl)
+    missing = [key for key in keys if not current_summary(details.get(key))]
+    if not missing:
+        return details
+    try:
+        books = db.kv_get_many(sorted({listing_prices_key(key.split(":", 2)[1])
+                                       for key in missing}), max_age=ttl)
+    except Exception:
+        return details
+    for key in missing:
+        _, code, name = key.split(":", 2)
+        book = books.get(listing_prices_key(code))
+        if not current_summary(book) or book.get("code") != code or not isinstance(book.get("homes"), dict):
+            continue
+        previous = details.get(key)
+        if isinstance(previous, dict) and (previous.get("identity_status") == "ambiguous"
+                                           or previous.get("status") == "ambiguous"):
+            continue
+        canonical = _canon(name)
+        home = book["homes"].get(canonical)
+        if (not canonical or not isinstance(home, dict) or not isinstance(home.get("단지명"), str)
+                or _canon(home["단지명"]) != canonical or not isinstance(home.get("평형별"), list)):
+            continue
+        details[key] = {**home, "schema_version": book["schema_version"], "through_month": book["through_month"],
+                        "identity_status": "single_observed", "exact_name": True, "price_only": True}
+    return details
+
+
+def cached_price_detail(row):
+    """Price evidence only. Never use this snapshot to infer rents or long-term trends."""
+    key = _cache_key(row)
+    if not key:
+        return None
+    try:
+        detail = _cached_details([key]).get(key)
+    except Exception:
+        return None
+    return detail if current_summary(detail) else None
+
+
 def attach(rows: list[dict], *, cohort_rows: list[dict] | None = None) -> list[dict]:
     """Read each complex once in bounded batches, then use the report's exact assessor."""
     keys = {_cache_key(row) for row in rows if row.get("유형") in SALE_KINDS}
     keys.discard(None)
     try:
-        details = db.kv_get_many(sorted(keys), max_age=quote_check.MAX_SOURCE_AGE_DAYS * 86400)
+        details = _cached_details(keys)
     except Exception:  # Cache failure must not hide collected listings.
         details = {}
     out = []

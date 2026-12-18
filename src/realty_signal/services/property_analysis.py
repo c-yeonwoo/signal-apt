@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from math import isfinite
 import re
 
+from realty_signal.area import area_group
+from realty_signal.time_kst import KST
 from realty_signal.services import quote_check
 
 ANALYZABLE = frozenset({"일반매물", "급매", "찐매물", "경매"})
@@ -26,6 +28,13 @@ def resolve(key: str, *, private_allowed: bool) -> dict:
     if kind in PRIVATE:
         from realty_signal.services import listing_refresh
         listing_refresh.schedule({kind}, private_allowed=private_allowed)
+        cached = api._cached_assembly(api._listing_assembly_key(set(PRIVATE), True))
+        if cached is not None:
+            for item in cached[0]:
+                if key in item.get("listing_aliases", [item.get("key")]):
+                    from copy import deepcopy
+                    return deepcopy(item)
+            raise LookupError("listing_not_found")
         from realty_signal.services.listing_inventory import collapse
         from realty_signal.services.listing_prices import attach as attach_prices
         try:
@@ -49,6 +58,8 @@ def resolve(key: str, *, private_allowed: bool) -> dict:
 
 def _number(value: object) -> float | None:
     try:
+        if isinstance(value, bool):
+            return None
         n = float(value)
     except (TypeError, ValueError):
         return None
@@ -58,7 +69,7 @@ def _number(value: object) -> float | None:
 def _date(value: object) -> str | None:
     if isinstance(value, (int, float)) and value > 0:
         try:
-            return datetime.fromtimestamp(value, timezone.utc).date().isoformat()
+            return datetime.fromtimestamp(value, KST).date().isoformat()
         except (OverflowError, OSError, ValueError):
             return None
     if isinstance(value, str) and value.strip():
@@ -85,11 +96,11 @@ def _current_ask(row: dict, now: float, max_age: int) -> dict | None:
         return None
     item = snapshot(row)
     amount, area = item["asking_manwon"], item["exclusive_m2"]
-    if (not area or not 0 < area <= 2000 or not amount or not 0 < amount <= 5000000
+    if (not area or not 0.05 <= area <= 2000 or not amount or not 0 < amount <= 5000000
             or int(amount) != amount):
         return None
     floor = _number(item["floor"])
-    return {"asking": int(amount), "exclusive_m2": area, "area_group": round(area, 1),
+    return {"asking": int(amount), "exclusive_m2": area, "area_group": area_group(area),
             "floor": int(floor) if floor and 1 <= floor <= 200 and int(floor) == floor else None,
             "source": item["source"], "collected_at": _date(fetched),
             "ad_token": item["ad_token"], "ad_label": item["ad_label"]}
@@ -172,7 +183,7 @@ def snapshot(row: dict) -> dict:
         "asking_comparison": row.get("asking_comparison"),
         "price_reduction": row.get("price_reduction"),
         "region": row.get("지역"), "region_sido": row.get("시도"),
-        "region_code": row.get("지역코드"), "asking_manwon": price,
+        "region_code": row.get("지역코드"), "dong": row.get("동"), "asking_manwon": price,
         "exclusive_m2": area, "rooms": _rooms(ref.get("방수")), "floor": floor,
         "source": row.get("source") or kind,
         "published_at": row.get("published_at") or ref.get("등록일"),
@@ -231,10 +242,6 @@ def buyer_fit(listing: dict, profile: dict | None = None, *, confirmed_power=_UN
             "note": "호가와 확정 매수력만 비교합니다. 취득세·수리비·대출 승인·월 부담은 별도로 확인해야 합니다."}
 
 
-def _price(detail: dict, listing: dict) -> dict:
-    return quote_check.assess_listing(detail, listing)
-
-
 def _complex_token(name: str | None) -> str:
     """괄호·'아파트'를 뺀 단지 핵심어. 두 글자 이하는 동명 구역이 너무 많다."""
     raw = (name or "").split("(")[0].strip()
@@ -290,21 +297,19 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
             or (row.get("시그널") and detail.get("시그널") and row["시그널"] != detail["시그널"])):
         detail = {k: v for k, v in detail.items() if k not in ("시그널", "단지시그널")}
     building = building or {}
-    price = _price(detail, listing)
+    samples = []
+    price_detail = detail
+    if (listing["kind"] in PRIVATE and detail.get("status") in {"unavailable", "stale", "failed"}
+            and detail.get("identity_status") != "ambiguous"):
+        from realty_signal.services.listing_prices import cached_price_detail
+        price_detail = cached_price_detail(row) or detail
+    price = quote_check.assess_listing(price_detail, listing, samples=samples)
     listing["price_comparison"] = price
     listing["price_screen"] = quote_check.price_screen(price, listing)
-    exact_area = None
-    if price.get("상태") == "관측비교":
-        exact_area = next((p for p in detail.get("평형별") or []
-                           if listing["exclusive_m2"] and _number(p.get("전용㎡"))
-                           and round(float(p["전용㎡"]), 1) == round(listing["exclusive_m2"], 1)), None)
-    observed = (exact_area or {}).get("비교거래") or {}
-    floor = price.get("입력층")
     trades = [
         {"month": t.get("거래월"), "price_manwon": t.get("가격"), "floor": t.get("층")}
-        for t in observed.get("층별표본") or []
-        if isinstance(t.get("가격"), (int, float)) and t["가격"] > 0
-        and (floor is None or isinstance(t.get("층"), int) and abs(t["층"] - floor) <= 2)
+        for t in sorted(samples, key=lambda t: t.get("거래월") or "", reverse=True)
+        if _number(t.get("가격"))
     ][:40] if price.get("상태") == "관측비교" else []
     evidence = [
         {"id": "listing", "label": "수집 매물", "source": listing["source"],

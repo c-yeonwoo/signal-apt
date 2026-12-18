@@ -10,15 +10,18 @@ from datetime import date
 from math import isfinite
 from statistics import median as median_of, quantiles
 
+from realty_signal.area import area_group
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v4"
+VERSION = "same-area-brokered-v5"
 MAX_SOURCE_AGE_DAYS = 7
 
 
 def validate_input(asking: float, exclusive_m2: float) -> tuple[float, float]:
     """원천 조회 전에 잘못된 입력을 거른다."""
     try:
+        if isinstance(asking, bool) or isinstance(exclusive_m2, bool):
+            raise ValueError
         asking, exclusive_m2 = float(asking), float(exclusive_m2)
     except (TypeError, ValueError):
         raise ValueError("호가와 전용면적을 숫자로 입력해 주세요") from None
@@ -31,6 +34,8 @@ def validate_floor(value: object) -> int | None:
     if value is None or value == "":
         return None
     try:
+        if isinstance(value, bool):
+            raise ValueError
         floor = float(value)
     except (TypeError, ValueError):
         raise ValueError("층은 1 이상의 정수로 입력해 주세요") from None
@@ -99,12 +104,13 @@ def price_screen(price: dict, listing: dict) -> dict | None:
     return {"candidate": True, "reasons": reasons} if reasons else None
 
 
-def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | None = None) -> dict:
+def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | None = None,
+           samples: list[dict] | None = None) -> dict:
     """표본 3건 미만·오래된/불명확한 근거는 비교 수치 없이 보류한다."""
     asking, exclusive_m2 = validate_input(asking, exclusive_m2)
     floor = validate_floor(floor)
 
-    base = {"입력호가": round(asking), "전용㎡": round(exclusive_m2, 1),
+    base = {"입력호가": round(asking), "전용㎡": area_group(exclusive_m2),
             "source_id": "molit_aggregate", "price_kind": "user_entered_asking",
             "비교기준": "동일 단지·전용면적 0.1㎡·최근 6개월 중개거래; 층·상태·시점 미보정" if floor is None
                     else "동일 단지·전용면적 0.1㎡·최근 6개월 중개거래·입력 층 ±2층; 상태·시점 미보정",
@@ -121,12 +127,16 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return hold("이번 달 실거래가 갱신되면 비교할 수 있습니다.")
     if detail.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
         return hold("거래유형을 구분한 최신 실거래를 다시 확인해 주세요.")
-    if detail.get("status") in {"failed", "ambiguous", "stale", "unavailable"} or detail.get("degraded"):
+    if detail.get("status") == "unavailable":
+        return hold("이 단지의 실거래 자료가 아직 준비되지 않았습니다.")
+    if detail.get("status") in {"failed", "ambiguous", "stale"} or detail.get("degraded"):
         return hold("단지 실거래 원천이 지연되거나 식별이 불명확합니다.")
+    if detail.get("exact_name") is False:
+        return hold("단지명이 정확히 일치하지 않아 실거래를 연결하지 않았습니다.")
     if detail.get("identity_status") != "single_observed":
         return hold("단지 주소·식별자를 확인하기 전에는 가격을 연결하지 않습니다.")
     row = next((p for p in detail.get("평형별") or []
-                if p.get("전용㎡") is not None and round(float(p["전용㎡"]), 1) == round(exclusive_m2, 1)), None)
+                if p.get("전용㎡") is not None and area_group(p["전용㎡"]) == base["전용㎡"]), None)
     if row is None:
         return hold("같은 전용면적의 거래 표본이 없습니다.")
     comp = row.get("비교거래") or {}
@@ -143,8 +153,8 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
     band = None
     if floor is not None:
         rows = [t for t in comp.get("층별표본") or []
-                if isinstance(t.get("층"), int) and abs(t["층"] - floor) <= 2
-                and isinstance(t.get("가격"), (int, float)) and isfinite(t["가격"]) and t["가격"] > 0]
+                if type(t.get("층")) is int and abs(t["층"] - floor) <= 2
+                and type(t.get("가격")) in (int, float) and isfinite(t["가격"]) and t["가격"] > 0]
         if len(rows) < 3:
             return {**hold("입력 층 ±2층의 최근 비교거래가 3건 미만입니다. 전체 층 결과로 대신하지 않습니다."),
                     "표본수": len(rows)}
@@ -164,8 +174,10 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         observed = {"중앙값": median_of(prices), "최저": min(prices), "최고": max(prices),
                     "건수": len(rows), "거래월범위": f"{min(t['거래월'] for t in rows)}~{max(t['거래월'] for t in rows)}"}
     median = observed.get("중앙값")
-    if not isinstance(median, (int, float)) or not isfinite(median) or median <= 0:
+    if type(median) not in (int, float) or not isfinite(median) or median <= 0:
         return hold("비교거래 중앙값이 유효하지 않습니다.")
+    if samples is not None:
+        samples.extend(rows if floor is not None else comp.get("층별표본") or [])
     diff = asking - median
     return {**base, "상태": "관측비교", "이유": None,
             "중앙값": round(median), "범위": [observed.get("최저"), observed.get("최고")],
@@ -175,7 +187,7 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
             "비교기준일": comp["기준일"]}
 
 
-def assess_listing(detail: dict, listing: dict) -> dict:
+def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = None) -> dict:
     """Shared listing/report contract; never treat a collected asking price as user input."""
     meta = {"comparison_version": VERSION, "price_kind": "source_asking",
             "source_id": "molit_aggregate", "안내": [
@@ -190,6 +202,9 @@ def assess_listing(detail: dict, listing: dict) -> dict:
                 "price_kind": "non_sale_price"}
     if listing.get("source_conflict") or listing.get("region_identity_status") == "held":
         return held("매물의 단지·지역·면적 식별을 먼저 확인해야 합니다.")
+    if (listing.get("dong") and detail.get("trade_dong")
+            and listing["dong"] != detail["trade_dong"]):
+        return held("매물과 실거래의 법정동이 달라 가격을 연결하지 않았습니다.")
     if listing.get("stale"):
         return held("지난 수집 호가입니다. 현재 호가를 확인한 뒤 비교하세요.")
     try:
@@ -199,9 +214,9 @@ def assess_listing(detail: dict, listing: dict) -> dict:
     try:
         floor = validate_floor(listing.get("floor"))
     except ValueError:
-        floor = None
+        return held("층 정보가 잘못되어 같은 층대의 거래와 비교할 수 없습니다.")
     try:
-        result = assess(detail, asking=asking, exclusive_m2=area, floor=floor)
+        result = assess(detail, asking=asking, exclusive_m2=area, floor=floor, samples=samples)
     except (ValueError, TypeError, KeyError, OverflowError, AttributeError):
         return held("비교거래 자료의 형식을 확인할 수 없습니다. 리포트에서 자료를 다시 확인하세요.")
     return {**result, **meta}

@@ -2851,7 +2851,7 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
     if cache_only:
         previous = db.kv_get(ckey)
         return deco({**previous, "status": "stale", "degraded": True}
-                    if isinstance(previous, dict) and previous.get("schema_version") in (5, COMPLEX_SCHEMA_VERSION) else
+                    if isinstance(previous, dict) and previous.get("schema_version") in (5, 6, COMPLEX_SCHEMA_VERSION) else
                     {"단지명": name, "status": "unavailable", "평형별": [], "매매추이": []})
     from realty_signal.ingest import complex as cx
     config.load_env()
@@ -2867,7 +2867,7 @@ def complex_detail(region: str, name: str, *, cache_only: bool = False):
             data = cx.fetch_complex(lawd5, name, pk)
         except cx.SourceUnavailable:
             previous = db.kv_get(ckey)
-            if not isinstance(previous, dict) or previous.get("schema_version") not in (5, COMPLEX_SCHEMA_VERSION):
+            if not isinstance(previous, dict) or previous.get("schema_version") not in (5, 6, COMPLEX_SCHEMA_VERSION):
                 previous = None
             return deco({**(previous or {"단지명": name, "평형별": [], "매매추이": []}),
                          "status": "stale" if previous else "failed", "degraded": True,
@@ -4051,7 +4051,7 @@ def sale_source_version() -> str | None:
     stamps.extend(_listing_file_stamp(path) for path in (store.CACHE_FILE, store.CODES_FILE, store.IDENTITY_FILE))
     # Source files can stay unchanged when only the matching transactions are renewed.
     try:
-        stamps.append((today_kst().isoformat(), db.kv_get("revision:complex") or 0))
+        stamps.append((md.rotation_revision(), db.kv_get("revision:complex") or 0))
     except (ValueError, OSError, sqlite3.Error):
         return None
     return hashlib.sha256(repr(stamps).encode()).hexdigest()[:20]
@@ -4081,7 +4081,7 @@ def _listing_assembly_key(types: set[str], include_private: bool):
             _radar_refresh_file(HANBANG_FILE),
         ])
     return (
-        include_private, tuple(sorted(types)), today_kst().isoformat(), TIMING_VERSION, revision,
+        include_private, tuple(sorted(types)), md.rotation_revision(), TIMING_VERSION, revision,
         tuple(_listing_file_stamp(path) for path in paths),
     )
 
@@ -4094,15 +4094,45 @@ def _assemble_listings(types: set[str], include_private: bool) -> tuple[list[dic
     source_record_count = len(out)
     collapsed = collapse(out)
     cohort_rows = collapsed
-    sale_kinds = {"일반매물", "급매", "찐매물"}
-    if include_private and types.intersection(sale_kinds) and not sale_kinds.issubset(types):
+    # Peer groups never cross suppliers. Only the two Baroezip kinds can
+    # supply additional peers for one another.
+    paired = {"급매", "찐매물"}
+    if include_private and len(types & paired) == 1:
         try:
-            cohort_rows = collapse(_build_listings(sale_kinds, include_private=True))
-        except Exception:  # 호가 표본 보강 실패가 기존 매물 조회를 막지 않도록 한다.
+            missing = _build_listings(paired - types, include_private=True)
+            cohort_rows = collapse(out + missing)
+        except Exception:  # Optional peers must not block the requested inventory.
             cohort_rows = collapsed
     out = attach_prices(collapsed, cohort_rows=cohort_rows)
     out.sort(key=_listing_type_timing_key)
     return out, source_record_count
+
+
+def _listing_expiry(rows, now):
+    """The provider's refresh boundary is inclusive, the seven-day age limit is not."""
+    expiry = math.inf
+    for row in rows:
+        stamp = row.get("fetched_at")
+        if row.get("source") not in {"baroezip", "hanbang"} or type(stamp) not in (int, float):
+            continue
+        if stamp > now:
+            expiry = min(expiry, stamp)
+        if not row.get("refresh_due") and not row.get("preserved") and stamp + _RADAR_MAX_AGE > now:
+            expiry = min(expiry, stamp + _RADAR_MAX_AGE)
+        if stamp + _LISTING_PRICE_MAX_AGE >= now:
+            expiry = min(expiry, math.nextafter(stamp + _LISTING_PRICE_MAX_AGE, math.inf))
+    return expiry
+
+
+def _cached_assembly(key):
+    if key is None:
+        return None
+    with _listing_assembly_lock:
+        hit = _listing_assembly_cache.get(key)
+        if hit and time.time() < hit[2]:
+            return hit
+        _listing_assembly_cache.pop(key, None)
+    return None
 
 
 def _assembled_listings(types: set[str], include_private: bool) -> tuple[list[dict], int]:
@@ -4110,21 +4140,21 @@ def _assembled_listings(types: set[str], include_private: bool) -> tuple[list[di
     key = _listing_assembly_key(types, include_private)
     if key is None:
         return _assemble_listings(types, include_private)
-    # A warm-up, the first map, and the watch list can start simultaneously.
-    # Serialize only a matching cache bucket, never hold the map lock during I/O.
-    with _listing_build_locks[hash(key) % len(_listing_build_locks)]:
-        with _listing_assembly_lock:
-            hit = _listing_assembly_cache.get(key)
-        if hit is None or time.time() > hit[2]:
+    # Serialize revisions of the same scope, never hold the map lock during I/O.
+    with _listing_build_locks[hash(key[:2]) % len(_listing_build_locks)]:
+        hit = _cached_assembly(key)
+        if hit is None:
+            started = time.time()
             rows, count = _assemble_listings(types, include_private)
-            expires = min((row["fetched_at"] + _LISTING_PRICE_MAX_AGE for row in rows
-                           if row.get("source") == "baroezip" and row.get("preserved")
-                           and type(row.get("fetched_at")) in (int, float)), default=math.inf)
-            hit = (rows, count, expires)
-            with _listing_assembly_lock:
-                if len(_listing_assembly_cache) >= 8:
-                    _listing_assembly_cache.pop(next(iter(_listing_assembly_cache)))
-                _listing_assembly_cache[key] = hit
+            hit = (rows, count, _listing_expiry(rows, started))
+            if key == _listing_assembly_key(types, include_private):
+                with _listing_assembly_lock:
+                    for old in tuple(_listing_assembly_cache):
+                        if old[:2] == key[:2]:
+                            del _listing_assembly_cache[old]
+                    if len(_listing_assembly_cache) >= 8:
+                        _listing_assembly_cache.pop(next(iter(_listing_assembly_cache)))
+                    _listing_assembly_cache[key] = hit
         rows, count, _ = hit
     return [dict(row) for row in rows], count
 
@@ -4155,8 +4185,11 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         from realty_signal.ingest import external
         external.schedule_hank_refresh()
     # Read before assembly. A publish racing this response will be picked up on the next check.
-    sale_version = sale_source_version() if private_access and "일반매물" in requested_types else None
+    sale_version = sale_source_version() if private_access and requested_types & {"급매", "찐매물", "일반매물"} else None
     out, source_record_count = _assembled_listings(requested_types, private_access)
+    sale_expires_at = _listing_expiry(out, time.time()) if sale_version else None
+    if sale_expires_at is not None and not math.isfinite(sale_expires_at):
+        sale_expires_at = None
     uid = _uid(request)
     if uid and private_access:
         locality = db.listing_localities(uid, [key for row in out if row.get("유형") in {"일반매물", "급매", "찐매물"}
@@ -4257,6 +4290,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
             "summary_only_sources": summary_only,
             "general_scope": general_scope,
             "sale_version": sale_version,
+            "sale_expires_at": sale_expires_at,
             "source_record_count": source_record_count,
             "duplicate_records_collapsed": source_record_count - len(out),
             "signal_hold_reasons": hold_reasons,

@@ -205,3 +205,46 @@ def test_warm_sale_skips_missing_data_and_unconfigured_owner(monkeypatch, tmp_pa
     monkeypatch.setattr(api.config, "personal_listing_email", lambda: None)
     api._warm_sale_model()
     assert not calls
+
+
+def test_only_latest_revision_per_scope_and_expiry_for_ordinary_sales(monkeypatch):
+    now = 1800000000
+    revision = 0
+    calls = []
+    def assemble(types, private):
+        calls.append(now)
+        return [{"source": "hanbang", "fetched_at": 1800000000,
+                 "refresh_due": now >= 1800000000 + 86400,
+                 "stale": now > 1800000000 + 7 * 86400}], 1
+    monkeypatch.setattr(api.time, "time", lambda: now)
+    monkeypatch.setattr(api, "_listing_assembly_cache", {})
+    monkeypatch.setattr(api, "_listing_assembly_key", lambda kinds, private: (private, tuple(kinds), revision))
+    monkeypatch.setattr(api, "_assemble_listings", assemble)
+    def read():
+        return api._assembled_listings({"일반매물"}, True)[0][0]
+    for revision in range(12):
+        assert not read()["refresh_due"]
+    assert len(api._listing_assembly_cache) == 1
+    now += 86400
+    assert read()["refresh_due"]
+    now += 6 * 86400
+    assert not read()["stale"]
+    now += 1
+    assert read()["stale"] and read()["stale"]
+    assert len(calls) == 14
+
+
+def test_report_reuses_warm_inventory_only_after_access_check(monkeypatch):
+    import pytest
+    from realty_signal.services import listing_refresh, property_analysis
+    key = "일반매물:x"
+    item = {"key": key, "ref": {"층": 12}, "listing_aliases": [key]}
+    monkeypatch.setattr(listing_refresh, "schedule", lambda *a, **kw: None)
+    monkeypatch.setattr(api, "_listing_assembly_key", lambda *args: ("scope",))
+    monkeypatch.setattr(api, "_listing_assembly_cache", {("scope",): ([item], 1, float("inf"))})
+    monkeypatch.setattr(api, "_build_listings", lambda *a, **kw: pytest.fail("unexpected rebuild"))
+    with pytest.raises(PermissionError):
+        property_analysis.resolve(key, private_allowed=False)
+    found = property_analysis.resolve(key, private_allowed=True)
+    found["ref"]["층"] = 3
+    assert item["ref"]["층"] == 12

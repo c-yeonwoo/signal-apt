@@ -63,17 +63,22 @@ def operations(request: Request):
     from realty_signal.ingest.pipeline import cache_health
     job_status = jobs.status()
     from realty_signal.time_kst import transaction_months
-    coverage = db.kv_get("health:complex_prefetch", max_age=2*3600) or {}
-    if not isinstance(coverage, dict) or coverage.get("through_month") != transaction_months(1)[0]:
-        coverage = {}
+    private = deps.personal_listings_allowed(request)
+
+    def coverage(key):
+        data = db.kv_get(key, max_age=2 * 3600)
+        if not isinstance(data, dict) or data.get("through_month") != transaction_months(1)[0]:
+            return None
+        return {k: data.get(k) for k in ("checked_at", "through_month", "targeted", "completed", "pending")}
+
     return {"jobs": job_status, "recent_jobs": jobs.recent(),
-            "trade_coverage": {k: coverage.get(k) for k in ("checked_at", "through_month",
-                               "targeted", "completed", "pending")} if coverage else None,
+            "trade_coverage": coverage("health:complex_prefetch"),
+            "listing_price_coverage": coverage("health:listing_prices") if private else None,
             "backup": {"configured": backup.enabled(),
                        "upload_job": next((job for job in job_status if job["name"] == "backup"), None)},
             "llm": llm.usage_summary(),
             "report_explanations": report_narrative.operations_summary(),
-            "sources": cache_health(include_private=deps.personal_listings_allowed(request))}
+            "sources": cache_health(include_private=private)}
 
 
 @router.get("/api/operations/region-audit")

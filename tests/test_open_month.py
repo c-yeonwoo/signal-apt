@@ -11,7 +11,7 @@ from realty_signal.services import complex_prefetch, complex_signal, listing_pri
 
 def _row(month, price, day=1, cancelled=""):
     return ET.fromstring(f"""<item><aptNm>한빛</aptNm><aptSeq>11350-1</aptSeq>
-        <excluUseAr>84.8</excluUseAr><dealAmount>{price}</dealAmount><deposit>{price}</deposit>
+        <excluUseAr>84.8</excluUseAr><dealAmount>{price}</dealAmount><deposit>{price}</deposit><monthlyRent>0</monthlyRent>
         <dealYear>{month[:4]}</dealYear><dealMonth>{month[4:]}</dealMonth><dealDay>{day}</dealDay>
         <dealingGbn>중개거래</dealingGbn><cdealDay>{cancelled}</cdealDay></item>""")
 
@@ -80,7 +80,7 @@ def test_month_change_drops_recent_but_out_of_period_cache(monkeypatch):
 def test_prefetch_and_first_open_use_the_same_period(monkeypatch):
     identity = {"name":"노원구", "code":"1135000000", "region_id":"kb:1135000000", "sido":"서울"}
     monkeypatch.setattr(complex_prefetch, "_targets", lambda: {"11350":(identity, [])})
-    monkeypatch.setattr(complex_prefetch, "_listed_names", lambda _: [])
+    monkeypatch.setattr(complex_prefetch, "_listed_districts", lambda: {})
     monkeypatch.setattr(api.config, "public_data_key", lambda: "key")
     monkeypatch.setattr(transaction_source, "room_for_prefetch", lambda: True)
     current = time_kst.transaction_months(1)[0]

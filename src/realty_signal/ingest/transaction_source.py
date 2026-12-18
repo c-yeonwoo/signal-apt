@@ -4,6 +4,8 @@ All consumers share (endpoint, district, month, schema), not apartment name.
 Recent months are revisited for delayed filings/cancellations. No keys in logs.
 """
 import base64
+from contextlib import closing
+import sqlite3
 import shutil
 import zlib
 from datetime import datetime, timezone, timedelta
@@ -50,6 +52,11 @@ def _claim_request(key, *, background=False):
         row = c.execute("SELECT v FROM kv WHERE k=?", (counter,)).fetchone()
         used = int(jsonx.loads(row[0])) if row else 0
         limit = int(os.getenv("MOLIT_DAILY_REQUEST_LIMIT", "9500"))
+        if not used:
+            # Only expired quota counters. Never remove source revisions or private history.
+            for namespace in ("calls", "prefetch", "blocked"):
+                c.execute("DELETE FROM kv WHERE k GLOB ? AND ts<?",
+                          (f"molit:{namespace}:????-??-??:*", int(time.time()) - 7 * 86400))
         if background:
             # Global, not per worker. Foreground requests retain at least half the quota.
             bg_counter = counter.replace(":calls:", ":prefetch:")
@@ -83,20 +90,49 @@ def _unpack(result):
     return result
 
 
+def _content_hash(items):
+    return sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+
+
+def _read_month(cached, identity, ym):
+    """Old inline entries remain usable until refreshed. New entries point to one archive copy."""
+    revision = cached.get("revision")
+    if revision:
+        with closing(db.conn()) as c:
+            row = c.execute("SELECT payload FROM source_revisions WHERE identity=? AND hash=?",
+                            (identity, revision)).fetchone()
+        if not row:
+            raise ValueError("missing_revision")
+        archive = _unpack(jsonx.loads(row[0]))
+        if _content_hash(archive["items"]) != revision:
+            raise ValueError("damaged_revision")
+        cached = {**cached, "items": archive["items"]}
+        cached.pop("revision")
+    else:
+        cached = _unpack(cached)
+    if (cached["status"] != "ok" or cached["observed_month"] != ym
+            or cached["schema_version"] != SCHEMA_VERSION or not isinstance(cached["items"], list)
+            or len(cached["items"]) + cached["cancelled"] != cached["api_total"]):
+        raise ValueError("invalid_cached_month")
+    return {**cached, "items": [ET.fromstring(x) for x in cached["items"]], "cached": True}
+
+
 def fetch_items(base, lawd, key, ym, *, timeout=12, background=False):
     if not (str(lawd).isdigit() and len(str(lawd)) == 5 and str(ym).isdigit() and len(str(ym)) == 6):
         return {"status": "failed", "items": [], "error": "invalid_identity"}
     identity = sha256(f"{SCHEMA_VERSION}:{base}:{lawd}:{ym}".encode()).hexdigest()
     ckey = f"molit:z1:{identity}"
     with _LOCKS[int(identity[:8], 16) % len(_LOCKS)]:
-        cached = db.kv_get(ckey) or db.kv_get(f"molit:raw:{identity}")
-        if cached and cached["valid_until"] > time.time():
-            try:
-                cached = _unpack(cached)
-                return {**cached, "items": [ET.fromstring(x) for x in cached["items"]], "cached": True}
-            except (ValueError, TypeError, zlib.error, ET.ParseError):
-                # Never convert a corrupt month into zero transactions.
-                cached = None
+        broken_revision = None
+        cached = None
+        try:
+            cached = db.kv_get(ckey) or db.kv_get(f"molit:raw:{identity}")
+            if cached and cached["valid_until"] > time.time():
+                return _read_month(cached, identity, ym)
+        except (KeyError, ValueError, TypeError, AttributeError, zlib.error, ET.ParseError, sqlite3.Error):
+            # Never convert a corrupt or incomplete month into zero transactions.
+            broken_revision = cached.get("revision") if isinstance(cached, dict) else None
+            cached = None
         failure = db.kv_get(ckey+":error", max_age=30)
         if failure:
             return {"status": "failed", "items": [], "error": failure}
@@ -163,15 +199,19 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False):
                   "cancelled": len(items)-len(active), "items": [ET.tostring(x, encoding="unicode") for x in active],
                   "fetched_at": now, "valid_until": now + (6*3600 if age_days < 100 else 30*86400),
                   "observed_month": ym, "published_at": None, "schema_version": SCHEMA_VERSION}
+        # Keep one immutable body and the latest fetch metadata. An unchanged
+        # active set can still have a new cancellation count or expiry time.
+        content_hash = _content_hash(result["items"])
         packed = _pack(result)
-        db.kv_set(ckey, packed)
-        # Immutable revisions permit later audits without retaining credentials.
-        content_hash = sha256(json.dumps(result["items"], sort_keys=True).encode()).hexdigest()
-        c = db.conn()
-        try:
+        payload = json.dumps(packed, ensure_ascii=False)
+        pointer = {k: v for k, v in result.items() if k != "items"}
+        pointer["revision"] = content_hash
+        with closing(db.conn()) as c, c:
             c.execute("CREATE TABLE IF NOT EXISTS source_revisions(identity TEXT, hash TEXT, fetched_at REAL, payload TEXT, PRIMARY KEY(identity,hash))")
-            c.execute("INSERT OR IGNORE INTO source_revisions VALUES(?,?,?,?)", (identity, content_hash, now, json.dumps(packed, ensure_ascii=False)))
-            c.commit()
-        finally:
-            c.close()
+            c.execute("INSERT OR IGNORE INTO source_revisions VALUES(?,?,?,?)", (identity, content_hash, now, payload))
+            # Never rewrite damaged historical evidence. If the same hash is
+            # downloaded again, retain a readable inline cache for this month.
+            current = packed if content_hash == broken_revision else pointer
+            c.execute("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)", (ckey, json.dumps(current), int(now)))
+            c.execute("DELETE FROM kv WHERE k=?", (ckey + ":error",))
         return {**result, "items": active, "cached": False}

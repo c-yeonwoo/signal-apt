@@ -57,6 +57,15 @@ def test_operations_backup_status_is_admin_only(monkeypatch):
     response = client.get("/api/operations")
     assert response.status_code == 200
     assert response.json()["backup"] == {"configured": False, "upload_job": None}
+    from realty_signal.time_kst import transaction_months
+    state = {"through_month": transaction_months(1)[0], "checked_at": 123, "targeted": 9, "completed": 6, "pending": 3}
+    db.kv_set("health:listing_prices", {**state, "owner": "private"})
+    monkeypatch.setattr(market.deps, "personal_listings_allowed", lambda request: False)
+    assert client.get("/api/operations").json()["listing_price_coverage"] is None
+    monkeypatch.setattr(market.deps, "personal_listings_allowed", lambda request: True)
+    assert client.get("/api/operations").json()["listing_price_coverage"] == state
+    db.kv_set("health:listing_prices", {**state, "through_month": "200101"})
+    assert client.get("/api/operations").json()["listing_price_coverage"] is None
     assert response.json()["report_explanations"] == {"window_days": 7, "jobs": 0,
                                                         "by_status": {}, "by_failure_code": {}}
 
