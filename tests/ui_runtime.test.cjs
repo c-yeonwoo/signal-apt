@@ -32,6 +32,7 @@ test('report price bars share a zero baseline and do not invent a recommendation
   assert.match(ctx.listingPriceSummary(history,[],false),/12개월 거래 중앙값보다 10% 낮아요/);
   assert.match(ctx.priceBandFacts({},history),/급매 판정과 가격 차이 순위에서 제외/);
   assert.match(ctx.listingTradeFacts(history),/국토부 단지번호 대조/);
+  assert.match(ctx.listingTradeFacts({...history,match_method:'building_apt_seq'}),/건물 동·국토부 단지번호 대조/);
   const reference={상태:'보류',전체층참고:{건수:3,최저:45000,최고:50000,층범위:[12,18]}};
   assert.match(ctx.listingPriceSummary(reference,[],false),/전체 층.*4억 5,000만원.*5억원/);
   assert.equal(ctx.listingPriceChart({asking_manwon:40000},reference),'');

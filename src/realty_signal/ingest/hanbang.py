@@ -87,6 +87,7 @@ def normalize(row: dict) -> dict | None:
         return None
     raw_name = str(row.get("hsmpNm") or "")
     name = (raw_name.replace("\\n", "\n").splitlines() or [""])[0].strip()
+    building = re.search(r"\s+([1-9][0-9]{0,3})동$", name) if row.get("bldgAptcmplIndctYn") == "Y" else None
     name = re.sub(r"\s+\d+(?:동|호)$", "", name)
     if not name:
         return None
@@ -104,6 +105,7 @@ def normalize(row: dict) -> dict | None:
         "hanbang_id": str(source_id), "hanbang_complex_id": listing_source_id(row.get("hsmpInfoPk")),
         "단지명": name, "지역": str(row.get("sggNm") or "").strip(),
         "동": locality, "_동표기시도": locality_city,
+        **({"_building_no": building[1]} if building else {}),
         "호가": round(price), "전용면적": area, "평형": round(area / 3.3058, 1) if area else None,
         "층": floor, "방수": _rooms(row.get("roomCnt")), "lat": lat, "lng": lng,
         "등록일": row.get("atlfslTrsmDt"),
@@ -186,7 +188,7 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int,
                 if previous is None:
                     fresh[ad_id] = item
                 elif any(previous.get(k) != item.get(k) for k in
-                         ("hanbang_complex_id", "단지명", "지역", "동", "전용면적", "층", "방수", "호가")):
+                         ("hanbang_complex_id", "단지명", "지역", "동", "_building_no", "전용면적", "층", "방수", "호가")):
                     # A contradictory repeat cannot replace an observation or
                     # point to a single report. Quarantine both under the same ID.
                     previous["source_conflict"] = True
