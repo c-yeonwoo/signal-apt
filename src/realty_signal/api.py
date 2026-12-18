@@ -1249,14 +1249,14 @@ _GRADES_TTL = 7 * 86400   # 국토부 실거래 6개월치 — 주 1회면 충�
 def _region_grades(region: str):
     """시군구 단지별 급지 랭킹 (국토부 실거래 평단가 순위).
 
-    프로세스 lru + DB 7일 캐시. 콜드 상태에서 지역당 6회 API 호출이라
+    DB 7일 캐시. 콜드 상태에서 지역당 6회 API 호출이라
     재시작마다 다시 긁으면 대시보드가 수십 초 멈춘다.
     """
     from realty_signal.ingest.complex_grade import region_grades
     code = _code_of(region)
     if not (code and code.isdigit() and code[2:5] != "000"):
         return []  # 시군구 단위만 (광역/시도는 단지 랭킹 부적합)
-    ckey = f"region_grades:{code[:5]}"
+    ckey = f"region_grades:v2:{code[:5]}"
     cached = db.kv_get(ckey, max_age=_GRADES_TTL)
     if cached is not None:
         return cached

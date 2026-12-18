@@ -110,6 +110,12 @@ def _cached_details(keys):
                                            or previous.get("status") == "ambiguous"):
             continue
         canonical = _canon(name)
+        if canonical and canonical not in book["homes"]:
+            # Successfully checked this district, but no unique, exact identity.
+            # This is neither an upstream failure nor proof of zero sales.
+            details[key] = {"schema_version": book["schema_version"], "through_month": book["through_month"],
+                            "status": "no_exact_trade"}
+            continue
         home = book["homes"].get(canonical)
         if (not canonical or not isinstance(home, dict) or not isinstance(home.get("단지명"), str)
                 or _canon(home["단지명"]) != canonical or not isinstance(home.get("평형별"), list)):

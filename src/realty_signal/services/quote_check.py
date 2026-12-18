@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from datetime import date
 from math import isfinite
+import re
 from statistics import median as median_of, quantiles
 
 from realty_signal.area import area_group
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v5"
+VERSION = "same-area-brokered-v6"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -127,6 +128,8 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
         return hold("이번 달 실거래가 갱신되면 비교할 수 있습니다.")
     if detail.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
         return hold("거래유형을 구분한 최신 실거래를 다시 확인해 주세요.")
+    if detail.get("status") == "no_exact_trade":
+        return hold("최근 6개월 자료에서 같은 단지로 확인된 거래를 찾지 못했습니다.")
     if detail.get("status") == "unavailable":
         return hold("이 단지의 실거래 자료가 아직 준비되지 않았습니다.")
     if detail.get("status") in {"failed", "ambiguous", "stale"} or detail.get("degraded"):
@@ -187,6 +190,20 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
             "비교기준일": comp["기준일"]}
 
 
+def _same_locality(listed: str, observed: str) -> bool:
+    """Hanbang can stop at 읍/면 while MOLIT also supplies a space-separated 리."""
+    if not isinstance(listed, str) or not isinstance(observed, str):
+        return False
+    listed, observed = listed.strip(), observed.strip()
+    if listed == observed:
+        return True
+    if not re.fullmatch(r"[가-힣0-9]+[읍면]", listed):
+        return False
+    parts = observed.split()
+    return (len(parts) == 2 and parts[0] == listed
+            and bool(re.fullmatch(r"[가-힣0-9]+리", parts[1])))
+
+
 def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = None) -> dict:
     """Shared listing/report contract; never treat a collected asking price as user input."""
     meta = {"comparison_version": VERSION, "price_kind": "source_asking",
@@ -203,8 +220,8 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
     if listing.get("source_conflict") or listing.get("region_identity_status") == "held":
         return held("매물의 단지·지역·면적 식별을 먼저 확인해야 합니다.")
     if (listing.get("dong") and detail.get("trade_dong")
-            and listing["dong"] != detail["trade_dong"]):
-        return held("매물과 실거래의 법정동이 달라 가격을 연결하지 않았습니다.")
+            and not _same_locality(listing["dong"], detail["trade_dong"])):
+        return held("매물과 실거래의 읍·면·동이 달라 가격을 연결하지 않았습니다.")
     if listing.get("stale"):
         return held("지난 수집 호가입니다. 현재 호가를 확인한 뒤 비교하세요.")
     try:

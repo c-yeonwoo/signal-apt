@@ -7,37 +7,51 @@ baroezip 급지지도가 하던 일을 우리 공공데이터(국토부 실거�
 
 from __future__ import annotations
 
-import urllib.request
-import xml.etree.ElementTree as ET
+from collections import defaultdict
+from math import isfinite
 import statistics
 
-from realty_signal.auction import _norm, _recent_yms
-
-_BASE = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
-_HDR = {"User-Agent": "Mozilla/5.0", "Accept": "*/*"}
-_PYEONG = 3.3058  # ㎡ → 평
+from realty_signal.auction import _recent_yms
+from realty_signal.ingest.complex import _canon, _TRADE as _BASE, _PYEONG
 
 
 def _collect(lawd5: str, key: str, months: int = 6) -> list[tuple[str, float]]:
-    """(대표 단지명, 평균 평단가) — 평단가 내림차순. 표기차는 정규화로 병합."""
-    agg: dict[str, list] = {}  # norm → [대표명, [평단가들]]
+    """Rank only unambiguous complexes and valid prices from the requested district."""
+    from realty_signal.ingest.complex import _items, SourceUnavailable
+
+    grouped = defaultdict(list)
+    identities = defaultdict(set)
+    addresses = defaultdict(set)
+    labels = {}
     for ym in _recent_yms(months):
-        from realty_signal.ingest.complex import _items
         for it in _items(_BASE, lawd5, key, ym):
+            if (it.findtext("sggCd") or lawd5).strip() != lawd5:
+                raise SourceUnavailable("inconsistent_district")
+            label = (it.findtext("aptNm") or "").strip()
+            name = _canon(label)
+            if not name:
+                continue
+            seq = (it.findtext("aptSeq") or "").strip()
+            dong = (it.findtext("umdNm") or "").strip()
+            lot = (it.findtext("jibun") or "").strip()
+            if seq:
+                identities[name].add(seq)
+            if dong and lot:
+                addresses[name].add((dong, lot))
+            if not seq and not (dong and lot):
+                continue
             try:
                 area = float(it.findtext("excluUseAr"))
-                amt = float(it.findtext("dealAmount").replace(",", "").strip())
-            except (ValueError, AttributeError, TypeError):
+                amount = int((it.findtext("dealAmount") or "").replace(",", "").strip())
+            except (ValueError, TypeError):
                 continue
-            nm = (it.findtext("aptNm") or "").strip()
-            nn = _norm(nm)
-            if area <= 0 or not nn:
+            if not isfinite(area) or not 0.05 <= area <= 2000 or amount <= 0:
                 continue
-            e = agg.setdefault(nn, [nm, []])
-            e[1].append(amt / (area / _PYEONG))
-    rows = [(e[0], sum(e[1]) / len(e[1])) for e in agg.values() if e[1]]
-    rows.sort(key=lambda r: r[1], reverse=True)
-    return rows
+            labels.setdefault(name, label)
+            grouped[name].append(amount / (area / _PYEONG))
+    rows = [(labels[name], statistics.fmean(prices)) for name, prices in grouped.items()
+            if len(identities[name]) <= 1 and len(addresses[name]) <= 1]
+    return sorted(rows, key=lambda row: (-row[1], row[0]))
 
 
 def _grade(pct: float) -> int:
@@ -51,12 +65,15 @@ def region_grades(lawd5: str, key: str, months: int = 6) -> list[dict]:
     n = len(rows)
     if not n:
         return []
-    med = sorted(p for _, p in rows)[n // 2]
+    med = statistics.median(p for _, p in rows)
     out = []
+    rank = 0
     for i, (nm, p) in enumerate(rows):
+        if i and p != rows[i - 1][1]:
+            rank = i
         out.append({
-            "단지": nm, "평단가": round(p), "급지": _grade(i / n),
-            "상위": round(i / n * 100),
+            "단지": nm, "평단가": round(p), "급지": _grade(rank / n),
+            "상위": round(rank / n * 100),
             "중앙대비": round((p / med - 1) * 100) if med else None,
         })
     return out
@@ -64,14 +81,11 @@ def region_grades(lawd5: str, key: str, months: int = 6) -> list[dict]:
 
 def grade_in_region(name: str, ranked: list[dict]) -> dict | None:
     """랭킹에서 단지명에 해당하는 급지 항목 찾기 (정규화 매칭)."""
-    cn = _norm(name)
+    cn = _canon(name or "")
     if not cn or not ranked:
         return None
-    for r in ranked:
-        rn = _norm(r["단지"])
-        if rn == cn or cn in rn or rn in cn:
-            return r
-    return None
+    matches = [row for row in ranked if _canon(row["단지"]) == cn]
+    return matches[0] if len(matches) == 1 else None
 
 
 def region_median_pyeong(lawd5: str, key: str, months: int = 6) -> float | None:
@@ -79,7 +93,7 @@ def region_median_pyeong(lawd5: str, key: str, months: int = 6) -> float | None:
     rows = _collect(lawd5, key, months)
     if not rows:
         return None
-    return round(sorted(p for _, p in rows)[len(rows) // 2])
+    return round(statistics.median(p for _, p in rows))
 
 
 def region_trade_prices(lawd5: str, key: str, target_area: int, months: int = 6, *, items=None) -> dict:

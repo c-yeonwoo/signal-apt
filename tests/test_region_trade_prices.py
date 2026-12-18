@@ -189,3 +189,35 @@ def test_atlas_only_exposes_verified_current_cached_aggregates(monkeypatch):
     assert not routes.district_atlas("11", 59)["rows"]
     kb.identity_verified = False
     assert not routes.district_atlas("11", 59)["rows"]
+
+
+def test_rank_math_uses_true_median_equal_ranks_and_unambiguous_complex_names(monkeypatch):
+    rows = [("주공10", 4000), ("주공1", 4000), ("한빛A", 2000), ("한빛B", 1000)]
+    monkeypatch.setattr(complex_grade, "_collect", lambda *a: rows)
+    grades = complex_grade.region_grades("11350", "key")
+    assert complex_grade.region_median_pyeong("11350", "key") == 3000
+    assert [g["중앙대비"] for g in grades] == [33, 33, -33, -67]
+    assert grades[0]["급지"] == grades[1]["급지"] and grades[1]["상위"] == 0
+    assert complex_grade.grade_in_region("주공1아파트", grades) == grades[1]
+    assert complex_grade.grade_in_region("주공", grades) is None
+    assert complex_grade.grade_in_region("한빛B", grades) == grades[3]
+    assert complex_grade.grade_in_region("한빛A", grades + [grades[2]]) is None
+
+
+def test_rank_rejects_non_finite_invalid_and_ambiguous_complex_data(monkeypatch):
+    import pytest
+    def deal(name, seq, amount, area="84", district="11350"):
+        node = _deal(area, amount)
+        for k, value in [("aptNm",name), ("aptSeq",seq), ("sggCd",district)]:
+            ET.SubElement(node, k).text = value
+        return node
+    rows = [deal("단지A", "1", "80,000"), deal("단지A", "1", "-12000"), deal("단지A", "1", "90000", "nan"),
+            deal("단지B", "2", "60000"), deal("동명", "3", "90000"), deal("동명", "4", "40000"),
+            deal("미확인", "", "10")]
+    monkeypatch.setattr(complex, "_items", lambda *a: rows)
+    ranked = complex_grade.region_grades("11350", "key", months=1)
+    assert [r["단지"] for r in ranked] == ["단지A","단지B"]
+    assert ranked[0]["평단가"] == round(80000 / (84 / 3.3058))
+    rows.append(deal("타지역", "1", "70000", district="11680"))
+    with pytest.raises(complex.SourceUnavailable, match="district"):
+        complex_grade.region_grades("11350", "key", months=1)
