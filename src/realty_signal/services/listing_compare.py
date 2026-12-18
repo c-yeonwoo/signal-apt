@@ -18,7 +18,9 @@ def build(rows: list[dict], detail_get, profile: dict | None = None) -> dict:
         identity = (region, name)
         if region and name and identity not in details:
             try:
-                details[identity] = detail_get(region, name) or {}
+                # The comparison must use the same snapshot as the listing report.
+                # Never block all columns on a cold 24-month trade and rent fetch.
+                details[identity] = detail_get(region, name, cache_only=True) or {}
             except Exception:  # noqa: BLE001 - 해당 단지 가격만 보류
                 details[identity] = {"status": "failed", "degraded": True}
         report = property_analysis.build(row, details.get(identity), profile=profile)
@@ -41,11 +43,17 @@ def build(rows: list[dict], detail_get, profile: dict | None = None) -> dict:
         warnings.append("매물 수집 시점이 서로 다르거나 확인되지 않았습니다.")
     if any(x["listing"]["stale"] or x["listing"]["source_conflict"] for x in items):
         warnings.append("지난 호가·원천 충돌 가격은 현재 호가 및 ㎡당 호가 비교에서 제외했습니다.")
-    observed = [x for x in items if x["price"].get("상태") == "관측비교"]
-    if len(observed) < len(items):
-        warnings.append("일부 매물의 동일 면적 실거래 표본이 부족해 호가 비교를 보류했습니다.")
+    prices = [x["price"] for x in items]
+    held = sum(1 for p in prices if p.get("상태") != "관측비교" and not p.get("adjusted"))
+    if held:
+        warnings.append(f"{held}건은 가격 근거가 부족해 호가 차이를 계산하지 않았습니다.")
+    basis = "수집한 매물 호가와 단지별 국토부 중개거래를 비교합니다."
+    if any(p.get("adjusted") for p in prices):
+        basis += " 보정 참고가는 세부 면적이 같은 거래에 층 차이와 KB 지역 가격 변동을 반영한 추정값입니다."
+    if any(p.get("mixed_area") and not p.get("adjusted") and p.get("상태") == "관측비교" for p in prices):
+        basis += " 유사 면적은 전용면적을 0.1㎡로 반올림할 때 같은 거래입니다."
     if any(x["budget_fit"] == "unknown" for x in items):
         warnings.append("일부 매물은 자금 가정·지역 코드·호가 시점을 확인하지 못해 예산 비교를 보류했습니다.")
     return {"items": items, "budget_manwon": budget, "warnings": warnings,
-            "basis": "서버가 마지막 수집한 매물과 각 단지의 같은 전용면적·층 조건 국토부 실거래. 매물별 수집일·거래 표본을 확인하세요.",
+            "basis": basis,
             "not_compared": ["동·향·수리 상태", "주차·관리비", "현장 출입구·통학 배정", "세금·대출 승인"]}
