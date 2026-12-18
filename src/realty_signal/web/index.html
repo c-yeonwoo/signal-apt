@@ -8705,11 +8705,13 @@ function _marketCached(){
   try{ const entry=JSON.parse(localStorage.getItem(_MARKET_CACHE_KEY));
     const now=Date.now(),kstDay=ts=>Math.floor((ts+9*3600000)/_DAY_MS);
     const sameDay=entry && Number.isFinite(entry.at) && entry.at<=now && kstDay(entry.at)===kstDay(now);
-    return sameDay && now-entry.at<_DAY_MS && Array.isArray(entry.data?.signals) && entry.data?.meta?.last_date ? entry : null;
+    // The KB date can stay the same while a deployment changes the signal fields.
+    return sameDay && entry.clientVersion===_CLIENT_VERSION && now-entry.at<_DAY_MS &&
+      Array.isArray(entry.data?.signals) && entry.data?.meta?.last_date ? entry : null;
   }catch(e){ return null; }
 }
 function _marketRemember(data){
-  try{ localStorage.setItem(_MARKET_CACHE_KEY,JSON.stringify({at:Date.now(),data})); }catch(e){}
+  try{ localStorage.setItem(_MARKET_CACHE_KEY,JSON.stringify({at:Date.now(),clientVersion:_CLIENT_VERSION,data})); }catch(e){}
 }
 async function _fetchMarketData(){
   const get=async url=>{const r=await readDuringDeploy(url); if(!r.ok) throw new Error(url+' unavailable'); return r.json();};
