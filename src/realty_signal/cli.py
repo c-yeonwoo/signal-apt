@@ -257,7 +257,9 @@ def serve(
 ):
     """대시보드 웹서버 실행. 캐시 없으면 기동 시 자동 수집(lifespan)."""
     import uvicorn
+    from realty_signal.services import offline_reclaim
 
+    offline_reclaim.before_serve()
     console.print(f"[green]대시보드:[/green] http://{host}:{port}")
     uvicorn.run("realty_signal.api:app", host=host, port=port, log_level="warning")
 
