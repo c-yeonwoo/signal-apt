@@ -257,16 +257,16 @@
     if (item.stale || item.source_conflict ||
         (price.입력호가 != null && Number(price.입력호가) !== Number(item.asking_manwon)) ||
         (price.입력층 != null && Number(price.입력층) !== Number(item.floor)))
-      return '매물 조건 재확인 필요';
+      return ['매물 조건 재확인 필요'];
     const period = sample => [sample.first, sample.last].filter(Boolean).join(' ~ ');
     const gap = pct => !Number.isFinite(pct) ? '' : pct === 0 ? '호가와 비슷' :
       '호가가 ' + Math.abs(pct) + '% ' + (pct < 0 ? '낮음' : '높음');
-    const note = (...parts) => parts.filter(Boolean).join(' · ');
+    const note = (...parts) => parts.filter(Boolean);
     const a = listingAdjusted(price);
     if (a) return note('보정 참고가 ' + money(a.price), gap(a.gap_pct), a.count + '건', period(a));
     const band = listingSparse(price);
     if (band) {
-      if (band.address_check || band.missing_parcel) return '같은 단지인지 주소 확인 필요';
+      if (band.address_check || band.missing_parcel) return ['같은 단지인지 주소 확인 필요'];
       return note(listingPriceHeading(price), money(band.low) + ' ~ ' + money(band.high),
         band.count + '건', period(band));
     }
@@ -278,7 +278,7 @@
     const ref = listingFloorReference(price);
     if (ref) return note(price.mixed_area ? '유사 면적 전체 층' : '전체 층',
       money(ref.최저) + ' ~ ' + money(ref.최고), ref.건수 + '건', '비슷한 층 거래 부족');
-    return price.이유 || '같은 조건의 거래 부족';
+    return [price.이유 || '같은 조건의 거래 부족'];
   }
 
   // A price comparison is useful only when the same-condition sample is usable.
@@ -856,12 +856,16 @@
           explanationTarget, currentExplanation));
       const tabs = [...body.querySelectorAll('[data-report-section]')];
       const sections = tabs.map(tab => body.querySelector('#' + tab.dataset.reportSection));
+      let jump = null;
       const markSection = () => {
         const nav = body.querySelector('.lr-nav');
         if (!nav) return;
+        // Two short sections may share the same final scroll position.
+        if (jump && Math.abs(body.scrollTop - jump.top) > 1) jump = null;
         const top = nav.getBoundingClientRect().bottom + 24;
         const last = body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
-        const active = last ? tabs.length - 1 : Math.max(0, sections.findLastIndex(el => el.getBoundingClientRect().top <= top));
+        const active = jump ? jump.index : last ? tabs.length - 1 :
+          Math.max(0, sections.findLastIndex(el => el.getBoundingClientRect().top <= top));
         tabs.forEach((tab,i) => i === active ? tab.setAttribute('aria-current','location') : tab.removeAttribute('aria-current'));
       };
       body.onscroll = tabs.length ? markSection : null;
@@ -872,7 +876,9 @@
         const navHeight = body.querySelector('.lr-nav').getBoundingClientRect().height;
         body.scrollTo({top:body.scrollTop + section.getBoundingClientRect().top
           - body.getBoundingClientRect().top - navHeight - 16,behavior:'instant'});
-        section?.focus({preventScroll:true});
+        section.focus({preventScroll:true});
+        jump = {index: tabs.indexOf(button), top: body.scrollTop};
+        markSection();
       });
       const auctionCalc = body.querySelector('#v2AuctionCalc');
       if (auctionCalc) auctionCalc.onclick = () => {

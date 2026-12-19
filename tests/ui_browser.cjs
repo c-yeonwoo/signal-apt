@@ -1412,7 +1412,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#listingFocus').textContent(),/59㎡ ±5㎡/);
     assert.equal(await page.locator('#laUrgentQuick').getAttribute('aria-pressed'),'false');
     assert.equal(await page.locator('#laList .ms-group-body .ms-row').count(),0);
+    await page.setViewportSize({width:1366,height:860});
     await page.locator('#laList .ms-group-head').click();
+    await page.waitForFunction(()=>document.documentElement.scrollHeight<=innerHeight+1,undefined,{timeout:4000});
     const offers=page.locator('#laList .ms-row:visible');
     assert.equal(await offers.count(),3);
     assert.match(await page.locator('#laList .ms-group-head').textContent(),/단지 내 광고 3건.*동일 호실 미확인/);
@@ -1435,8 +1437,16 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         map:{invalidateSize(){},closePopup(){},setView(p){this.center=p;}}};
     });
     assert(!await page.locator('#laMap').isVisible());
+    await page.locator('#laMap').evaluate(map=>{
+      const icon=document.createElement('div');
+      icon.className='leaflet-marker-icon la-point';
+      icon.textContent='다른 매물';
+      map.append(icon);
+    });
     await revealedReport.click();
     await page.locator('#v2MapSpace').waitFor();
+    assert(!await page.locator('#laMap .la-point').isVisible());
+    await page.locator('#laMap .la-point').evaluate(el=>el.remove());
     assert.match(await page.locator('#lrBudget').innerText(),/매물 소재지 기준/);
     assert.deepEqual(await page.evaluate(()=>_ms.laMap.map.center),[37.62,127.07]);
     for(const width of [360,650]){
@@ -1465,6 +1475,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#hcHomes').textContent(),/5억원.*전용 59㎡ · 12층/);
     assert.equal(homeInputs.at(-1).homes[0].price,50000);
     assert.match(await page.locator('#hcHomes').textContent(),/보정 참고가.*9.1% 낮음.*5건/);
+    assert.deepEqual(await page.locator('#hcHomes .hc-evidence span').allTextContents(),
+      ['보정 참고가 5억 5,000만원','호가가 9.1% 낮음','5건','2026-05 ~ 2026-09']);
     assert.equal(await page.evaluate(()=>window.scrollY),0);
     assert(!await page.locator('#laMap').isVisible());
     await page.locator('#hcSale').click();
@@ -2618,6 +2630,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         await page.locator(`[data-report-section="${section}"]`).focus();
         await page.keyboard.press('Enter');
         assert.equal(await page.evaluate(()=>document.activeElement.id),section);
+        assert.equal(await page.locator('.lr-nav [aria-current]').getAttribute('data-report-section'),section);
         const position=await page.locator('#'+section).evaluate(el=>({top:el.getBoundingClientRect().top,
           navBottom:document.querySelector('.lr-nav').getBoundingClientRect().bottom,
           dialogTop:document.querySelector('#v2ReportDlg').getBoundingClientRect().top,
@@ -3521,17 +3534,18 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         circleMarker:point=>({point,bindTooltip(label){this.label=label;return this;}}),
         layerGroup:items=>({items,addTo(){drawn.push(this);return this;},remove(){this.removed=true;}}),
       };
-      _ms.laMap={map:{addLayer(){},fitBounds(){this.focused=true;}}};
+      const canvas=document.getElementById('laMap');
+      _ms.laMap={map:{addLayer(){},getContainer(){return canvas;},fitBounds(){this.focused=true;}}};
       const data={listing:{kind:'찐매물',coordinate:[37.65,127.07]},mobility:{
         station_point:{name:'테스트역',coordinate:[37.66,127.08],straight_distance_m:550},
         station_walk:{status:'observed',minutes:8,distance_m:620,
           path:[[37.65,127.07],[37.655,127.075],[37.66,127.08]]}}};
       const routed=showV2StationRoute(data,true);
-      const route={points:drawn.at(-1).items[0].points.length,
+      const route={focusedCanvas:canvas.classList.contains('report-route'),points:drawn.at(-1).items[0].points.length,
         label:drawn.at(-1).items[1].label,focused:_ms.laMap.map.focused};
       data.mobility.station_walk={status:'unavailable'};
       const straight=showV2StationRoute(data);
-      const fallback={dash:drawn.at(-1).items[0].style.dashArray,
+      const fallback={restored:!canvas.classList.contains('report-route'),dash:drawn.at(-1).items[0].style.dashArray,
         label:drawn.at(-1).items[1].label,previousRemoved:drawn[0].removed};
       data.mobility.station_point.name='<img src=x onerror=alert(1)>';
       showV2StationRoute(data);
@@ -3540,8 +3554,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       window.L=oldL; _ms.laMap=oldMap;
       return {routed,route,straight,fallback,escaped};
     });
-    assert.deepEqual(stationOverlay,{routed:true,route:{points:3,label:'테스트역 · 도보 약 8분 · 경로 620m',focused:true},
-      straight:true,fallback:{dash:'7 7',label:'테스트역 · 직선 연결 · 도보시간 미확인',previousRemoved:true},
+    assert.deepEqual(stationOverlay,{routed:true,route:{focusedCanvas:true,points:3,label:'테스트역 · 도보 약 8분 · 경로 620m',focused:true},
+      straight:true,fallback:{restored:true,dash:'7 7',label:'테스트역 · 직선 연결 · 도보시간 미확인',previousRemoved:true},
       escaped:'&lt;img src=x onerror=alert(1)&gt; · 직선 연결 · 도보시간 미확인'});
     await page.evaluate(()=>openCalc('auction-1','검증단지'));
     assert.ok(await page.locator('#aucCash').evaluate(el=>el.getBoundingClientRect().height>=48));
