@@ -59,6 +59,7 @@ def contains(geo, point):
 
 def footprint(features, code, town, name, pnu, streets, unique, district_at=district, units=(), boundary=None):
     """Match LT_C_SPBD by building address AND either original PNU or unique name."""
+    primary = set()
     choices = defaultdict(set)
     blocks = defaultdict(dict)
     for feature in features:
@@ -84,6 +85,9 @@ def footprint(features, code, town, name, pnu, streets, unique, district_at=dist
         disputed = district_at(*point) != code
         if disputed and not (boundary and detailed_district(boundary, code, point)):
             continue
+        # A blank registry block can also match a one-storey outbuilding by name alone.
+        if registered and not block and floors < 3:
+            continue
         if floors < 3 and not registered and not (floors == 0 and exact and block.endswith("동")):
             # Some layers report 1 for an entire complex. Only allow a shared road
             # reference if two labelled blocks independently match the same base lot.
@@ -93,19 +97,21 @@ def footprint(features, code, town, name, pnu, streets, unique, district_at=dist
             continue
         source = "footprint_register" if registered else ("footprint_lot" if exact else "footprint_road")
         choices[source].add(point)
+        if exact and registered:
+            primary.add(point)
     for group in blocks.values():
         if len(set(group.values())) > 1:
             choices["footprint_road"].update(group.values())
     if not choices:
         return None
     source = next(method for method in ("footprint_register", "footprint_lot", "footprint_road") if choices[method])
-    points = choices[source]
+    points = primary or choices[source]
     # Medoid is an observed point inside a building, even for a large complex.
 
     def distance(a, b):
         return ((a[0] - b[0]) * 111200) ** 2 + ((a[1] - b[1]) * 88400) ** 2
     center = min(points, key=lambda p: (sum(distance(p, q) for q in sorted(points)), p))
-    if any(distance(center, p) > 500 ** 2 for p in points):
+    if any(distance(center, p) > 500 ** 2 for p in choices[source]):
         return None
     if district_at(*center) != code:
         source = "footprint_boundary" if source != "footprint_road" else "road_boundary"

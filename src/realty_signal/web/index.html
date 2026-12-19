@@ -1640,6 +1640,38 @@
 #scoreDlg .issue-row summary {padding:6px 0;color:var(--accent)}
 #scoreDlg .issue-count {display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
 #scoreDlg .issue-row small {display:block;color:var(--dim);font-size:13px;margin-top:3px}
+/* Keep header icons and labels aligned even when the secondary stylesheet is unavailable. */
+body > header { padding-block:6px; gap:8px 22px; }
+body > header .tabs { gap:12px; }
+body > header .tab svg { display:none; }
+body > header .tab { padding-inline:14px; font-size:15px; letter-spacing:-.025em; }
+body > header .tabs .tab.on::after { inset:auto 12px -7px; }
+body > header .tab:not(.on):hover { color:var(--accent); }
+@media(max-width:760px) {
+  :root { --bottom-nav:calc(64px + env(safe-area-inset-bottom,0px)); scroll-padding-bottom:var(--bottom-nav); }
+  body { padding-bottom:var(--bottom-nav); }
+  body > header { gap:0 4px; min-height:56px; padding-block:4px; }
+  body > header .tabs { position:fixed; inset:auto 0 0; grid-area:auto; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+    padding:4px 8px env(safe-area-inset-bottom,0px); gap:4px; height:var(--bottom-nav); background:var(--panel);
+    border-top:1px solid var(--line); overflow:visible; }
+  body > header .tab { display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:4px; min-width:0; appearance:none; padding:0 0 4px; font-size:13px; line-height:1.35; white-space:nowrap; -webkit-text-size-adjust:100%; }
+  body > header .tab svg { display:block; flex:none; width:22px; height:22px; stroke:currentColor; fill:none; stroke-linecap:round;
+    stroke-linejoin:round; stroke-width:1.7; }
+  body > header .tab.on svg { stroke-width:2.2; fill:var(--accent-weak); }
+  body > header .tabs .tab.on::after { inset:-5px 30% auto; height:3px; border-radius:0 0 3px 3px; }
+  body > header .tab:focus-visible { outline-offset:-2px; }
+  body:has(#v2ReportDlg[open]) > header .tabs { visibility:hidden; }
+}
+@media(max-width:270px) {
+  body > header .tabs { gap:0; padding-inline:0; }
+  body > header .tab { font-size:12px; white-space:normal; }
+  body > header .tab svg { display:none; }
+}
+@media(max-width:340px) {
+  body > header .brand-word { font-size:15px; }
+  body > header .right .navlink { padding-inline:4px; }
+}
 </style>
 <link rel="stylesheet" href="/assets/journey.css">
 </head>
@@ -6066,6 +6098,8 @@ function _laAuctionSize(x){
 function redevLocationLabel(c){
   const source=c?.map_source??c?.ref?.map_source;
   if(source==='road_boundary'||source==='footprint_road'||source==='building_road')return '도로명주소 기준 · 단지 내 위치는 다를 수 있어요';
+  if(source==='project_parcel')return '정비사업 고시의 대표 지번 · 현재 건물 위치는 확인되지 않았어요';
+  if(source==='footprint_attached')return '건축물대장 부속지번과 대조한 건물 위치';
   if(source==='footprint_register')return '건축물대장과 대조한 단지 내 건물 위치';
   if(source==='footprint_lot'||source==='footprint_boundary')return '지번과 대조한 단지 내 건물 위치';
   if(source==='public_address')return '공공 주소와 지번이 일치한 건물 기준 · 출입구는 따로 확인하세요';

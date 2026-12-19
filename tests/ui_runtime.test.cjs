@@ -496,6 +496,8 @@ test('redevelopment pins share an exact address only with explicit public eviden
   assert.match(ctx.redevLocationLabel({map_source:'parcel_boundary'}),/지번 기준/);
   assert.match(ctx.redevLocationLabel({ref:{map_source:'footprint_register'}}),/건축물대장/);
   assert.match(ctx.redevLocationLabel({ref:{map_source:'footprint_lot'}}),/지번/);
+  assert.match(ctx.redevLocationLabel({ref:{map_source:'project_parcel'}}),/고시의 대표 지번.*현재 건물 위치는 확인되지/);
+  assert.match(ctx.redevLocationLabel({map_source:'footprint_attached'}),/부속지번/);
   assert.match(ctx.redevLocationLabel({map_source:'name_search'}),/단지명 검색/);
   assert.match(decodeURIComponent(ctx.redevMapLink('과천시','주공8','부림동')),/과천시 부림동 주공8/);
 });
