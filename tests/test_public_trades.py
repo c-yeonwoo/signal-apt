@@ -1,11 +1,13 @@
 """A guest read must remain independent of the signed-in catalog and paid sources."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import asyncio
 import json
 from datetime import datetime
 import time
 import threading
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -109,6 +111,47 @@ def test_matching_period_disambiguation_small_sample_and_page_boundary(client):
     assert client.get(BASE+"compare", params={**args,"first":args["second"]}).status_code == 422
 
 
+def test_cap_uses_published_median_before_paging_and_does_not_filter_region(client):
+    for month in MONTHS:
+        seed("11680", month, [deal(month, f"11680-{i}", 90000-i, name=f"후보{i}") for i in range(1, 16)]
+             + [deal(month, "11680-30", 1000, name="거래부족")] * int(month != MONTHS[-1])
+             + [deal(month, "11680-40", 30000, name="신고해제", extra="<cdealType>O</cdealType>")])
+    def search(**params):
+        return client.get(BASE+"complexes", params={"code": "11680", "area": 84, **params})
+    result = search(max_price=89996, order="price").json()
+    assert result["matches"] == 12 and result["has_more"]
+    assert result["items"][0]["name"] == "후보15" and result["items"][0]["median"] == 89985
+    assert result["total"] == search().json()["total"]
+    assert [r["median"] for r in search(max_price=89996, order="price", page=2).json()["items"]] == [89995, 89996]
+    assert search(max_price=89996, query="후 보4").json()["matches"] == 1
+    assert search(max_price=999999, query="거래부족").json()["matches"] == 0
+    assert search(max_price=89984).json()["items"] == []
+    for invalid in ["", "0", "-1", "1.2", "８", "1000000000", "nan"]:
+        assert search(max_price=invalid).status_code == 422
+    assert search(order="unknown").status_code == 422
+    assert client.get(BASE+"complexes?area=84&code=11680&max_price=1&max_price=2").status_code == 422
+    with pytest.raises(trades.InvalidQuery):
+        trades.find_complexes("11680", 84, max_price=True)
+
+
+def test_complex_monthly_thin_and_missing_samples_and_sort_do_not_mutate_cache(client):
+    for index, month in enumerate(MONTHS):
+        seed("11680", month, [deal(month, "11680-2", 150000)] * (6 if not index else 0)
+             + [deal(month, amount=price) for price in [[70000], [], [80000, 90000, 100000]][index]]
+             + [deal(month, amount=1, kind="직거래"), deal(month, extra="<cdealType>O</cdealType>")])
+    latest = trades.find_complexes("11680", 84, order="recent")["items"][0]
+    assert latest["id"] == "11680:11680-1" and latest["median"] == 85000
+    assert latest["monthly"] == [
+        {"month": "202608", "count": 1, "median": None},
+        {"month": "202609", "count": 0, "median": None},
+        {"month": "202610", "count": 3, "median": 90000},
+    ]
+    by_volume = trades.find_complexes("11680", 84)["items"]
+    assert by_volume[0]["count"] == 6
+    compare = trades.compare_complexes(latest["id"], by_volume[0]["id"], 84)
+    assert compare["items"][0]["monthly"] == latest["monthly"]
+
+
 @pytest.mark.parametrize("problem", ["missing","mismatch","wrong_month","corrupt","expired","future","early"])
 def test_bad_month_is_not_zero_or_partial(client, problem):
     for month in MONTHS:
@@ -189,6 +232,81 @@ def _refresh_fixture(monkeypatch, codes, response):
 
     monkeypatch.setattr(source.urllib.request, "urlopen", fetch)
     return job, calls
+
+
+@pytest.mark.parametrize("users", [10, 30, 50])
+def test_guest_reads_during_collection(client, monkeypatch, users):
+    """Local ASGI only. Real refresh, SQLite commits and invalidation, synthetic MOLIT."""
+    from math import ceil
+
+    codes = ["11680", "11740", "41465"]
+    entered = threading.Event()
+    release = threading.Event()
+
+    def sample(code, month, new=False):
+        return [deal(month, f"{code}-{i % 50 + 1}", 80000 + (100 if new else 0),
+                     code=code, name=f"단지{i % 50 + 1}") for i in range(250)]
+
+    def respond(code, month):
+        entered.set()
+        assert release.wait(10)
+        return sample(code, month, True)
+
+    job, calls = _refresh_fixture(monkeypatch, codes, respond)
+    for code in codes:
+        for month in MONTHS:
+            seed(code, month, sample(code, month), expires=time.time()+600)
+        assert trades.region_trend(code, 84)["total"]["count"] == 750
+    assert all(r["available"] for r in trades.catalog()["regions"])
+    timings = {}
+
+    async def wave():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app),
+                                     base_url="http://guest.test") as browser:
+            async def read(i):
+                code = codes[i % len(codes)]
+                path = ["regions", "trend", "complexes", "compare"][i % 4]
+                params = {"code": code, "area": 84}
+                if path == "regions":
+                    params = {}
+                elif path == "complexes":
+                    params.update(max_price=90000, order="price")
+                elif path == "compare":
+                    params = {"first": f"{code}:{code}-1", "second": f"{code}:{code}-2", "area": 84}
+                start = time.perf_counter()
+                response = await browser.get(BASE + path, params=params)
+                timings.setdefault(path, []).append((time.perf_counter() - start) * 1000)
+                assert response.status_code == 200
+                data = response.json()
+                assert data["months"] == list(MONTHS)
+                if path == "regions":
+                    assert len(data["regions"]) == 3
+                elif path == "compare":
+                    assert data["difference"] == 0
+                else:
+                    assert data["total"]["count"] == 750
+                for row in data.get("items", []):
+                    assert row["count"] == sum(m["count"] for m in row["monthly"]) == 15
+                    assert row["median"] in (80000, 80100)
+
+            batch = [asyncio.create_task(read(i)) for i in range(users)]
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(*batch)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        collecting = pool.submit(job.refresh)
+        try:
+            assert entered.wait(5)
+            asyncio.run(wave())
+            asyncio.run(wave())
+        finally:
+            release.set()
+        assert collecting.result(timeout=10)["refreshed"] == len(calls) == 9
+    for code in codes:
+        assert trades.region_trend(code, 84)["total"]["median"] == 80100
+    print(f"guest ASGI, {users} concurrent, two waves, p95 ms",
+          {k: round(sorted(v)[ceil(len(v)*.95)-1], 1) for k, v in timings.items()})
 
 
 def test_public_refresh_fills_non_kb_district_before_expiring_and_clears_negative_cache(client, monkeypatch):

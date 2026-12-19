@@ -13,13 +13,19 @@ module.exports = async function guestExplorer(browser) {
   ];
   const months = ['202608','202609','202610'];
   const monthly = months.map((month,i)=>({month,count:[10,2,13][i],median:[90000,null,92000][i]}));
-  const meta = {months,monthly,checked_from:'2026-12-12',checked_to:'2026-12-18',dated:true};
+  const meta = {months,monthly,total:{count:25,median:91000},checked_from:'2026-12-12',checked_to:'2026-12-18',dated:true};
   const rows = regions.map((region,i)=>({
     ...meta,region,code:region.code,id:region.code+':'+region.code+'-111',name:'한빛',dong:['대치동','천호동','동천동'][i],
     area_min:84.9231,area_max:84.9984,median:80000+10000*i,low:75000,high:111000,count:5,last_date:'2026-10-15'
   }));
   rows.push({...rows[0],id:'11680:11680-222',name:'가을',count:1,low:null,high:null,median:null},
             {...rows[0],id:'11680:11680-333',name:'푸른마을',count:3});
+  for (const row of rows) {
+    row.monthly = months.map((month,i)=>{
+      const count = [Number(row.count>3)*2,0,Math.min(3,row.count)][i];
+      return {month,count,median:count>=3 ? row.median : null};
+    });
+  }
   let resolveSlow, resolveRetry, noData = false, searchFailure = true;
   const slow = new Promise(resolve=>{resolveSlow=resolve;});
   const retry = new Promise(resolve=>{resolveRetry=resolve;});
@@ -52,7 +58,9 @@ module.exports = async function guestExplorer(browser) {
             unavailable = false;
             return route.fulfill({status:503,json:{detail:'incomplete_period'}});
           }
-          const matches = rows.filter(r=>r.code === code && (!query || r.name.includes(query)));
+          const matches = rows.filter(r=>r.code === code && (!query || r.name.includes(query))
+            && (!q.has('max_price') || (r.median!==null && r.median<=Number(q.get('max_price')))));
+          if (q.get('order')==='price') matches.sort((a,b)=>(a.median??Infinity)-(b.median??Infinity));
           const items = area === 59 ? [] : matches.slice(2*(n-1),2*n);
           return route.fulfill({json:{...meta,region:regions.find(r=>r.code===code),area,page:n,
             items,matches:area===59?0:matches.length,has_more:area===84 && matches.length>2*n}});
@@ -76,6 +84,37 @@ module.exports = async function guestExplorer(browser) {
     assert.equal(await by('#chart .point').count(),2);
     assert.equal(await by('#chart .price').count(),0); // never interpolate over a missing month
     assert.match(await by('#notice').innerText(),/갱신 대기/);
+    await by('#jumpList').click();
+    assert.ok(await by('#listTitle').evaluate(el=>el===document.activeElement));
+    const reports = by('.overview');
+    await reports.first().press('Enter');
+    assert.equal(await by('.report:visible').count(),1);
+    assert.equal(await by('.report:visible .reportMonths strong').count(),3);
+    assert.deepEqual(await by('.report:visible .reportMonths strong').allTextContents(),['표본 부족','거래 없음','8억원']);
+    assert.match(await by('.report:visible').innerText(),/1억 1,000만원 낮아요/);
+    assert.equal(await by('#chosen button').count(),0);
+    await reports.nth(1).click();
+    assert.equal(await by('.report:visible').count(),1);
+    assert.match(await by('.report:visible').innerText(),/1건만/);
+    for (const width of [320,390,768,1366]) {
+      await page.setViewportSize({width,height:800});
+      await fit();
+    }
+    await reports.nth(1).click();
+    assert.equal(await by('.report:visible').count(),0);
+    await by('#cap').selectOption('70000');
+    await by('.empty button').filter({hasText:'전체 가격'}).click();
+    await by('#matches').filter({hasText:'3곳'}).waitFor();
+    await by('#cap').selectOption('80000');
+    await by('#matches').filter({hasText:'2곳'}).waitFor();
+    assert.ok(await by('#limitNote').isVisible());
+    const priceRequest = page.waitForRequest(req=>new URL(req.url()).searchParams.get('order')==='price');
+    await by('#order').selectOption('price');
+    assert.equal(new URL((await priceRequest).url()).searchParams.get('max_price'),'80000');
+    await by('#order').selectOption('volume');
+    await by('#cap').selectOption('');
+    await by('#matches').filter({hasText:'3곳'}).waitFor();
+    await page.setViewportSize({width:390,height:844});
     await by('#more').click();
     await by('.row').nth(2).waitFor();
     await by('.row').first().press('Space');

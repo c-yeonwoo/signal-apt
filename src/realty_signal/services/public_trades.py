@@ -8,6 +8,7 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 from functools import lru_cache
 import json
 import math
@@ -179,6 +180,8 @@ def _summarize(code, months, data, now):
             names[seq].add((name, dong))
             samples[band, seq].append((amount, f"{month[:4]}-{month[4:]}-{cx._day_of(item):02d}", float(area)))
 
+    # All pages must describe one set of three successful source reads.
+    revision = sha256(repr([(m, a["fetched_at"]) for m, a in zip(months, data)]).encode()).hexdigest()[:20]
     result = {}
     for band, periods in totals.items():
         rows = []
@@ -187,13 +190,20 @@ def _summarize(code, months, data, now):
                 continue
             name, dong = next(iter(names[seq]))
             amounts, days, sizes = zip(*trades)
+            by_month = {m: [] for m in months}
+            for amount, day, _ in trades:
+                by_month[day[:7].replace("-", "")].append(amount)
+            monthly = [{"month": m, "count": len(values),
+                        "median": median(values) if len(values) >= 3 else None}
+                       for m, values in by_month.items()]
             rows.append({"id": code + ":" + seq, "name": name, "dong": dong, "code": code,
                          "area_min": min(sizes), "area_max": max(sizes), "last_date": max(days),
+                         "monthly": monthly,
                          "sample": "small" if len(trades) < 3 else "limited" if len(trades) < 5 else "multiple",
                          **_stats(amounts, 3)})
         rows.sort(key=lambda r: (-r["count"], r["name"], r["dong"], r["id"]))
         monthly = [{"month": m, **_stats(prices, 10)} for m, prices in periods.items()]
-        result[band] = ({"region": regions()[code], "area": band,
+        result[band] = ({"region": regions()[code], "area": band, "revision": revision,
                          "checked_from": min(datetime.fromtimestamp(d["fetched_at"], KST).date().isoformat() for d in data),
                          "checked_to": max(datetime.fromtimestamp(d["fetched_at"], KST).date().isoformat() for d in data),
                          "dated": any(now >= min(d["valid_until"], d["fetched_at"] + MAX_CHECK_AGE) for d in data),
@@ -233,14 +243,26 @@ def region_trend(code, area):
     return {**_envelope(months), **trend}
 
 
-def find_complexes(code, area, query="", page=1):
+def find_complexes(code, area, query="", page=1, *, max_price=None, order="volume"):
     if not isinstance(query, str) or len(query) > 40 or type(page) is not int or not 1 <= page <= 500:
+        raise InvalidQuery()
+    if max_price is not None and (type(max_price) is not int or not 1 <= max_price < 10**9):
+        raise InvalidQuery()
+    if order not in ("volume", "price", "recent"):
         raise InvalidQuery()
     months = _months()
     trend, rows = _snapshot(code, area, months)
     needle = "".join(query.split()).casefold()
     if needle:
         rows = [r for r in rows if needle in "".join((r["name"] + r["dong"]).split()).casefold()]
+    # The cap applies to the published three-month median. Never infer the
+    # price of a thin sample from whether it survives a series of filters.
+    if max_price is not None:
+        rows = [r for r in rows if r["median"] is not None and r["median"] <= max_price]
+    if order == "price":
+        rows = sorted(rows, key=lambda r: (r["median"] is None, r["median"]))
+    elif order == "recent":
+        rows = sorted(rows, key=lambda r: r["last_date"], reverse=True)
     start = PAGE * (page - 1)
     return {**_envelope(months), **trend, "items": rows[start:start + PAGE], "page": page,
             "matches": len(rows), "has_more": len(rows) > start + PAGE}
@@ -251,10 +273,14 @@ def compare_complexes(first, second, area):
     if first == second:
         raise InvalidQuery()
     items = []
+    snapshots = {}
     for identity in (first, second):
         if not isinstance(identity, str) or not re.fullmatch(r"[0-9]{5}:[0-9]{5}-[0-9]{1,12}", identity):
             raise InvalidQuery()
-        trend, rows = _snapshot(identity[:5], area, months)
+        code = identity[:5]
+        if code not in snapshots:
+            snapshots[code] = _snapshot(code, area, months)
+        trend, rows = snapshots[code]
         row = next((r for r in rows if r["id"] == identity), None)
         if not row:
             raise InvalidQuery()
