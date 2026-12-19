@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from realty_signal import db, jsonx
+from realty_signal.ingest import redev_addresses
 from realty_signal.ingest.redev_location import locate, reference, site_key
 
 _CACHE = "redev:parcel:v1:"
@@ -150,10 +151,10 @@ def lookup(requests):
     return out
 
 
-def refresh(codes, key, domain, district_at):
+def refresh(codes, key, domain, district_at, *, public_key=None):
     """Hourly job only. Seeded locations work even without network access."""
     snapshots = db.kv_get_many(["redev_cand:" + region for region in codes], max_age=30 * _DAY)
-    pending = set()
+    candidates = set()
     local = 0
     for region, code in codes.items():
         rows = snapshots.get("redev_cand:" + region)
@@ -167,13 +168,21 @@ def refresh(codes, key, domain, district_at):
             elif not method:
                 item = identity(row, code, dong)
                 if item:
-                    pending.add(item)
-    resolved = lookup(pending)
-    pending.difference_update(resolved)
+                    candidates.add((item, redev_addresses.identity(item, row.get("_road"))))
+    resolved = lookup({item for item, _ in candidates})
+    resolved = {item: point for item, point in resolved.items() if district_at(*point) == item[0][:5]}
+    candidates = {(item, addr) for item, addr in candidates if item not in resolved}
+    addresses = {addr for _, addr in candidates if addr}
+    try:
+        status, verified = redev_addresses.refresh(addresses, public_key, district_at)
+    except Exception as exc:
+        # Address enrichment must not block the independent cadastral fallback.
+        status, verified = {"status": "retry", "reason": type(exc).__name__}, {}
+    pending = {item for item, addr in candidates if addr not in verified}
     recent = db.kv_get_many([_CACHE + p for p, _ in pending], max_age=7 * _DAY)
     todo = sorted((p, d) for p, d in pending if _CACHE + p not in recent)
     state = {"status": "ok", "pending": len(pending), "checked": 0, "added": 0,
-             "indexed_sites": local, "known_parcels": len(resolved)}
+             "indexed_sites": local, "known_parcels": len(resolved), "addresses": status}
     if not key:
         state["status"] = "no_key"
         return state
