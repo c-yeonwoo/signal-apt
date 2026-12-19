@@ -47,7 +47,7 @@ body > header .tab:not(.on):hover { color:var(--accent); }
   opacity:0; cursor:crosshair; appearance:none; touch-action:pan-y; }
 .week-scrub::-webkit-slider-thumb { appearance:none; width:var(--bar-width); height:100%; }
 .week-scrub::-moz-range-thumb { width:var(--bar-width); border:0; }
-.brief-chart figcaption b { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.brief-chart figcaption b { font-variant-numeric:tabular-nums; word-break:keep-all; overflow-wrap:anywhere; }
 #marketBrief .brief-chart figcaption { gap:4px 8px; }
 #marketBrief .brief-chart figcaption b { font-size:17px; }
 .tier-comparison {
@@ -402,9 +402,18 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #signalSummary .signal-assessment-why { max-width:74ch; }
 #view-signal #trendPeriod { flex-wrap:wrap; max-width:100%; }
 #hcHomes .hc-area { display:inline-block; }
+#hcHomes .hc-letter::after { content:" · "; }
+@media(max-width:460px) {
+  #hcHomes .hc-letter::after { content:none; }
+  #homeCompare #hcHomes .hc-row b { padding-right:0; word-break:keep-all; }
+  #hcHomes .hc-letter { display:block; min-height:32px; color:var(--accent); }
+}
 #hcHomes .hc-row small { word-break:keep-all; overflow-wrap:anywhere; }
 @media(min-width:761px) {
-  #view-all #laResults { height:clamp(440px,calc(100dvh - var(--hh) - 210px),880px); }
+  #view-all:not(.complex-only) { display:flex; flex-direction:column; min-height:calc(100dvh - var(--hh)); }
+  #view-all .find-content { display:flex; flex-direction:column; flex:1; }
+  #view-all #laResults { height:auto; min-height:340px; max-height:880px; flex:1 0 340px; }
+  #view-all #laList { contain:size; }
 }
 @media(max-width:760px) {
   #view-all #laBudgetNote button { padding-inline:0; }

@@ -251,6 +251,36 @@
       && Number(price['중앙값']) > 0 && Number.isFinite(Number(price['표본수'])) && Number(price['표본수']) >= 3;
   }
 
+  // Keep the evidence attached to this specific ad, including a withheld verdict.
+  // Re-querying by complex name alone loses the parcel and building match.
+  function comparisonPriceNote(item, price) {
+    if (item.stale || item.source_conflict ||
+        (price.입력호가 != null && Number(price.입력호가) !== Number(item.asking_manwon)) ||
+        (price.입력층 != null && Number(price.입력층) !== Number(item.floor)))
+      return '매물 조건 재확인 필요';
+    const period = sample => [sample.first, sample.last].filter(Boolean).join(' ~ ');
+    const gap = pct => !Number.isFinite(pct) ? '' : pct === 0 ? '호가와 비슷' :
+      '호가가 ' + Math.abs(pct) + '% ' + (pct < 0 ? '낮음' : '높음');
+    const note = (...parts) => parts.filter(Boolean).join(' · ');
+    const a = listingAdjusted(price);
+    if (a) return note('보정 참고가 ' + money(a.price), gap(a.gap_pct), a.count + '건', period(a));
+    const band = listingSparse(price);
+    if (band) {
+      if (band.address_check || band.missing_parcel) return '같은 단지인지 주소 확인 필요';
+      return note(listingPriceHeading(price), money(band.low) + ' ~ ' + money(band.high),
+        band.count + '건', period(band));
+    }
+    if (listingTradeSampleReady(price)) {
+      const basis = price.mixed_area ? '유사 면적' : price.비교개월 > 6 ? price.비교개월 + '개월' : '최근 거래';
+      return note(basis + ' 중앙값 ' + money(price.중앙값), gap(price.호가차이율),
+        price.표본수 + '건', price.거래월범위 || price.비교기준일);
+    }
+    const ref = listingFloorReference(price);
+    if (ref) return note(price.mixed_area ? '유사 면적 전체 층' : '전체 층',
+      money(ref.최저) + ' ~ ' + money(ref.최고), ref.건수 + '건', '비슷한 층 거래 부족');
+    return price.이유 || '같은 조건의 거래 부족';
+  }
+
   // A price comparison is useful only when the same-condition sample is usable.
   // Keep missing, stale and conflicting prices out of the visual comparison too.
   function listingPriceChart(item, price) {
@@ -381,7 +411,7 @@
       : '<p class="v2-muted">비교할 다른 매물 호가나 같은 매물의 가격 변화 관측이 아직 부족합니다.</p>';
   }
 
-  function listingBudgetSummary(fit, failures) {
+  function listingBudgetSummary(fit, failures, canCompare) {
     if ((failures || []).includes('buyer_profile_unavailable'))
       return '<b>내 예산 정보를 지금 불러오지 못했어요</b><p class="v2-muted">잠시 후 다시 열어 주세요. 가격 비교는 위에서 따로 확인할 수 있어요.</p>';
     const gap = Number(fit?.gap_manwon);
@@ -389,6 +419,8 @@
       return `<b>내 매수 예산 안에 들어와요</b><p class="lr-budget-gap">상한까지 <strong>${esc(gapMoney(gap))}</strong> 남습니다.</p><p class="v2-muted">저장한 매수력과 호가의 차이입니다. 세금·수리비와 대출 승인은 별도 확인하세요.</p>`;
     if (fit?.status === 'above' && fit.gap_manwon != null && Number.isFinite(gap) && gap < 0)
       return `<b>내 매수 예산을 넘어가요</b><p class="lr-budget-gap">상한보다 <strong>${esc(gapMoney(Math.abs(gap)))}</strong> 높습니다.</p><p class="v2-muted">세금·수리비를 포함해 자금 계획을 다시 확인하세요.</p>`;
+    if (fit?.reason_code === 'region_mismatch' && canCompare)
+      return '<b>이 지역 기준으로 자금을 확인하세요</b><p class="v2-muted">저장한 예산 상한을 이 지역에 그대로 적용할 수 없어요. ‘이 호가로 자금 비교’를 누르면 매물 소재지 기준으로 필요한 현금과 월 상환액을 계산해요.</p>';
     const needsProfile=!fit?.reason_code||['unconfirmed_power','power_changed'].includes(fit.reason_code);
     return `<b>${needsProfile?'내 자금을 입력하고 비교해 보세요':'예산 비교를 보류합니다'}</b><p class="v2-muted">${esc(fit?.reason || '현금과 대출 조건을 확정하면 이 호가가 예산 안에 드는지 비교합니다.')}</p>${needsProfile?'<button type="button" class="btn" id="v2BudgetSetup">내 자금 확인</button>':''}`;
   }
@@ -421,6 +453,7 @@
       legacyPanel.style.display = 'none';
     }
     const dialog = document.getElementById('v2ReportDlg');
+    resetReportMap();
     document.getElementById('v2ReportBody').onscroll = null;
     if (!dialog.open) {
       const active = origin?.isConnected ? origin : document.activeElement;
@@ -430,19 +463,41 @@
     return dialog;
   }
 
+  let mapSubject = null;
+  const compactMap = window.matchMedia('(max-width:700px)');
+  function resetReportMap() {
+    mapSubject = null;
+    window.clearReportPin?.();
+    window.clearV2StationRoute?.();
+    document.body.classList.remove('v2-report-map');
+    setMapExpanded(false);
+  }
+
+  function setMapExpanded(expanded) {
+    document.getElementById('v2ReportDlg').classList.toggle('v2-map-expanded', expanded);
+    const toggle = document.getElementById('v2MapSpace');
+    toggle.setAttribute('aria-pressed', String(expanded));
+    toggle.textContent = expanded ? '리포트 크게' : '지도 크게';
+  }
+
   function revealCurrentListingMap(item) {
     let tab = document.body.className.match(/(?:^|\s)tab-(all|general|quicksale|auction)(?:\s|$)/)?.[1];
     if (!tab && item && typeof window.switchTab === 'function') {
       tab = {일반매물:'general',급매:'quicksale',찐매물:'quicksale',경매:'auction'}[item.kind] || 'all';
       window.switchTab(tab);
     }
-    if (!window.matchMedia('(max-width:600px)').matches) return;
+    mapSubject = item;
+    if (!compactMap.matches) return true;
     const mapId = {all:'laMap',general:'hbMap',quicksale:'qsMap',auction:'auctionMap'}[tab];
     const map = mapId && document.getElementById(mapId);
-    if (map?.getClientRects().length) {
-      document.body.classList.add('v2-report-map');
-      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-    }
+    // The list view hides the map. Reveal it before measuring the Leaflet container.
+    document.body.classList.add('v2-report-map');
+    try {
+      if (map?.getClientRects().length && window.focusV2ReportMap?.(mapId, item)) return true;
+    } catch (_) { /* The report remains usable if the map fails. */ }
+    document.body.classList.remove('v2-report-map');
+    setMapExpanded(false);
+    return false;
   }
 
   function explanationHtml(result, report) {
@@ -757,7 +812,7 @@
           <div class="lr-budget-answer">${listingBudgetSummary(item.source_conflict
             ? {status:'unknown',reason_code:'source_conflict',reason:'원천 매물 정보가 충돌해 호가와 예산 비교를 보류합니다.'}
             : item.stale ? {status:'unknown',reason_code:'asking_stale',reason:'지난 수집 호가입니다. 현재 호가를 확인한 뒤 비교해 주세요.'}
-            : fit, report.partial_failures)}</div>
+            : fit, report.partial_failures, fundsAvailable)}</div>
           ${['일반매물','급매','찐매물'].includes(item.kind) ? `<h4 class="lr-data-title">살 때 드는 돈은?</h4><p class="v2-muted">${costEligible
             ? '세금·중개비·이사·수리비까지 펼쳐서 계산해 보세요.'
             : '현재 호가·면적·지역을 먼저 확인해야 해 비용 추정을 보류합니다.'}</p>
@@ -833,6 +888,7 @@
           asking: item.asking_manwon, exclusive_m2: Number(item.exclusive_m2),
           floor: Number.isInteger(floor) && floor >= 1 && floor <= 200 ? floor : null,
           adToken: item.ad_token, adLabel: item.ad_label,
+          reportEvidence: comparisonPriceNote(item, price),
           priceLabel: '매물 호가 · ' + item.collected_at
         }, body.querySelector('#v2FundsStatus'));
         if (added) dialog.close();
@@ -1076,8 +1132,15 @@
       try { window.showV2StationRoute?.(data); } catch (_) { /* 입지 텍스트는 지도 오류와 독립적으로 표시 */ }
       const showMap = host.querySelector('#v2ShowStationMap');
       if (showMap) showMap.onclick = () => {
-        if (!window.showV2StationRoute?.(data, true))
-          showMap.textContent = '현재 지도에서 경로를 표시할 수 없습니다';
+        const panel = document.getElementById('v2ReportDlg');
+        const previous = panel.classList.contains('v2-map-expanded');
+        if (compactMap.matches) setMapExpanded(true);
+        try {
+          if ((!compactMap.matches || document.body.classList.contains('v2-report-map')) &&
+              window.showV2StationRoute?.(data, true)) return;
+        } catch (_) { /* Keep the station information readable without a map. */ }
+        setMapExpanded(previous);
+        showMap.textContent = '현재 지도에서 경로를 표시할 수 없습니다';
       };
       const workSetup = host.querySelector('#v2WorkSetup');
       if (workSetup) workSetup.onclick = () => {
@@ -1115,17 +1178,12 @@
 
   document.getElementById('v2ReportDlg')?.addEventListener('close', () => {
     document.getElementById('v2ReportBody').onscroll = null;
-    window.clearV2StationRoute?.();
+    resetReportMap();
     const returnFocus = reportReturnFocus;
     reportReturnFocus = null;
     discoveryReturn = null;
     document.getElementById('v2BackToDiscovery').hidden = true;
-    const dialog = document.getElementById('v2ReportDlg');
-    dialog.classList.remove('v2-map-expanded');
-    document.body.classList.remove('v2-report-map');
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-    const toggle = document.getElementById('v2MapSpace');
-    if (toggle) { toggle.setAttribute('aria-pressed', 'false'); toggle.textContent = '지도 크게'; }
     requestAnimationFrame(() => {
       if (returnFocus?.isConnected && returnFocus.getClientRects().length)
         returnFocus.focus({preventScroll:true});
@@ -1135,11 +1193,18 @@
     url.searchParams.delete('listing');
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   });
-  document.getElementById('v2MapSpace')?.addEventListener('click', event => {
-    const expanded = document.getElementById('v2ReportDlg').classList.toggle('v2-map-expanded');
-    event.currentTarget.setAttribute('aria-pressed', String(expanded));
-    event.currentTarget.textContent = expanded ? '리포트 크게' : '지도 크게';
-    if (expanded) revealCurrentListingMap();
+  document.getElementById('v2MapSpace')?.addEventListener('click', () => {
+    setMapExpanded(!document.getElementById('v2ReportDlg').classList.contains('v2-map-expanded'));
+    revealCurrentListingMap(mapSubject);
+  });
+  compactMap.addEventListener?.('change', () => {
+    if (!mapSubject || !document.getElementById('v2ReportDlg').open) return;
+    setMapExpanded(false);
+    if (compactMap.matches) revealCurrentListingMap(mapSubject);
+    else {
+      window.clearReportPin?.();
+      document.body.classList.remove('v2-report-map');
+    }
   });
   document.getElementById('v2BackToDiscovery')?.addEventListener('click', () => {
     const context = discoveryReturn;

@@ -605,7 +605,8 @@
   .watch-heading { margin-bottom:14px; }
   .watch-heading .page-sub { margin:0; font-size:14px; }
   .watch-toolbar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:14px 0 8px; }
-  .watch-toolbar select { min-height:40px; max-width:100%; }
+  .watch-toolbar label { display:flex; align-items:center; gap:8px; font-size:13px; max-width:100%; flex-wrap:wrap; }
+  .watch-toolbar select { min-height:var(--touch); max-width:100%; min-width:0; }
   .watch-kind-tabs { display:flex; gap:7px; flex-wrap:wrap; margin:12px 0 4px; }
   .watch-kind-tabs .chip { min-height:var(--touch); font-size:14px; }
   .watch-table-wrap { overflow:auto; border:1px solid var(--line); border-radius:14px; background:var(--panel); }
@@ -797,10 +798,14 @@
   @media(max-width:600px) {
     #v2DiscoverDlg { width:100vw; height:100dvh; max-width:none; max-height:none; border-radius:0; }
     .v2-discover-primary { grid-template-columns:minmax(0,1fr); }
-    #v2ReportDlg { inset:auto 0 0; width:100vw; max-width:none; height:76dvh; max-height:76dvh; border-radius:16px 16px 0 0;
+  }
+  @media(max-width:700px) {
+    #v2ReportDlg { inset:auto 0 0; width:100vw; max-width:none; height:82dvh; max-height:82dvh; border-radius:16px 16px 0 0;
       border-bottom:none; box-shadow:0 -12px 28px rgba(15,23,42,.22); }
     #v2ReportDlg.v2-map-expanded { height:48dvh; max-height:48dvh; }
-    #v2MapSpace { display:inline-block; margin-left:auto; }
+    body.v2-report-map #v2MapSpace { display:inline-block; margin-left:auto; }
+    body.v2-report-map:has(#v2ReportDlg:not(.v2-map-expanded)) :is(#laMap,#hbMap,#qsMap,#auctionMap) { height:18dvh !important; }
+    body.v2-report-map .ms-map :is(.ms-map-cta,.ov-ctl) { display:none; }
     body.v2-report-map.tab-all #laMap,
     body.v2-report-map.tab-general #hbMap,
     body.v2-report-map.tab-quicksale #qsMap,
@@ -1124,8 +1129,8 @@
   #v2ReportBody .v2-report-checklist li:last-child { border:0; }
   .lr-loading { padding:24px 0; }
   .lr-loading > div { height:100px; background:var(--bg); border-radius:12px; margin-top:16px; }
-  @media(min-width:601px) and (max-width:900px) { #v2ReportDlg { width:min(580px,72vw); } }
-  @media(max-width:600px) {
+  @media(min-width:701px) and (max-width:900px) { #v2ReportDlg { width:min(580px,72vw); } }
+  @media(max-width:700px) {
     #v2ReportDlg { width:100vw; max-width:100vw; height:82dvh; max-height:82dvh; border-radius:18px 18px 0 0; }
     #v2ReportDlg .v2-top { gap:6px; padding:6px 12px; }
     #v2ReportDlg .v2-top .btn { font-size:var(--type-small); padding:6px 8px; }
@@ -1148,7 +1153,7 @@
   }
   /* Home reads as a weekly decision brief: actions and verified changes before reference lists. */
   #view-dashboard,#view-watch > div,#view-presale > .sec { max-width:1200px; width:100%; margin:0 auto; }
-  #view-dashboard { height:calc(100dvh - var(--bottom-nav) - var(--hh,70px)); overflow:auto; }
+  #view-dashboard { min-height:calc(100dvh - var(--bottom-nav) - var(--hh,70px)); }
   #view-dashboard,#view-watch > div { padding:var(--section-gap) var(--page-inset) 48px; }
   .page-intro { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--space-md); margin-bottom:var(--space-xl); }
   .page-intro .page-sub { margin:0; }
@@ -1176,7 +1181,7 @@
     .dash-primary { grid-template-columns:minmax(0,1fr); gap:var(--space-lg); margin-bottom:var(--space-lg); }
     .dash-layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"complex" "market"; gap:var(--space-lg); }
   }
-  #view-watch { padding:0; height:calc(100dvh - var(--bottom-nav) - var(--hh,70px) - var(--subnav-h,0px)); }
+  #view-watch { padding:0; height:auto; overflow:visible; min-height:calc(100dvh - var(--bottom-nav) - var(--hh,70px) - var(--subnav-h,0px)); }
   .find-start,.hc-actions,#hcFinance:not([hidden]),.hc-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .hc-actions { margin:var(--space-lg) 0; }
   .find-controls { padding:var(--section-gap) var(--page-inset) 0; }
@@ -1253,7 +1258,9 @@
     #groupSubTabs .subtab small { display:none; }
     body:not(.v2-report-map) #laResults:not(.show-map) #laMap,#laResults.show-map #laList { display:none; }
     #laResults.show-map #laMap { height:62dvh; flex:none; width:100%; }
-    #hcResult :is(th,td) { padding:10px 3px; font-size:14px; }
+    #hcResult :is(th,td) { padding:10px 3px; font-size:14px; word-break:keep-all; overflow-wrap:anywhere; }
+    #hcResult th:first-child { width:24%; }
+    #hcResult thead th { text-wrap:balance; }
     #hcResult h3 { font-size:18px; }
     #hcHomes .hc-row { padding:var(--space-md); }
     #hcHomes .hc-row > div { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--space-xs) var(--space-sm); overflow-wrap:anywhere; }
@@ -2675,7 +2682,7 @@
   <div id="watchStatus" role="status" style="font-size:13px;color:var(--dim);margin:10px 0"></div>
   <div id="watchKinds" class="watch-kind-tabs" aria-label="찜한 후보 유형"></div>
   <div class="watch-toolbar"><span id="watchSortNote" class="watch-reason">매매 후보의 예산·실거래 근거를 확인하고 있습니다.</span>
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px">정렬
+    <label>정렬
       <select id="watchSort" class="ctrl" onchange="renderListingWatch()">
         <option value="recommended">비교 우선순</option><option value="price">표시 가격 낮은순</option>
         <option value="budget">예산 여유순</option><option value="area">전용면적 큰순</option>
@@ -3263,6 +3270,14 @@ let _listingSub='all';
 let _focusRegion=null;   // 다른 화면에서 연 지역 전체 보기
 // 홈 단지 후보와 같은 전용면적 범위. 시군구 코드는 동명 지역을 구분한다.
 let saleDistrict=null, saleArea=null;
+let signalSaleContext=null;
+function syncSignalSales(row,area){
+  const link=document.getElementById('toListingsBtn');
+  if(!row?.region_id || signalSaleContext?.id!==row.region_id) signalSaleContext=null;
+  if(row?.region_id && [59,84].includes(area)) signalSaleContext={id:row.region_id,area};
+  link.textContent=signalSaleContext?signalSaleContext.area+'㎡ 매물 ›':'이 지역 매물 ›';
+  link.title=signalSaleContext?'전용 '+signalSaleContext.area+'㎡ ±5㎡ 매물 보기':'이 지역 매물 보기';
+}
 function setDistrictSearch(row,area){
   _focusRegion=null;
   const code=/^kb:\d{5}00000$/.test(row.region_id||'')?row.region_id.slice(3,8):'';
@@ -3292,7 +3307,7 @@ function openSignalListings(){
   if(prefix && /^kb:\d{5}00000$/.test(row.region_id||'') &&
      row.region_id.startsWith('kb:'+prefix) && row.region_id.slice(5,8)!=='000' &&
      !allSignals.some(r=>r.group===row.group && r.region?.startsWith(row.region+' '))){
-    openDistrictSales(row,null);
+    openDistrictSales(row,signalSaleContext?.id===row.region_id?signalSaleContext?.area:null);
     return;
   }
   focusListings(selected);
@@ -3373,7 +3388,8 @@ function switchTab(t, fromHistory=false){
   if(t==='market') t='signal'; else if(t==='listings') t='all'; else if(t==='find'||t==='mine') t='mymap'; else if(t==='criteria') t='mypage'; else if(t==='home') t='dashboard';
   if(!_ALLVIEWS.includes(t)) return;
   if(_restrictedCatalog && ['auction','quicksale','general'].includes(t))t='all';
-  const enteringSignal=t==='signal' && !document.body.classList.contains('tab-signal');
+  const entering=!document.body.classList.contains('tab-'+t);
+  if(t!=='signal' && signalSaleContext)syncSignalSales(null);
   if(t!=='signal' && document.getElementById('view-signal').classList.contains('picker-open')) closeSignalRegions(false);
   const grp=_groupOf(t);
   if(_LISTING.includes(t)) _listingSub=t;   // 매물 하위탭 기억(포커스 헬퍼 호환)
@@ -3393,8 +3409,9 @@ function switchTab(t, fromHistory=false){
   // 뷰 토글
   _ALLVIEWS.forEach(v=>{const el=document.getElementById('view-'+v); if(el) el.style.display=(v===t)?'':'none';});
   // 뷰 로더
+  if(entering)window.scrollTo({top:0,behavior:'instant'});
   (_LOAD[t]||(()=>{}))();
-  requestAnimationFrame(()=>{ fitHeaderHeight(); if(enteringSignal) window.scrollTo(0,0); });
+  requestAnimationFrame(()=>fitHeaderHeight());
   if(typeof updateCmpFab==='function') updateCmpFab();
   // URL 해시 동기화 — 새로고침 시 현재 탭 유지
   if(location.hash.slice(1)!==t) history[fromHistory?'replaceState':'pushState'](null, '', '#'+t);
@@ -3963,7 +3980,7 @@ async function showBriefDistrict(row){
     else showBriefDistrict(row);
     document.querySelector('#districtDetail [aria-pressed="true"]')?.focus({preventScroll:true});
   });
-  document.getElementById('districtWhy').onclick=()=>{switchTab('signal');selectRegion(row.region,true);};
+  document.getElementById('districtWhy').onclick=()=>{switchTab('signal');selectRegion(row.region,true,area);};
   document.getElementById('districtListings').onclick=()=>openDistrictSales(row,area);
   const sales=document.getElementById('districtSales');
   if(!/^kb:\d{10}$/.test(ref)||ref.slice(5,8)==='000'){
@@ -6211,7 +6228,7 @@ function renderAllListings(){
       const fit=x.budget_fit||{};
       const budget=fit.status==='within'?'호가가 확정 상한 이내':fit.status==='above'?'호가가 확정 상한 초과':
         ({unconfirmed_power:'매수력 확인 전',asking_missing:'호가 확인 전',source_conflict:'원천 매물 정보 충돌',asking_stale:'지난 호가 · 재확인 필요',
-          power_changed:'매수력 다시 확인',region_mismatch:'확정 지역과 달라 비교 제외'})[fit.reason_code]||'내 조건 확인 전';
+          power_changed:'매수력 다시 확인',region_mismatch:'이 지역 기준으로 다시 계산 필요'})[fit.reason_code]||'내 조건 확인 전';
       const price=listingPriceLine(x.price_comparison)||x.price_comparison?.['이유']||'같은 면적 실거래 근거 확인 전';
       const kb=listingRegionSignal(x);
       const market=kb?`${kb.previous?'직전 ':''}${gradeText(kb.grade,kb.watch_code)} · KB ${kb.asof} 기준`:
@@ -8645,10 +8662,11 @@ function toggleOverlayMenu(e){
   if(open){ const close=(ev)=>{ if(!m.contains(ev.target) && ev.target.id!=='ovlBtn'){ m.style.display='none'; trigger.setAttribute('aria-expanded','false'); document.removeEventListener('click',close); } };
     setTimeout(()=>document.addEventListener('click',close),0); }
 }
-async function selectRegion(region, focusHeading=false){
+async function selectRegion(region, focusHeading=false, fromHomeArea=null){
   if(_favRegionKeyByName.size && !_favs.has('region:'+region)) _otherSignalRegionsExpanded=true;
   selected = region; renderList();
   const r = allSignals.find(x => x.region===region);
+  syncSignalSales(r,fromHomeArea);
   if(!r) return;
   if(document.getElementById('view-signal').classList.contains('picker-open')){
     closeSignalRegions(false);
@@ -9502,6 +9520,7 @@ async function hcEvidence(home,node){
   const {region,name,asking,exclusive_m2,floor}=home;
   if(home.reference){node.textContent='자금 계산용 가정';return;}
   if(home.manual){node.textContent='직접 입력 · 단지 실거래 미대조';return;}
+  if(home.reportEvidence){node.textContent=home.reportEvidence;return;}
   node.textContent='같은 전용면적 거래 확인 중…';
   try{
     const q=await hcRequest('/api/complex/'+encodeURIComponent(region)+'/'+encodeURIComponent(name)+'/quote-check',
@@ -9541,7 +9560,10 @@ function renderHomeComparison(){
     row.className='hc-row';
     const letter=i?'B':'A';
     const name=document.createElement('b'), amount=document.createElement('strong');
-    name.textContent=letter+' · '+home.name;
+    const label=document.createElement('span');
+    label.className='hc-letter';
+    label.textContent=letter;
+    name.append(label,home.name);
     amount.textContent=formatManwon(home.asking);
     title.append(name,amount);
     const area=document.createElement('span');
@@ -9593,7 +9615,7 @@ async function calculateHomeComparison(){
       manualHomes.map((h,i)=>'<th scope="col">'+(i?'B':'A')+' · '+esc(h.name)+
         '<small>전용 '+esc(h.exclusive_m2)+'㎡'+(h.floor?' · '+esc(h.floor)+'층':'')+(h.adLabel?'<br>'+esc(h.adLabel):'')+'</small></th>').join('')+'</tr></thead><tbody>'+
       line(manualHomes.some(h=>h.reference)?'비교 가격':'호가',homes.map(h=>formatManwon(h.price)))+line('필요 현금',amount('cash'),true)+
-      line('비상금 제외',rows.map(r=>formatManwon(Math.abs(r.remaining))+(r.remaining<0?' 부족':' 남음')))+
+      line('비상금 제외',rows.map(r=>r.remaining===0?'잔액 0원':formatManwon(Math.abs(r.remaining))+(r.remaining<0?' 부족':' 남음')))+
       line('예상 대출',amount('loan'))+line('적용 만기',rows.map(r=>(r.years??d.years)+'년'))+line('월 상환액',amount('monthly'),true)+
       line('금리 +1%p 시 월',amount('monthly_plus_one'))+
       (rows.some(r=>monthlyLimitText(r.monthly_limit))?line('월 한도 비교',rows.map(r=>monthlyLimitText(r.monthly_limit)||'한도 미설정')):'')+
@@ -12668,7 +12690,30 @@ function _analysisShowRoute(which){
   _analysisRouteLayer=L.polyline(path,{color:'#2563eb',weight:4,opacity:.9}).addTo(map);
   map.fitBounds(_analysisRouteLayer.getBounds().pad(.18),{maxZoom:15});
 }
-let _v2StationLayer=null;
+let _v2StationLayer=null, _reportPin=null;
+function clearReportPin(){
+  _reportPin?.remove();
+  _reportPin=null;
+}
+function focusV2ReportMap(mapId,item){
+  const st=_ms[mapId], map=st?.map;
+  if(!map || st.unavailable)return false;
+  const index=item?.key ? st.items?.findIndex(row=>row.key===item.key) : -1;
+  const point=item?.coordinate || (index>=0 && st.coords?.[index]);
+  if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite)||
+      point[0]<33||point[0]>39||point[1]<124||point[1]>132)return false;
+  st.fitWhenVisible=false;
+  st._suppressCtaUntil=Date.now()+900;
+  map.invalidateSize({pan:false,animate:false});
+  map.closePopup();
+  map.setView(point,16,{animate:false});
+  clearReportPin();
+  _reportPin=L.circleMarker(point,{radius:9,color:'#fff',weight:3,fillColor:'#b74727',
+    fillOpacity:1,interactive:false,pane:'markerPane'}).addTo(map);
+  return true;
+}
+window.focusV2ReportMap=focusV2ReportMap;
+window.clearReportPin=clearReportPin;
 function clearV2StationRoute(){
   _v2StationLayer?.remove(); _v2StationLayer=null;
 }
@@ -12693,7 +12738,16 @@ function showV2StationRoute(data, focus=false){
     :`${esc(station.name||'가까운 역')} · 직선 연결 · 도보시간 미확인`;
   marker.bindTooltip(label,{direction:'top'});
   _v2StationLayer=L.layerGroup([line,marker]).addTo(map);
-  if(focus) map.fitBounds(line.getBounds().pad(.25),{maxZoom:16});
+  if(focus){
+    map.closePopup?.();
+    map.invalidateSize?.({pan:false,animate:false});
+    const rect=map.getContainer?.().getBoundingClientRect();
+    const panel=document.getElementById('v2ReportDlg');
+    const overlap=rect&&panel.open&&innerWidth>700?Math.max(0,panel.getBoundingClientRect().right-rect.left):0;
+    map.fitBounds(line.getBounds().pad(.25),{maxZoom:16,animate:false,
+      paddingTopLeft:[overlap+14,22],paddingBottomRight:[14,14]});
+    marker.openTooltip?.();
+  }
   return true;
 }
 window.clearV2StationRoute=clearV2StationRoute;

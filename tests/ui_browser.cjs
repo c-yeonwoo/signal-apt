@@ -365,6 +365,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         }
         if(key==='일반매물:floor-12'||key==='일반매물:same-12'){
           data.subject.floor=12;
+          data.buyer_fit={status:'unknown',reason_code:'region_mismatch'};
+          data.price=key==='일반매물:floor-12'?
+            {상태:'보류',입력호가:50000,입력층:12,adjusted:{price:55000,gap_pct:-9.1,count:5,
+              first:'2026-05',last:'2026-09',area_m2:59,raw_median:54000,floor_median:53800,index_date:'2026-09-28'}}:
+            {상태:'보류',이유:'같은 이름의 단지 구분 필요'};
           data.subject.ad_token=key==='일반매물:floor-12'?'token-A':'token-B';
           data.subject.ad_label=key==='일반매물:floor-12'?'광고 1 · 26.12.17 등록':'광고 2 · 26.11.13 등록';
         }
@@ -1400,7 +1405,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('.tabs [data-group="home"]').click();
     await district.click();
     await page.locator('#districtDetail [data-area="59"]').click();
-    await page.locator('#districtListings').click();
+    await page.locator('#districtWhy').click();
+    await page.locator('#toListingsBtn').filter({hasText:'59㎡ 매물'}).click();
     assert.deepEqual(await page.locator('#laTypeChips [aria-pressed=true]').allTextContents(),['매매']);
     assert.equal(await page.locator('#laMtFilter .mt-region-summary').textContent(),'서울 테스트구');
     assert.match(await page.locator('#listingFocus').textContent(),/59㎡ ±5㎡/);
@@ -1417,12 +1423,50 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const box=el.getBoundingClientRect(), list=el.closest('.ms-list').getBoundingClientRect();
       return box.top>=Math.max(0,list.top)&&box.bottom<=Math.min(innerHeight,list.bottom);
     }),'expanding a sale must reveal the report action without another swipe');
+    const quotesBeforeReport=quotePayloads.length;
+    await page.evaluate(()=>{
+      const st=_ms.laMap;
+      window.__beforeMap={st,L:window.L,route:window.showV2StationRoute};
+      window.showV2StationRoute=(_,focus)=>{if(focus)window.__routeHeight=document.getElementById('laMap').offsetHeight;return true;};
+      const selected=st.items.findIndex(row=>row.key==='일반매물:floor-12');
+      document.getElementById('laResults').classList.remove('list-only');
+      window.L={circleMarker:()=>({addTo(){return this;},remove(){}})};
+      _ms.laMap={...st,unavailable:false,coords:{[selected]:[37.62,127.07]},
+        map:{invalidateSize(){},closePopup(){},setView(p){this.center=p;}}};
+    });
+    assert(!await page.locator('#laMap').isVisible());
     await revealedReport.click();
+    await page.locator('#v2MapSpace').waitFor();
+    assert.match(await page.locator('#lrBudget').innerText(),/매물 소재지 기준/);
+    assert.deepEqual(await page.evaluate(()=>_ms.laMap.map.center),[37.62,127.07]);
+    for(const width of [360,650]){
+      await page.setViewportSize({width,height:800});
+      for(const expanded of [true,false]){
+        await page.locator('#v2MapSpace').click();
+        assert.equal(await page.locator('#v2MapSpace').getAttribute('aria-pressed'),String(expanded));
+        const [map,panel]=await Promise.all(['#laMap','#v2ReportDlg'].map(sel=>page.locator(sel).boundingBox()));
+        assert(Math.abs(map.y)<1 && Math.abs(map.width-width)<1 && Math.abs(map.height-panel.y)<2);
+        assert.equal(map.height>400,expanded);
+      }
+    }
     await page.setViewportSize({width:360,height:800});
+    await page.locator('#v2ListingLocation').click();
+    await page.locator('#v2ShowStationMap').click();
+    assert.equal(await page.evaluate(()=>window.__routeHeight),416);
+    assert.equal(await page.locator('#v2MapSpace').getAttribute('aria-pressed'),'true');
+    await page.evaluate(()=>{
+      window.showV2StationRoute=window.__beforeMap.route;
+      _ms.laMap=window.__beforeMap.st;window.L=window.__beforeMap.L;
+      document.getElementById('laResults').classList.toggle('list-only',!!_ms.laMap.unavailable);
+      delete window.__beforeMap;
+    });
     await page.locator('#v2Funds').click();
     await page.locator('#hcResult table').first().waitFor();
     assert.match(await page.locator('#hcHomes').textContent(),/5억원.*전용 59㎡ · 12층/);
     assert.equal(homeInputs.at(-1).homes[0].price,50000);
+    assert.match(await page.locator('#hcHomes').textContent(),/보정 참고가.*9.1% 낮음.*5건/);
+    assert.equal(await page.evaluate(()=>window.scrollY),0);
+    assert(!await page.locator('#laMap').isVisible());
     await page.locator('#hcSale').click();
     assert.match(await page.locator('#listingFocus').textContent(),/서울 테스트구.*59㎡/);
     assert.equal(await page.evaluate(()=>_ms.laMap.items.length),3);
@@ -1442,7 +1486,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#hcResult table').first().waitFor();
     assert.match(await page.locator('#hcResult thead').first().textContent(),/광고 1.*광고 2/);
     assert.deepEqual(homeInputs.at(-1).homes.map(h=>h.price),[50000,50000]);
-    assert(!JSON.stringify(homeInputs.at(-1)).includes('token-'));
+    assert.match(await page.locator('#hcHomes').textContent(),/같은 이름의 단지 구분 필요/);
+    assert.equal(quotePayloads.length,quotesBeforeReport,'report evidence must survive without name-only matching');
+    assert(!/token-|reportEvidence|보정 참고가/.test(JSON.stringify(homeInputs.at(-1))));
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#hcSale').click();
     await page.locator('#listingFocus').getByRole('button',{name:'매매 면적 필터 해제'}).click();
@@ -1928,11 +1974,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       '<div id="analysisFixture">'+reportBtn('일반매물:synthetic-hb-1')+'</div>'));
     await page.locator('#analysisFixture button').click();
     await page.locator('#v2ReportBody').getByText('한방테스트단지',{exact:false}).waitFor();
-    await page.waitForFunction(()=>document.body.classList.contains('v2-report-map'));
-    const behindMap=await page.locator('#hbMap').evaluate(el=>({top:el.getBoundingClientRect().top,
-      width:el.getBoundingClientRect().width}));
-    assert.equal(behindMap.top,0);
-    assert.equal(behindMap.width,360);
+    assert(!await page.locator('#v2MapSpace').isVisible(),'no expansion button without a located listing');
     assert.match(await page.locator('#lrPrice').textContent(),/실거래 비교 근거[\s\S]*가격 비교에 필요한 거래가 부족해요/);
     assert.match(await page.locator('#lrBudget').textContent(),/내 예산에 맞나요[\s\S]*내 자금을 입력하고 비교/);
     assert.equal(await page.locator('#v2ReportBody .v2-report-more[open]').count(),0);
@@ -1942,10 +1984,6 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       top:document.getElementById('v2ReportDlg').getBoundingClientRect().top,viewport:innerHeight}));
     assert.equal(reportLayout.modal,false);
     assert(reportLayout.top>0 && reportLayout.width<=360 && reportLayout.top<reportLayout.viewport/2);
-    await page.locator('#v2MapSpace').click();
-    assert.equal(await page.locator('#v2MapSpace').getAttribute('aria-pressed'),'true');
-    assert((await page.locator('#v2ReportDlg').evaluate(el=>el.getBoundingClientRect().height))<reportLayout.viewport/2);
-    await page.locator('#v2MapSpace').click();
     const fieldLinks=await page.locator('#v2ReportBody .v2-field-link').evaluateAll(links=>links.map(link=>({
       text:link.textContent,href:link.href,target:link.target,rel:link.rel,referrer:link.referrerPolicy})));
     assert.equal(fieldLinks.length,4);

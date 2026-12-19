@@ -317,7 +317,9 @@ def for_price(price: float, p: Params) -> dict:
     cash = cash_needed(price, p, loan)
     m = monthly_payment(loan, p.rate, p.term())
     available = max(0, p.capital - p.reserve_cash)
-    possible = cash["합계"] <= available + 1e-6
+    # 만원 단위의 계산 오차를 제거한 뒤 가능 여부와 표시액에 같은 기준을 쓴다.
+    shortfall = ceil(max(0.0, cash["합계"] - available - 1e-6))
+    possible = shortfall == 0
     unknown = not p.income and needed > 0
     total_monthly = m + p.existing_debt_annual / 12
     # Keep the principal, term and existing repayments fixed in the +1pp scenario.
@@ -337,7 +339,7 @@ def for_price(price: float, p: Params) -> dict:
         "실효LTV": round(loan / price, 3) if price else 0.0,
         "월상환": round(m),
         "필요현금": round(cash["합계"]),
-        "부족": ceil(max(0.0, cash["합계"] - available)),
+        "부족": shortfall,
         "가능": possible,
         "상태": "확인필요" if unknown else "가정내가능" if possible else "조건초과",
         "확인필요": unknown,
