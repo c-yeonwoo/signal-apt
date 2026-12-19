@@ -289,7 +289,7 @@ async def _auto_refresh_loop():
     import asyncio
     import time
 
-    from realty_signal.services import storage_health
+    from realty_signal.services import public_trade_refresh, storage_health
 
     def locality_job():
         if (config.public_data_key() and config.odsay_analysis_approved()
@@ -326,6 +326,7 @@ async def _auto_refresh_loop():
 
     from realty_signal.services import complex_prefetch, flow_observations, presale_documents, tier_rotation
     specs = [
+        ("public_trade_refresh", public_trade_refresh.refresh, public_trade_refresh.INTERVAL),
         ("complex_prefetch", complex_prefetch.run, 3600),
         ("cycle_seoul", flow_observations.refresh, 86400),
         ("tier_rotation", tier_rotation.refresh, 3600),
@@ -358,7 +359,8 @@ async def _auto_refresh_loop():
                     or (name == "certified" and _certified_stale())
                     or (name == "hank" and hank_due()))
         jobs.run(name, fn, interval=interval, expedite=expedite,
-                 retry={"presale_documents": 900, "tier_rotation": 180, "kb": KB_RETRY}.get(name, 3600))
+                 retry={"public_trade_refresh": public_trade_refresh.INTERVAL, "presale_documents": 900,
+                        "tier_rotation": 180, "kb": KB_RETRY}.get(name, 3600))
 
     async def serve(name, fn, interval):
         first = True

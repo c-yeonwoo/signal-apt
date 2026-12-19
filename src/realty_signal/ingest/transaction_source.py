@@ -159,7 +159,8 @@ def month_identity(base, lawd, ym):
     return sha256(f"{SCHEMA_VERSION}:{base}:{lawd}:{ym}".encode()).hexdigest()
 
 
-def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only=False):
+def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only=False,
+                refresh_if=None, validate=None):
     if not (str(lawd).isdigit() and len(str(lawd)) == 5 and str(ym).isdigit() and len(str(ym)) == 6):
         return {"status": "failed", "items": [], "error": "invalid_identity"}
     identity = month_identity(base, lawd, ym)
@@ -169,7 +170,8 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only
         cached = None
         try:
             cached = db.kv_get(ckey) or db.kv_get(f"molit:raw:{identity}")
-            if cached and cached["valid_until"] > time.time():
+            if (cached and cached["valid_until"] > time.time()
+                    and not (background and refresh_if and refresh_if(cached))):
                 return _read_month(cached, identity, ym)
         except (KeyError, ValueError, TypeError, AttributeError, zlib.error, ET.ParseError, sqlite3.Error):
             # Never convert a corrupt or incomplete month into zero transactions.
@@ -232,6 +234,10 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only
             except Exception:
                 error = "transport_or_schema_error"
                 break
+        if not error and total is not None and len(items) == total and validate:
+            # A rejected refresh must not overwrite the last good snapshot.
+            if not validate(items):
+                error = "invalid_month"
         if error or total is None or len(items) != total:
             error = error or "incomplete_pages"
             db.kv_set(ckey+":error", error)
@@ -239,11 +245,20 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only
             return {"status": "failed", "items": [], "error": error, "cached_available": bool(cached)}
         now = time.time()
         month_start = datetime.strptime(ym, "%Y%m").replace(tzinfo=timezone.utc)
-        age_days = (datetime.now(timezone.utc)-month_start).days
+        age_days = (datetime.fromtimestamp(now, timezone.utc)-month_start).days
+        ttl = 6*3600 if age_days < 100 else 30*86400
+        if age_days < 100:
+            from realty_signal.ingest.complex import _TRADE
+            from realty_signal.time_kst import KST
+            month_end = (month_start.date() + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+            # Only on a new, successful fetch. Open and still-reporting months
+            # retain the short lifetime, as do rents. Never re-date old rows.
+            if base == _TRADE and datetime.fromtimestamp(now, KST).date() >= month_end + timedelta(days=35):
+                ttl = 86400
         active = [x for x in items if not cancelled(x)]
         result = {"status": "ok", "api_total": total, "pages": pages,
                   "cancelled": len(items)-len(active), "items": [ET.tostring(x, encoding="unicode") for x in active],
-                  "fetched_at": now, "valid_until": now + (6*3600 if age_days < 100 else 30*86400),
+                  "fetched_at": now, "valid_until": now + ttl,
                   "observed_month": ym, "published_at": None, "schema_version": SCHEMA_VERSION}
         # Keep one immutable body and the latest fetch metadata. An unchanged
         # active set can still have a new cancellation count or expiry time.

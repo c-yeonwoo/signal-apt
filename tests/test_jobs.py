@@ -51,7 +51,8 @@ def test_scheduler_launches_sources_independently(monkeypatch):
     asyncio.run(exercise())
     assert set(calls) == {"redev_zones", "redev_candidates", "complex_prefetch", "kb", "quicksale", "certified", "hanbang", "localities",
                           "school_zones", "telegram_updates", "backup", "credential_expiry", "storage_health", "watch_alerts",
-                          "region_alerts", "presale_alerts", "presale_documents", "hank", "cycle_seoul", "tier_rotation"}
+                          "region_alerts", "presale_alerts", "presale_documents", "hank", "cycle_seoul", "tier_rotation",
+                          "public_trade_refresh"}
 
 
 def test_scheduler_expedites_unverified_hanbang_rescan(monkeypatch):

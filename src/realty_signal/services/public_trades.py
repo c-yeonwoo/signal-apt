@@ -32,6 +32,7 @@ _LOCKS = [threading.Lock() for _ in range(8)]
 _CACHE = {}
 _CATALOG = None
 _TTL = 180
+MAX_CHECK_AGE = 7 * 86400
 _SIDO = {"11": "서울", "28": "인천", "41": "경기"}
 
 
@@ -59,6 +60,15 @@ def _connect():
 
 def _months():
     return volume_months(today_kst())[-3:]
+
+
+def invalidate(code):
+    """A collector committed a new month. Release negative and normal caches."""
+    global _CATALOG
+    with _LOCKS[int(code) % len(_LOCKS)]:
+        _CACHE.pop(code, None)
+    with _LOCKS[0]:
+        _CATALOG = None
 
 
 def _envelope(months):
@@ -136,30 +146,34 @@ def _stats(prices, minimum):
             "low": min(prices) if n >= minimum else None, "high": max(prices) if n >= minimum else None}
 
 
+def sale_values(item, code, month, today):
+    """Apply the same checks before publishing a refresh and before displaying it."""
+    if (item.findtext("sggCd") or "").strip() != code or not cx._valid_contract(item, month, today):
+        raise Unavailable()
+    if source.cancelled(item) or (item.findtext("dealingGbn") or "").strip() != "중개거래":
+        return None
+    area = Decimal((item.findtext("excluUseAr") or "").strip())
+    amount = int((item.findtext("dealAmount") or "").replace(",", ""))
+    if not area.is_finite() or not 0 < area <= 2000 or not 0 < amount < 10**9:
+        raise Unavailable()
+    return area, amount
+
+
 def _summarize(code, months, data, now):
     today = today_kst()
     totals = {a: {m: [] for m in months} for a in AREAS}
     names, samples = defaultdict(set), defaultdict(list)
     for month, archive in zip(months, data, strict=True):
         for item in archive["items"]:
-            def field(key):
-                return (item.findtext(key) or "").strip()
-
-            if source.cancelled(item):
+            sale = sale_values(item, code, month, today)
+            if sale is None:
                 continue
-            if field("sggCd") != code or not cx._valid_contract(item, month, today):
-                raise Unavailable()
-            if field("dealingGbn") != "중개거래":
-                continue
-            area = Decimal(field("excluUseAr"))
-            amount = int(field("dealAmount").replace(",", ""))
-            if not area.is_finite() or not 0 < area <= 2000 or not 0 < amount < 10**9:
-                raise Unavailable()
+            area, amount = sale
             band = int(area)
             if band not in AREAS:
                 continue
             totals[band][month].append(amount)
-            seq, name, dong = field("aptSeq"), field("aptNm"), field("umdNm")
+            seq, name, dong = ((item.findtext(k) or "").strip() for k in ("aptSeq", "aptNm", "umdNm"))
             if not re.fullmatch(r"[0-9]{5}-[0-9]{1,12}", seq) or not name or not dong:
                 continue
             names[seq].add((name, dong))
@@ -182,7 +196,7 @@ def _summarize(code, months, data, now):
         result[band] = ({"region": regions()[code], "area": band,
                          "checked_from": min(datetime.fromtimestamp(d["fetched_at"], KST).date().isoformat() for d in data),
                          "checked_to": max(datetime.fromtimestamp(d["fetched_at"], KST).date().isoformat() for d in data),
-                         "dated": any(now >= d["valid_until"] for d in data),
+                         "dated": any(now >= min(d["valid_until"], d["fetched_at"] + MAX_CHECK_AGE) for d in data),
                          "monthly": monthly, "total": _stats([p for group in periods.values() for p in group], 10)}, rows)
     return result
 
@@ -203,7 +217,8 @@ def _snapshot(code, area, months):
                 observed = [_read(c, code, m, now) for m in months]
             data, limits = zip(*observed)
             result = _summarize(code, months, data, now)
-            until = min(now + _TTL, *limits, *(d["valid_until"] for d in data if d["valid_until"] > now))
+            deadlines = [min(d["valid_until"], d["fetched_at"] + MAX_CHECK_AGE) for d in data]
+            until = min(now + _TTL, *limits, *(t for t in deadlines if t > now))
         except (Unavailable, ValueError, KeyError, AttributeError, TypeError, InvalidOperation,
                 OverflowError, ET.ParseError, zlib.error) as exc:
             _CACHE[code] = (db.DB, months, now, now + 30, None)
