@@ -193,11 +193,21 @@ def _resolve_primary(row, previous, book):
                 registry = candidate.get("registry")
                 if (seq or prior_hold or canonical in (book.get("ambiguous_names") or {})
                         or row.get("location_conflict") or row.get("동출처") == "직접 입력"
-                        or row.get("지역식별상태") != "matched" or parcels[token] != matched
-                        or not parcel_registry.current(registry) or registry.get("name") != canonical
-                        or not complex_identity.compatible_phases(name, candidate["단지명"])):
+                        or row.get("지역식별상태") != "matched"):
                     return ambiguous
-                registry_alias = True
+                if building_match:
+                    if (not (row.get("ref") or {}).get("층")
+                            or any(row.get(k) for k in ("refresh_due", "refresh_failed", "degraded",
+                                                        "preserved", "stale", "source_conflict"))
+                            or not complex_identity.paired_phase(row, book, token, matched)):
+                        return ambiguous
+                    base["observations_only"] = True
+                elif (parcels[token] != matched or not parcel_registry.current(registry)
+                      or registry.get("name") != canonical
+                      or not complex_identity.compatible_phases(name, candidate["단지명"])):
+                    return ambiguous
+                else:
+                    registry_alias = True
             verified, home = True, candidate
         else:
             if prior_hold or canonical in (book.get("ambiguous_names") or {}):

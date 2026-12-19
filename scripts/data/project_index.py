@@ -31,9 +31,17 @@ def validate(site, kapt, titles, recap, *, attachments=(), extra=None):
         return None
     row = kapt[0]
     road, approved, count = site["road"], site["approval"], site["units"]
+    # Only a reviewed local authority record can explain two distinct dates.
+    # The public title, recap and sale year must still use the final approval.
+    partial = site.get("partial_approval")
+    if partial is not None:
+        if (not re.fullmatch(r"https://[a-z0-9.-]+\.go\.kr/\S+", site["source"])
+                or not recap or recap[0].get("useAprDay") != approved
+                or datetime.strptime(partial, "%Y%m%d") >= datetime.strptime(approved, "%Y%m%d")):
+            return None
     if (row[4] != site["kid"] or row[3] != site["dong"] or row[5] != site["name"]
             or row[6] not in ("아파트", "주상복합") or not (row[9] or "").endswith(" " + road)
-            or row[11] != approved or float(row[14]) != count or count <= 0
+            or row[11] != (partial or approved) or float(row[14]) != count or count <= 0
             or not site["source"] or (site["source"] == "K-apt" and not re.search(
                 rf'{site["dong"]} {re.escape(site["site"])}(?= |,|$)', row[7] or ""))):
         return None
@@ -71,6 +79,8 @@ def validate(site, kapt, titles, recap, *, attachments=(), extra=None):
             if match[1] in towers:
                 return None
             towers.add(match[1])
+    if partial and (units != count or len(towers) != int(row[13])):
+        return None
     if units <= 0 or units > count or not any(r.endswith(" " + road) for r in roads):
         return None
     if extra and units != count:

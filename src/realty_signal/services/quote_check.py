@@ -16,7 +16,7 @@ from realty_signal.services import price_adjustment
 from realty_signal.services.price_adjustment import select_window
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v14"
+VERSION = "same-area-brokered-v15"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -185,12 +185,18 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
     band = None
     adjusted = sparse = None
     rows = comp.get("층별표본") or []
+    if detail.get("observations_only"):
+        size = area_hundredths(exclusive_m2)
+        rows = [t for t in rows if t.get("area100") == size]
+        if not floor or len(rows) < 3:
+            return hold("같은 차수·세부 면적에서 비교할 수 있는 거래가 부족합니다.")
     if floor and detail.get("price_only") and detail.get("apt_seq"):
         # Original nearby observed prices and their samples remain independently auditable.
         size = area_hundredths(exclusive_m2)
         if any(t.get("area100") is not None and t["area100"] != size for t in rows):
             base["mixed_area"] = True
-        if (adjustment_code and adjustment_code == detail.get("district_code")
+        if (not detail.get("observations_only") and adjustment_code
+                and adjustment_code == detail.get("district_code")
                 and (detail.get("verified_seq") or detail.get("range_only"))):
             try:
                 args = (rows, exclusive_m2, floor, asof, months,
@@ -222,9 +228,11 @@ def assess(detail: dict, *, asking: float, exclusive_m2: float, floor: int | Non
                 return hold("층 정보가 없어 6개월보다 오래된 거래는 비교하지 않습니다.")
             base["비교개월"] = window
             basis = f"{floor}층 기준 위아래 2층" if floor is not None else "전체 층"
-            base["비교기준"] = (f"같은 단지·전용면적(0.1㎡) · {basis} · 최근 {window}개월 중개거래")
+            scope = "같은 차수·세부 면적(0.01㎡)" if detail.get("observations_only") else "같은 단지·전용면적(0.1㎡)"
+            base["비교기준"] = f"{scope} · {basis} · 최근 {window}개월 중개거래"
         if len(rows) < 3:
-            reference = (_other_floor_reference(comp, asof) if floor and detail.get("price_only") else {})
+            reference = (_other_floor_reference(comp, asof) if floor and detail.get("price_only")
+                         and not detail.get("observations_only") else {})
             if adjusted:
                 reference.update(adjusted=adjusted, 비교기준일=comp["기준일"])
             elif sparse:
@@ -431,7 +439,9 @@ def assess_listing(detail: dict, listing: dict, *, samples: list[dict] | None = 
                         adjustment_code=listing.get("region_code") if trusted else None)
     except (ValueError, TypeError, KeyError, OverflowError, AttributeError):
         return held("비교거래 자료의 형식을 확인할 수 없습니다. 리포트에서 자료를 다시 확인하세요.")
-    if trusted and not listing.get("location_conflict"):
+    if detail.get("observations_only") and result.get("상태") == "보류":
+        result["hold_group"] = "quality"
+    if trusted and not listing.get("location_conflict") and not detail.get("observations_only"):
         try:
             _recover_rounded_area(detail, result, area, floor, asking, listing.get("region_code"))
             _recover_history(detail, result, area, floor, listing.get("region_code"))
