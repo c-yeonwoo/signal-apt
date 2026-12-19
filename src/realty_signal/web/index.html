@@ -5229,7 +5229,7 @@ async function loadRedevCands(){
   const previous=_ms.rdCandMap;
   if(previous){previous.sel=null;previous._vpLocked=false;previous._mapSplitGen++;}
   document.getElementById('rdCandEmpty').textContent='';
-  if(!region){st.textContent='지역을 선택하면 후보와 지도를 보여 드려요.';return;}
+  if(!region){st.textContent='지역을 선택하면 재건축 후보를 보여 드려요.';return;}
   st.textContent='최근 6개월 실거래와 건축물대장을 확인하고 있어요.';
   document.getElementById('rdCandList').replaceChildren();
   let d;
@@ -5253,10 +5253,10 @@ async function loadRedevCands(){
     detail:c=>`<div class="la-detail-hint">${c.평단가>0?'실거래 평당 '+formatManwon(c.평단가):'평당 가격 미확인'}
         ${!c.용적률?' · 용적률은 자료가 없어 기본값 반영':''}${!c.세대수?' · 세대수 미확인':''}</div>
       <div class="la-detail-actions">${c.평단가>0?loanBtn(c.평단가*25,c.단지명+' (25평 추정)',region):''}${cxDetailBtn(c.단지명,region)}
+        ${redevMapLink(region,c.단지명)}
         <button type="button" class="btn" data-n="${esc(c.단지명)}" data-r="${esc(region)}" onclick="event.stopPropagation();favCxToggle(this)">${_favs.has('complex:'+cxFavKey(region,c.단지명))?'★':'☆'} 관심단지</button></div>`,
-    geoq:c=>`${region} ${c.단지명}`,
-    regionOf:()=>region, color:gcol,
-    label:c=>`<b>${esc(c.단지명)}</b><br>재건축 잠재력 ${esc(c.잠재력)}점`,
+    redevOnly:true, coord:c=>c.map_point, color:gcol,
+    label:c=>`<b>${esc(c.단지명)}</b><br>재건축 잠재력 ${esc(c.잠재력)}점<br>단지명 검색 기준`,
   });
 }
 let _rvGeneration=0;
@@ -6063,6 +6063,11 @@ function _laAuctionSize(x){
   const area=Number(x.ref?.['건물면적']);
   return Number.isFinite(area)&&area>0?`건물 ${Math.round(area)}㎡ · 전용 아님`:'전용면적 확인 전';
 }
+function redevMapLink(region,name){
+  if(!region||!name)return '';
+  const query=encodeURIComponent(name.startsWith(region+' ')?name:region+' '+name);
+  return `<a class="btn" target="_blank" rel="noopener noreferrer" href="https://map.naver.com/p/search/${query}" aria-label="네이버 지도 검색 (새 창)">네이버 지도 검색</a>`;
+}
 function redevFacts(c){
   return [c.연식년>0?'준공 '+c.연식년+'년':'',c.용적률>0?'용적률 '+c.용적률+'%':'',
     c.세대수>0?Number(c.세대수).toLocaleString('ko-KR')+'세대':''].filter(Boolean).join(' · ');
@@ -6281,7 +6286,7 @@ function renderAllListings(){
   const typeBadge=t=>`<span class="pill" style="background:transparent;color:${_LA_COLOR[t]};border-color:${_LA_COLOR[t]}33;font-size:var(--type-meta);font-weight:600">${t}</span>`;
   const rowBadge=x=>`${hasPriceEvidence(x)?'<span class="pill">가격차 후보</span> ':''}${_SALE_TYPES.includes(x['유형'])?'':typeBadge(x['유형'])} ${!x.region_signal&&x['시그널']&&x['시그널']!=='HELD'?regionSignalBadge(x['시그널']):''}`;
   mapSplit('laList','laMap',rows,{
-    sectionOf:_laCategory,
+    sectionOf:_laCategory, redevOnly:rows.length>0&&rows.every(x=>x.유형==='재건축'),
     summary:x=>({nm:`${esc(x['단지명']||'–')} ${rowBadge(x)}`,
       right:_laRowPrice(x),
       sub:`<span class="la-address">${esc(_laAddress(x))}</span>${_laAdNote(x)?'<span class="la-ad-note">'+esc(_laAdNote(x))+'</span>':''}${listingExtra(x)?'<span class="la-extra">'+esc(listingExtra(x))+'</span>':''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison,true)):''}${listingSignalHtml(x)}`,
@@ -6291,7 +6296,7 @@ function renderAllListings(){
       const fact=(label,value)=>`<div class="la-detail-fact"><b>${label}</b><span>${esc(value)}</span></div>`;
       if(x.유형==='재건축'){
         return `<div class="la-detail-hint">연식·용적률·세대수·평단가로 본 후보예요. 사업 추진 여부와 수익성은 따로 확인하세요.</div>
-          <div class="la-detail-actions">${action}</div>`;
+          <div class="la-detail-actions">${action}${redevMapLink(x.지역,x.단지명)}</div>`;
       }
       const fit=x.budget_fit||{};
       const budget=fit.status==='within'?'호가가 확정 상한 이내':fit.status==='above'?'호가가 확정 상한 초과':
@@ -6308,13 +6313,14 @@ function renderAllListings(){
         fact('지역 흐름',market)+fact('다음 확인','일정·자격은 원 공고에서 확인');
       return `<div class="la-detail-facts">${facts}</div>
         ${!kb&&x['시그널']==='HELD'&&_SALE_TYPES.includes(x['유형'])?`<div class="la-detail-hint">${esc(market)}</div>`:''}
-        ${auction?`<div class="la-detail-hint">${esc((x.확인할것||[]).find(v=>!v.startsWith('목록의 특수조건'))||'')} 권리·점유 확인 전에는 입찰가 확정 불가</div>`:''}
+        ${auction?`<div class="la-detail-hint">${[(x.확인할것||[]).find(v=>!v.startsWith('목록의 특수조건')),
+          '입찰가를 정하기 전에 권리와 점유 상태를 확인하세요.'].filter(Boolean).map(esc).join('<br>')}</div>`:''}
         ${x.location_source==='kakao_complex'?'<div class="la-detail-hint">단지 대표 위치 기준</div>':x.location_conflict?'<div class="la-detail-hint">주소와 좌표가 달라 지도 표시를 보류했어요.</div>':''}
         <div class="la-detail-actions">${action}</div>`;
     },
     coord:x=>(x['유형']!=='청약'&&x['lat']&&x['lng'])?[x['lat'],x['lng']]:null,
     notice:x=>x['유형']==='청약'?x.ref:null,
-    geoq:x=>x['유형']==='청약'||x.location_conflict?null:`${x['지역']||''} ${x['단지명']||''}`,
+    geoq:x=>['청약','재건축'].includes(x.유형)||x.location_conflict?null:`${x['지역']||''} ${x['단지명']||''}`,
     regionOf:x=>x['지역'],
     color:x=>_LA_COLOR[x['유형']]||'#94a3b8',
     pinPrice:x=>_SALE_TYPES.includes(x['유형'])&&x.key&&!x.stale&&!x.source_conflict&&
@@ -6348,7 +6354,7 @@ function renderAllListings(){
       const facts=_SALE_TYPES.includes(x['유형']) ? _laRowPrice(x)+'<div>'+esc(_laAddress(x))+'</div>'+
         '<div class="map-source">'+esc(_laSourceLabel(x))+(x.location_source==='kakao_complex'?' · 단지 대표 위치':'')+(_laAdNote(x)?' · '+esc(_laAdNote(x)):'')+'</div>' : '<br>'+esc(x['유형'])+' · '+
         _laRowPrice(x)+(listingExtra(x)?'<br>'+esc(listingExtra(x)):'');
-      return head+facts+listingSignalHtml(x);
+      return head+facts+(x.유형==='재건축'?'<br>단지명 검색 기준':'')+listingSignalHtml(x);
     },
   });
 }
@@ -6403,6 +6409,13 @@ function renderMsList(mapId, indices){
   const groupedCount=opt.groupKey?groups.filter(group=>group.indices.length>1).length:0;
   const scope=st.unavailable||st.locating||!Object.keys(st.coords||{}).length?'매물':mapId==='laMap'&&!st._vpLocked?'전체':'지도 영역';
   hint.textContent=`${scope} ${indices.length}건${groupedCount?` · ${groupedCount}개 묶음`:''}${showSections?' · 유형별로 정렬':''}${st.locating?' · 위치 표시 중':''}`;
+  if(opt.redevOnly&&!st.unavailable){
+    const pins=indices.filter(i=>st.coords?.[i]).length;
+    const count=indices.length.toLocaleString('ko-KR');
+    hint.textContent=pins
+      ? `단지명 검색 기준 · 지도 ${pins}곳`+(pins<indices.length?` · 위치 미확인 ${indices.length-pins}곳`:'')
+      : indices.length?`후보 ${count}곳 · 위치를 확인하지 못해 목록으로 보여드려요.`:hint.textContent;
+  }
   if(st.unavailable){
     hint.setAttribute('role','status');
     hint.textContent+=' · 지도를 불러오지 못해 목록으로 보여드립니다.';
@@ -6603,8 +6616,29 @@ async function selectMsRow(mapId, i){
   if(st.unavailable){ st.sel=i; return; }
   await _focusPinOnly(mapId, i, selectionGen);
 }
+function setListOnly(mapId,listOnly){
+  const panel=document.getElementById(mapId)?.closest('.mapsplit');
+  panel?.classList.toggle('list-only',listOnly);
+  if(!listOnly)return;
+  panel?.classList.remove('show-map');
+  if(mapId==='laMap'){
+    const toggle=document.getElementById('laMapSwitch');
+    toggle.hidden=true;
+    toggle.textContent='지도 보기';
+    toggle.setAttribute('aria-pressed','false');
+  }
+}
 async function mapSplit(listId, mapId, items, opt){
-  const st=initMap(mapId);
+  const noPoints=opt.redevOnly&&!items.some(it=>opt.coord(it));
+  // 위치가 없는 후보만 남으면 지도를 새로 만들지 않고 이전 선택도 지운다.
+  const st=noPoints?(_ms[mapId]??={markers:{},sel:null}):initMap(mapId);
+  setListOnly(mapId,!!(st.unavailable||noPoints));
+  if(noPoints){
+    st._vpLocked=false;
+    st.map?.closePopup?.();
+    st.unavailable=false;
+    st.sel=null;
+  }
   st._selectionGen=(st._selectionGen||0)+1;
   st.listLimit=60;
   const keepView=!!st._vpLocked;   // 필터·데이터 재로드 시에도 사용자가 옮겨 둔 화면 유지
@@ -6620,7 +6654,7 @@ async function mapSplit(listId, mapId, items, opt){
     renderMsList(mapId,st.viewIndices);
     return;
   }
-  bindMapViewport(mapId, listId);
+  if(!noPoints)bindMapViewport(mapId, listId);
   // 새 목록을 먼저 보여 주는 동안 이전 검색의 핀이 남아 있으면 잘못된 매물처럼 보인다.
   if(st.clusterLayer){ st.map.removeLayer(st.clusterLayer); st.clusterLayer=null; }
   else new Set(Object.values(st.markers||{})).forEach(mk=>st.map.removeLayer(mk));
@@ -6632,7 +6666,14 @@ async function mapSplit(listId, mapId, items, opt){
   // 목록은 저장된 매물만으로 먼저 그린다. 지역 중심 좌표/지오코딩 응답은
   // 지도 핀을 개선하는 후속 작업이며 첫 카드 표시를 막아서는 안 된다.
   st.coords=coords; st.locating=!!need.length;
-  renderMsList(mapId, items.map((_,i)=>i));
+  const allIndices=items.map((_,i)=>i);
+  renderMsList(mapId, allIndices);
+  if(noPoints){
+    st.viewIndices=allIndices;
+    hideMapCta(mapId);
+    st.lastBoundsKey=null;
+    return;
+  }
   // 통합 매물은 미확인 위치에 임의 핀을 찍지 않는다. 좌표가 없어도 목록은 유지한다.
   if(!['laMap','psMap','rdCandMap'].includes(mapId) && opt.regionOf && need.length){
     const miss=[...new Set(need.map(n=>opt.regionOf(items[n.i])).filter(Boolean))];
@@ -6882,9 +6923,7 @@ function attachOverlayControl(map, initial, onClick){
 function initMap(mapId){
   let st=_ms[mapId];
   if(st?.map) return st;
-  const panel=document.getElementById(mapId)?.closest('.mapsplit');
-  const toggle=mapId==='laMap'?document.getElementById('laMapSwitch'):null;
-  panel?.classList.remove('list-only');
+  setListOnly(mapId,false);
   let map;
   try{
     if(typeof window.L?.map!=='function') throw Error('map library unavailable');
@@ -6904,13 +6943,7 @@ function initMap(mapId){
     }
   }catch{
     map?.remove?.();
-    panel?.classList.add('list-only');
-    panel?.classList.remove('show-map');
-    if(toggle){
-      toggle.hidden=true;
-      toggle.textContent='지도 보기';
-      toggle.setAttribute('aria-pressed','false');
-    }
+    setListOnly(mapId,true);
     // Retry on the next render, without blocking the list on a CDN dependency.
     st=_ms[mapId]={unavailable:true,markers:{},coords:{},sel:null};
   }
@@ -7017,7 +7050,14 @@ function plotPins(mapId, items, coords, opt, opts){
 // 핀 포커스: 핀 없으면 즉시 지오코딩→생성 후, 지도 중앙 + 반경 ~2.5km(zoom 14)
 async function _focusPinOnly(mapId,i,selectionGen){
   const st=_ms[mapId]; if(!st||st.unavailable) return;
-  const notice=st.opt?.notice?.(st.items?.[i]);
+  const item=st.items?.[i];
+  if((st.opt?.redevOnly||item?.유형==='재건축')&&!st.coords?.[i]){
+    st.map?.closePopup?.();
+    st.markers[st.sel]?.getElement()?.querySelector('.mpin')?.classList.remove('sel');
+    st.sel=i;
+    return;
+  }
+  const notice=st.opt?.notice?.(item);
   if(notice){
     const old=st.markers[st.sel];
     if(old&&st.sel!==i){old.closePopup();old.getElement()?.querySelector('.mpin')?.classList.remove('sel');}

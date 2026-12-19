@@ -192,3 +192,39 @@ def test_redevelopment_inventory_does_not_refresh_expired_rows(monkeypatch):
     rows = api._build_listings({"재건축"})
     assert [r["단지명"] for r in rows] == ["유효"]
     assert rows[0]["ref"]["용적률"] == 180 and rows[0]["ref"]["세대수"] == 1200
+
+
+def test_redevelopment_map_uses_only_unambiguous_district_checked_cache(monkeypatch):
+    from types import SimpleNamespace
+
+    rows = [{"단지명": name, "잠재력": 45} for name in
+            ["유효", "타지역", "동명", "동명", "공통1", "공통2", "오류", "미확인"]]
+    point = [37.429, 126.987]
+    cache = {"과천시 유효": point, "과천시 타지역": [37.566, 126.978], "과천시 동명": point,
+             "과천시 공통1": [37.43, 126.99], "과천시 공통2": [37.43, 126.99], "과천시 오류": [None, 127]}
+    calls = []
+
+    def lookup(queries):
+        calls.append(queries)
+        return {q: cache[q] for q in queries if q in cache}
+
+    source = SimpleNamespace(identity_verified=True, regions=["과천시"])
+    monkeypatch.setattr(api, "_kb", lambda: source)
+    monkeypatch.setattr(api, "_code_of", lambda _: "4129000000")
+    monkeypatch.setattr(db, "geo_get_many", lookup)
+    monkeypatch.setattr(api, "_redev_candidates", lambda _: rows)
+    monkeypatch.setattr(api, "_display_signal_map", lambda: {})
+    monkeypatch.setattr(api, "_signal_map", lambda: {"과천시": "WATCH"})
+    monkeypatch.setattr(api, "_regime", lambda: {})
+    monkeypatch.setattr(api, "_timing_asof", lambda: "2026-12-14")
+    monkeypatch.setattr(api.md, "assessed_signal_labels", lambda _: {})
+    db.kv_set("redev_cand:과천시", rows)
+    candidates = api.redev_candidates("과천시")["candidates"]
+    listings = api._build_listings({"재건축"})
+    assert len(calls) == 2 and calls[0] == calls[1] and "과천시 동명" not in calls[0]
+    assert [row["map_point"] for row in candidates] == [tuple(point)] + [None] * 7
+    assert [(r["lat"], r["lng"]) for r in listings] == [tuple(point)] + [(None, None)] * 7
+    assert all("map_point" not in row for row in rows)
+    source.identity_verified = False
+    assert api._redev_map_points({"과천시": rows}) == {}
+    assert api._redev_map_points({"중구": rows, "과천시": None}) == {}
