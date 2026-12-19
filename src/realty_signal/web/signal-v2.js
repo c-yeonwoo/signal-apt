@@ -862,7 +862,7 @@
         if (!nav) return;
         // Two short sections may share the same final scroll position.
         if (jump && Math.abs(body.scrollTop - jump.top) > 1) jump = null;
-        const top = nav.getBoundingClientRect().bottom + 24;
+        const top = nav.getBoundingClientRect().bottom + Math.min(100, body.clientHeight * .2);
         const last = body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
         const active = jump ? jump.index : last ? tabs.length - 1 :
           Math.max(0, sections.findLastIndex(el => el.getBoundingClientRect().top <= top));

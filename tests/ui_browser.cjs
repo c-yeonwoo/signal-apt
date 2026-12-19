@@ -1449,8 +1449,22 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#laMap .la-point').evaluate(el=>el.remove());
     assert.match(await page.locator('#lrBudget').innerText(),/매물 소재지 기준/);
     assert.deepEqual(await page.evaluate(()=>_ms.laMap.map.center),[37.62,127.07]);
+    // Leaflet positions tooltips in a zero-width, absolutely positioned pane.
+    await page.locator('#laMap').evaluate(map=>{
+      const pane=document.createElement('div');
+      pane.className='leaflet-tooltip-pane';
+      pane.style.cssText='position:absolute;width:0;height:0';
+      const label=document.createElement('div');
+      label.className='leaflet-tooltip station-label';
+      label.style.cssText='position:absolute;padding:6px';
+      label.textContent='테스트역 1호선 · 도보 약 35분 · 경로 2269m';
+      pane.append(label);
+      map.append(pane);
+    });
     for(const width of [360,650]){
       await page.setViewportSize({width,height:800});
+      const label=await page.locator('#laMap .station-label').boundingBox();
+      assert(label.width>=120 && label.width<width/2 && label.height<=90,JSON.stringify(label));
       for(const expanded of [true,false]){
         await page.locator('#v2MapSpace').click();
         assert.equal(await page.locator('#v2MapSpace').getAttribute('aria-pressed'),String(expanded));
@@ -1459,6 +1473,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         assert.equal(map.height>400,expanded);
       }
     }
+    await page.locator('#laMap .leaflet-tooltip-pane').evaluate(el=>el.remove());
     await page.setViewportSize({width:360,height:800});
     await page.locator('#v2ListingLocation').click();
     await page.locator('#v2ShowStationMap').click();
