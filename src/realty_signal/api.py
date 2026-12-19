@@ -2417,12 +2417,23 @@ def _refresh_redev_job():
     """Rotate failed districts behind unattempted districts. Never publish partial months."""
     from realty_signal.ingest.complex import SourceUnavailable
     from realty_signal.services import complex_prefetch, source_health
+    from realty_signal.services.tier_rotation import districts
+    verified = districts(_kb())
     targets = {ident["name"]: code for code, (ident, _) in complex_prefetch._targets().items()}
     for k in db.kv_keys("redev_cand:"):
         region = k.split(":", 1)[1]
         code = _code_of(region)
         if code and code.isdigit() and code[2:5] != "000":
             targets.setdefault(region, code[:5])
+    # Old city-wide cache keys (e.g. 부천시) have no MOLIT monthly series.
+    # Expand only those targets with verified children, never the entire province.
+    for city, code in list(targets.items()):
+        if not city.endswith("시") or not code.startswith("41") or city in verified:
+            continue
+        children = {r: c for r, c in verified.items() if r.startswith(city + " ") and c.startswith("41")}
+        if children:
+            del targets[city]
+            targets.update(children)
     cutoff = time.time() - 21 * 86400
     pending = [r for r, code in targets.items() if (_code_of(r) or "")[:5] == code
                and (db.kv_ts("redev_cand:" + r) or 0) < cutoff]
@@ -2449,10 +2460,9 @@ def _refresh_redev_job():
              "failed": failed, "completed": completed, "reasons": dict(reasons)}
     # The transaction batch and the map enrichment have independent health and retries.
     from realty_signal.ingest import redev_parcels
-    from realty_signal.services.tier_rotation import districts
     try:
         state["locations"] = redev_parcels.refresh(
-            districts(_kb()), config.vworld_key(), config.vworld_domain(),
+            verified, config.vworld_key(), config.vworld_domain(),
             lambda lat, lng: (_sigungu_identity_at(lat, lng) or ("", "", ""))[2])
     except Exception:
         state["locations"] = {"status": "retry"}

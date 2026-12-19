@@ -125,3 +125,28 @@ def test_new_parcel_from_reserve_and_cooldown_on_miss(monkeypatch):
     assert run()["checked"] == 0
     assert len(set(calls)) == 10 and PNU not in calls
     assert pc.refresh({"과천시": "41290"}, None, "", district)["status"] == "no_key"
+
+
+def test_refresh_resolves_legacy_parent_into_verified_districts_only(monkeypatch):
+    from realty_signal.services import complex_prefetch
+    codes = {"부천시": "4119000000", "부천시 원미구": "4119200000", "부천시 오정구": "4119600000",
+             "안산시": "4127000000", "안산시 상록구": "4127100000", "과천시": "4129000000",
+             "성남시 수정구": "4113100000"}
+    monkeypatch.setattr(api, "_kb", lambda: SimpleNamespace(codes=codes, identity_verified=True))
+    monkeypatch.setattr(api, "_code_of", codes.get)
+    monkeypatch.setattr(complex_prefetch, "_targets", lambda: {
+        "41270": ({"name": "안산시"}, []), "41290": ({"name": "과천시"}, [])})
+    db.kv_set("redev_cand:부천시", [])
+    db.kv_set("redev_cand:부천시 원미구", [])
+    calls = []
+
+    def collect(region, *, background):
+        assert background
+        calls.append(region)
+        return []
+
+    monkeypatch.setattr(api, "_redev_candidates", collect)
+    state = api._refresh_redev_job()
+    assert state["ok"] and state["targets"] == 4 and state["pending"] == 0
+    assert sorted(calls) == sorted(["안산시 상록구", "부천시 오정구", "과천시"])
+    assert db.kv_get("redev_cand:부천시") == []
