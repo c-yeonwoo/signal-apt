@@ -4278,14 +4278,24 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         external.schedule_hank_refresh()
     # Read before assembly. A publish racing this response will be picked up on the next check.
     sale_version = sale_source_version() if private_access and requested_types & {"급매", "찐매물", "일반매물"} else None
-    out, source_record_count = _assembled_listings(requested_types, private_access)
-    sale_expires_at = _listing_expiry(out, time.time()) if sale_version else None
+    # A warm snapshot is already ordered and has a common expiry. Copy only
+    # matching rows, before adding user-local fields. Never mutate the snapshot.
+    cached = (_cached_assembly(_listing_assembly_key(requested_types, private_access))
+              if sale_version and scope and scope.regions else None)
+    if cached:
+        rows, source_record_count, sale_expires_at = cached[:3]
+        inventory_count = len(rows)
+        selected, extra_meta = scope.select(rows, sale_version)
+        out = [dict(row) for row in selected]
+    else:
+        out, source_record_count = _assembled_listings(requested_types, private_access)
+        sale_expires_at = _listing_expiry(out, time.time()) if sale_version else None
+        inventory_count, extra_meta = len(out), {}
+        if scope:
+            out.sort(key=_listing_type_timing_key)
+            out, extra_meta = scope.select(out, sale_version)
     if sale_expires_at is not None and not math.isfinite(sale_expires_at):
         sale_expires_at = None
-    inventory_count, extra_meta = len(out), {}
-    if scope:
-        out.sort(key=_listing_type_timing_key)
-        out, extra_meta = scope.select(out, sale_version)
     uid = _uid(request)
     if uid and private_access:
         locality = db.listing_localities(uid, [key for row in out if row.get("유형") in {"일반매물", "급매", "찐매물"}

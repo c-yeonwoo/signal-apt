@@ -78,6 +78,29 @@ def test_read_refresh_is_private_nonblocking_and_uses_scheduler_lease(monkeypatc
     assert not listing_refresh._running
 
 
+@pytest.mark.parametrize("broken", [False, True])
+def test_freshness_scan_runs_off_request_path_and_releases_source(monkeypatch, broken):
+    monkeypatch.setattr(listing_refresh, "_running", set())
+    monkeypatch.setattr(listing_refresh, "_checked", {})
+    threads, checks = [], []
+    monkeypatch.setattr(listing_refresh.threading, "Thread", lambda **kw:
+                        SimpleNamespace(start=lambda: threads.append(kw["target"])))
+    monkeypatch.setattr(jobs, "run", lambda *a, **kw: pytest.fail("unexpected collection"))
+
+    def due():
+        checks.append("checked")
+        if broken:
+            raise OSError("unreadable source")
+        return False
+
+    listing_refresh._enqueue("hanbang", due, None, interval=3600)
+    assert not checks and listing_refresh._running == {"hanbang"}
+    threads[0]()
+    assert checks == ["checked"] and not listing_refresh._running
+    listing_refresh._enqueue("hanbang", due, None, interval=3600)
+    assert len(threads) == 1
+
+
 def test_collected_asking_is_not_described_as_unknown_or_modeled():
     lines = buyer_decision.card_lines({"유형": "일반매물", "price_kind": "asking", "총액": 50000}, {})
     assert "수집된 매도 호가" in lines["price"]
