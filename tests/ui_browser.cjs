@@ -1213,6 +1213,26 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#laStatus').textContent(),/필터 결과 0건/);
     assert.doesNotMatch(await page.locator('#laEmpty').textContent(),/불러오지 못했어요/);
     await page.unroute('**/api/listings/all?*');
+    const mapRequests=[];
+    await page.route('**/api/listings/all?*',route=>{
+      const params=new URL(route.request().url()).searchParams;
+      mapRequests.push([params.get('compact'),params.getAll('region').map(v=>JSON.parse(v)),params.get('area')]);
+      return route.fulfill({json:{listings:[],meta:{private_access:true,scoped:params.has('region'),
+        available_regions:[{sido:'서울',region:'중구'},{sido:'인천',region:'중구'}]}}});
+    });
+    await page.evaluate(async()=>{
+      _laCache.clear(); _laSel=new Set(_SALE_TYPES);
+      setDistrictSearch({region:'중구',group:'서울',region_id:'kb:1114000000'},59);
+      await loadAllListings();
+      saleArea=saleDistrict=null;
+      _mtRegionChoice.laMtFilter=[JSON.stringify(['인천','중구'])];
+      await loadAllListings();
+      _mtRegionChoice.laMtFilter=[];
+      await loadAllListings();
+      _laCache.clear();
+    });
+    assert.deepEqual(mapRequests,[['1',[['서울','중구'],['','중구']],'59'],['1',[['인천','중구']],null],['1',[],null]]);
+    await page.unroute('**/api/listings/all?*');
     await page.evaluate(()=>_laApplyResponse('일반매물',{
       listings:[],asof:'2026-09-28',meta:{private_access:true,general_refresh_failed:true}}));
     assert.equal(await page.locator('#laSourceWarning').isVisible(),true);
@@ -1285,6 +1305,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#laMtFilter .mt-region-summary').textContent(),'서울 테스트구');
     assert.match(await page.locator('#listingFocus').textContent(),/59㎡ ±5㎡/);
     assert.equal(await page.locator('#laUrgentQuick').getAttribute('aria-pressed'),'false');
+    assert.equal(await page.locator('#laList .ms-group-body .ms-row').count(),0);
     await page.locator('#laList .ms-group-head').click();
     const offers=page.locator('#laList .ms-row:visible');
     assert.equal(await offers.count(),3);

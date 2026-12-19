@@ -3070,7 +3070,7 @@ function _mtRegionLabel(row){
 function _mtRowsForFilter(hostId){
   if(hostId==='psMtFilter') return _presaleList||[];
   if(hostId==='qsMtFilter') return (_qsMode==='찐매물'?_qsCertList:_qsList)||[];
-  if(hostId==='laMtFilter') return _laData||[];
+  if(hostId==='laMtFilter') return _laDisplayed?.meta?.available_regions||_laData||[];
   if(hostId==='aucMtFilter') return _auctionFilterRows||[];
   return [];
 }
@@ -3132,6 +3132,11 @@ function renderMtFilter(hostId, rerender){
       renderListingFocus();
     }
     _mtRegionChoice[hostId]=keys;
+    // A district-scoped map cannot answer a new district query from its own rows.
+    if(hostId==='laMtFilter' && (_laDisplayed?.meta?.scoped||_laLoadingScope)){
+      loadAllListings();
+      return;
+    }
     rerender();
   }
   details.querySelector('.mt-region-reset').onclick=()=>applyRegions([]);
@@ -5402,7 +5407,21 @@ function _laViewKey(types){
   return JSON.stringify([types,_focusRegion,saleDistrict,saleArea,_laBuyOnly,[..._mtGradeSet].sort(),_mtRegionChoice.laMtFilter,_laSort,
     _laPrice?.min,_laPrice?.max,_laPrice?.active,_laPrice?.unbounded,_laPrice?.mode,_laSaleFilter,document.getElementById('laShowPast')?.checked]);
 }
-let _laDisplayed=null, _canChooseSale=false;
+let _laDisplayed=null, _canChooseSale=false, _laLoadingScope='';
+function _laRequestScope(){
+  const params=new URLSearchParams();
+  // Keep unlabelled city rows for the existing district-code check. A city
+  // selected in the picker, on the other hand, must match exactly.
+  const keys=saleDistrict
+    ? (saleDistrict.sido?[_mtRegionKey(saleDistrict),JSON.stringify(['',saleDistrict.region])]:[])
+    : _mtSelectedRegions('laMtFilter');
+  if(keys.length<=100)for(const key of keys)params.append('region',key);
+  if(saleArea&&_SALE_TYPES.some(t=>_laSel?.has(t)))params.set('area',saleArea);
+  return params.toString();
+}
+function _laMapUrl(types,scope){
+  return '/api/listings/all?view=card&compact=1&types='+encodeURIComponent(types)+(scope?'&'+scope:'');
+}
 function listingPriceCoverage(rows,history){
   const holds=new Map(), labels={identity:'단지 확인',no_sales:'유사 면적 거래 없음',one_sale:'거래 한 건뿐',floor:'층 보정 한계',quality:'거래 시점·편차 등'};
   const hold=label=>holds.set(label,(holds.get(label)||0)+1);
@@ -5534,7 +5553,7 @@ function _laApplyResponse(types,d){
     const coverage=listingPriceCoverage(_laData,scope.history);
     if(coverage){
       const prices=document.createElement('div');
-      prices.textContent=coverage;
+      prices.textContent=info.scoped?coverage.replace('필터 적용 전','조회 범위 내'):coverage;
       scopeNote.append(prices);
     }
   }else if(scope.no_favorite_complexes&&scopeNote.style.display!=='none'){
@@ -5569,8 +5588,9 @@ async function checkVisibleSaleVersion(){
 function _laRevalidate(types,old){
   if(_laRevalidating.has(types)) return;
   const epoch=_laCacheEpoch;
+  const scope=_laCache.get(types)?.scope||'';
   _laRevalidating.add(types);
-  readDuringDeploy('/api/listings/all?view=card&types='+encodeURIComponent(types),
+  readDuringDeploy(_laMapUrl(types,scope),
     ()=>epoch===_laCacheEpoch && _laCache.get(types)?.data===old &&
       document.body.classList.contains('tab-all') && types===[..._laSel].join(',')).then(r=>{
     if(!r.ok) throw new Error('매물 재검증 실패'); return r.json();
@@ -5585,8 +5605,8 @@ function _laRevalidate(types,old){
       d.meta?.general_refresh_failed!==old.meta?.general_refresh_failed ||
       JSON.stringify(d.meta?.summary_only_sources)!==JSON.stringify(old.meta?.summary_only_sources) ||
       JSON.stringify(d.meta?.general_scope)!==JSON.stringify(old.meta?.general_scope);
-    _laCache.set(types,{at:Date.now(),data:changed?d:old});
-    if(changed && _laCurrentTypes===types && [..._laSel].join(',')===types && document.body.classList.contains('tab-all'))
+    _laCache.set(types,{at:Date.now(),data:changed?d:old,scope});
+    if(changed && (!scope||scope===_laRequestScope()) && !_laLoadingScope && _laCurrentTypes===types && [..._laSel].join(',')===types && document.body.classList.contains('tab-all'))
       _laApplyResponse(types,d);
   }).catch(()=>{}).finally(()=>_laRevalidating.delete(types));
 }
@@ -5682,8 +5702,9 @@ async function loadAllListings(){
   clearTimeout(_laPriceTimer);
   const types=[..._laSel].join(',')||'경매';
   const gen=++_laRequestGen;
-  const cached=_laCache.get(types);
-  if(cached && _listingCacheFresh(cached.at)){
+  const scope=_laRequestScope(),cached=_laCache.get(types);
+  _laLoadingScope='';
+  if(cached && (!cached.scope||cached.scope===scope) && _listingCacheFresh(cached.at)){
     if(_laCurrentTypes!==types || _laDisplayed!==cached.data) _laApplyResponse(types,cached.data);
     else if(_laRenderedKey!==_laViewKey(types)) renderAllListings();
     else _reuseListingMap('laMap');
@@ -5692,6 +5713,7 @@ async function loadAllListings(){
     return;
   }
   _laAccessDenied=false;
+  _laLoadingScope=scope||'all';
   const epoch=_laCacheEpoch;
   document.getElementById('laStatus').textContent='불러오는 중…';
   document.getElementById('laEmpty').replaceChildren();
@@ -5699,17 +5721,24 @@ async function loadAllListings(){
   document.getElementById('laSourceScope').style.display='none';
   document.getElementById('laHoldSummary').style.display='none';
   document.getElementById('laList').innerHTML='<div style="padding:24px;text-align:center;color:var(--dim);font-size:14px">매물을 불러오는 중…</div>';
-  try{ const r=await readDuringDeploy('/api/listings/all?view=card&types='+encodeURIComponent(types),
+  try{ const r=await readDuringDeploy(_laMapUrl(types,scope),
     ()=>gen===_laRequestGen && epoch===_laCacheEpoch && document.body.classList.contains('tab-all'));
     if(!r.ok) throw new Error('매물 조회 실패');
     const d=await r.json(); if(gen!==_laRequestGen || epoch!==_laCacheEpoch) return;
-    _laCache.set(types,{at:Date.now(),data:d}); _laApplyResponse(types,d);
+    _laCache.set(types,{at:Date.now(),data:d,scope}); _laApplyResponse(types,d);
   }catch(e){ if(gen!==_laRequestGen || epoch!==_laCacheEpoch) return;
+    const last=_laCache.get(types);
+    if(last && (!last.scope||last.scope===scope) && last.data.meta?.private_access!==true){
+      _laApplyResponse(types,last.data);
+      document.getElementById('laStatus').textContent='갱신 대기 · 마지막 조회 결과 '+(last.data.asof||'');
+      return;
+    }
     _laData=[]; _laCurrentTypes=''; document.getElementById('laStatus').textContent='불러오기 실패';
     document.getElementById('laSourceWarning').style.display='none';
     document.getElementById('laSourceScope').style.display='none';
     document.getElementById('laHoldSummary').style.display='none';
     initLaPriceFilter(); renderAllListings(); }
+  finally{ if(gen===_laRequestGen)_laLoadingScope=''; }
 }
 async function retryGeneralFromAll(){
   const button=document.getElementById('laGeneralRetry');
@@ -6209,8 +6238,11 @@ function renderMsList(mapId, indices){
     setHead(open);
     head.setAttribute('aria-expanded',String(open));
     body.style.display=open?'block':'none';
+    const populate=()=>{ if(!body.childElementCount)group.indices.forEach(i=>appendRow(i,body)); };
+    if(open)populate();
     head.onclick=()=>{
       const next=head.getAttribute('aria-expanded')!=='true';
+      if(next)populate();
       head.setAttribute('aria-expanded',String(next)); body.style.display=next?'block':'none';
       setHead(next);
       if(next) st.openGroupKeys.add(group.key); else st.openGroupKeys.delete(group.key);
@@ -6223,7 +6255,6 @@ function renderMsList(mapId, indices){
         body.querySelectorAll('.ms-row').forEach(r=>{r.classList.remove('sel');r.setAttribute('aria-expanded','false');});
       }
     };
-    group.indices.forEach(i=>appendRow(i,body));
     wrap.appendChild(head); wrap.appendChild(body); listEl.appendChild(wrap);
   });
   if(groups.length>limit){
@@ -6306,7 +6337,9 @@ async function selectMsRow(mapId, i){
   let row=listEl&&listEl.querySelector(`.ms-row[data-i="${i}"]`);
   if(!row && st.viewIndices?.includes(i)){
     const groupIndex=(st.listGroups||[]).findIndex(g=>g.indices.includes(i));
-    st.listLimit=Math.ceil((groupIndex+1)/60)*60;
+    const group=st.listGroups?.[groupIndex];
+    if(group?.indices.length>1)st.openGroupKeys.add(group.key);
+    st.listLimit=Math.max(st.listLimit||60,Math.ceil((groupIndex+1)/60)*60);
     renderMsList(mapId,st.viewIndices);
     row=listEl&&listEl.querySelector(`.ms-row[data-i="${i}"]`);
   }

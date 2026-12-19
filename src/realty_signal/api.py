@@ -4238,6 +4238,10 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     from realty_signal.brain import ranking as eng_rank
     from realty_signal.signals.timing import VERSION as TIMING_VERSION
 
+    from realty_signal.services import listing_cards
+    params = getattr(request, "query_params", {})
+    compact = view == "card" and params.get("compact") == "1"
+    scope = listing_cards.parse(params) if compact else None
     private_access = _personal_listings_allowed(request=request)
     requested_types = set(t for t in types.split(",") if t)
     from realty_signal.services import listing_refresh
@@ -4251,6 +4255,10 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     sale_expires_at = _listing_expiry(out, time.time()) if sale_version else None
     if sale_expires_at is not None and not math.isfinite(sale_expires_at):
         sale_expires_at = None
+    inventory_count, extra_meta = len(out), {}
+    if scope:
+        out.sort(key=_listing_type_timing_key)
+        out, extra_meta = scope.select(out, sale_version)
     uid = _uid(request)
     if uid and private_access:
         locality = db.listing_localities(uid, [key for row in out if row.get("유형") in {"일반매물", "급매", "찐매물"}
@@ -4262,10 +4270,11 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                 if value:
                     row["동"] = value
                     row["동출처"] = "직접 입력"
-    scores = eng_rank.engagement_scores(uid=uid)
+    scores = {} if compact else eng_rank.engagement_scores(uid=uid)
     if scores:
         out = eng_rank.apply_engagement_bonus(out, scores)
-    out.sort(key=_listing_type_timing_key)
+    if not compact:
+        out.sort(key=_listing_type_timing_key)
     # 통합 목록은 가격·예산·지도 필드만 사용한다. 상세 판단/근거 문서는 리포트에서
     # 계산하므로 목록마다 생성·전송하지 않아도 된다. 기존 API 기본 응답은 유지한다.
     if view != "card":
@@ -4278,12 +4287,14 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     for row in out:
         if row.get("유형") in {"일반매물", "급매", "찐매물"}:
             row["budget_fit"] = property_analysis.buyer_fit(
-                property_analysis.snapshot(row), profile, confirmed_power=confirmed)
+                property_analysis.budget_input(row) if compact else property_analysis.snapshot(row),
+                profile, confirmed_power=confirmed)
     # 원시 등급은 내부 감사용이다. 현재 보류 판정과 함께 브라우저로 내보내면
     # 다른 화면이 원시 BUY를 현재 추천으로 재사용할 수 있다.
-    public_rows = [{key: value for key, value in row.items() if key not in {"원시시그널", "_parcel_key", "_parcel_conflict", "_building_key", "_building_no", "_observed_sizes", "_project_key"}}
+    public_rows = [listing_cards.project(row) if compact and row.get("유형") in property_analysis.PRIVATE
+                   else {key: value for key, value in row.items() if key not in {"원시시그널", "_parcel_key", "_parcel_conflict", "_building_key", "_building_no", "_observed_sizes", "_project_key"}}
                    for row in out]
-    if view == "card":
+    if view == "card" and not compact:
         # Keep full evidence in detail reports. Never mutate cached shared rows.
         for row in public_rows:
             for field in ("price_comparison", "asking_comparison", "price_reduction", "budget_fit"):
@@ -4344,6 +4355,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         "listings": public_rows,
         "asof": asof,
         "meta": {
+            **extra_meta,
             "source": "kb_weekly",
             "timing_version": TIMING_VERSION,
             "data_age_days": round(age, 1) if age is not None else None,
@@ -4357,7 +4369,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
             "sale_version": sale_version,
             "sale_expires_at": sale_expires_at,
             "source_record_count": source_record_count,
-            "duplicate_records_collapsed": source_record_count - len(out),
+            "duplicate_records_collapsed": source_record_count - inventory_count,
             "signal_hold_reasons": hold_reasons,
             "confirmed_budget": has_confirmed_budget,
             "budget_manwon": confirmed[0] if has_confirmed_budget else None,
