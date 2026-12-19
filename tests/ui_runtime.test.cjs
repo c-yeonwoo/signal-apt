@@ -1269,14 +1269,14 @@ test('listing cards render before centroid lookup and stale pins are removed', a
   const state={markers:{0:oldMarker},map:{removeLayer:layer=>events.push(layer===oldMarker?'remove-old':'remove-other')},
     _vpLocked:false};
   const ctx=vm.createContext({
-    _ms:{map:state},initMap:()=>state,bindMapViewport(){},
+    _ms:{map:state},initMap:()=>state,bindMapViewport(){},document:{getElementById:()=>null},
     renderMsList:(_map,indices)=>events.push(`render-${indices.length}`),
     plotPins:()=>events.push('pins'),applyViewportFilter:()=>events.push('viewport'),
     fetch:url=>url.startsWith('/api/region-centroids')
       ? new Promise(resolve=>{releaseCentroids=()=>resolve({json:async()=>({centroids:{서울:[37,127]}})});})
       : Promise.resolve({json:async()=>({coords:{}})}),
   });
-  vm.runInContext(extract('async function mapSplit(', '// 공용 지도 타일'),ctx);
+  vm.runInContext(extract('function setListOnly(', '// 공용 지도 타일'),ctx);
   const pending=ctx.mapSplit('list','map',[{지역:'서울'}],{
     geoq:()=> '서울 테스트단지',regionOf:()=> '서울'});
   assert.equal(events[0],'remove-old');

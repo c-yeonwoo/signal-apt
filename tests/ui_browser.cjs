@@ -3699,13 +3699,15 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     const detailCheck=await page.evaluate(()=>{
       const row={유형:'재건축',지역:'과천시',단지명:'점검',지표값:80,ref:{연식년:39,용적률:123,세대수:1000}};
       const opt=_ms.laMap.opt;
-      return {sub:opt.summary(row).sub,detail:opt.detail(row),pin:opt.pinAction(row),missing:listingExtra({유형:'경매'}),
+      return {sub:opt.summary(row).sub,detail:opt.detail(row),pin:opt.pinAction(row),noLookup:opt.geoq(row),missing:listingExtra({유형:'경매'}),
         dates:presaleDates({일정:[{date:'2026-12-22',label:'1순위 · 해당지역'},{date:'2026-12-22',label:'1순위 · 기타지역'}]}),
         move:[presaleMoveIn('203005'),presaleMoveIn('203013')]};
     });
     assert.match(detailCheck.sub,/용적률 123% · 1,000세대/);
     assert.match(detailCheck.detail,/과천시 정비사업 보기/);
     assert.match(detailCheck.pin,/과천시 정비사업 보기/);
+    assert.equal(detailCheck.noLookup,null);
+    assert.match(detailCheck.detail,/네이버 지도 검색/);
     assert.doesNotMatch(detailCheck.detail,/공고|자격|리포트/);
     assert.equal(detailCheck.missing,'기일 미확인');
     assert.match(detailCheck.dates,/2026-12-22.*해당지역<br>1순위 · 기타지역/);
@@ -4014,6 +4016,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         return previous(url,...args);
       };
       _laData=[{유형:'재건축',지역:'이전구'},{유형:'재건축',지역:'과천시'}];
+      mapSplit=window.__realSplit;
+      delete _ms.rdCandMap;
       openRedev('이전구');
     });
     await page.locator('#rdRegion').selectOption('과천시');
@@ -4021,6 +4025,37 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.evaluate(()=>window.finishOldDistrict());
     assert.equal(await page.locator('#rdRegion').inputValue(),'과천시');
     assert.match(await page.locator('#rdCandList').textContent(),/과천시 주공.*용적률 160%/s);
+    assert.match(await page.locator('#rdCandList .ms-viewport-hint').innerText(),/위치를 확인하지 못해 목록/);
+    assert.equal(await page.locator('#rdCandMap').isVisible(),false);
+    await page.locator('#rdCandList .ms-row').click();
+    const search=page.locator('#rdCandList a[href^="https://map.naver.com/p/search/"]');
+    assert.equal(decodeURIComponent(await search.getAttribute('href')),'https://map.naver.com/p/search/과천시 주공');
+    assert.equal(await page.evaluate(()=>_ms.rdCandMap.sel),0);
+    const mapModes=await page.evaluate(async()=>{
+      const before=_ms.laMap;
+      const panel=document.getElementById('laResults'),toggle=document.getElementById('laMapSwitch');
+      const {opt,items}=_ms.rdCandMap;
+      const map={invalidateSize(){},on(){},getBounds(){return {contains:()=>true,getSouth:()=>37,getWest:()=>126,getNorth:()=>38,getEast:()=>127};}};
+      const original={plotPins,L:window.L};
+      try{
+        window.L={latLng:(lat,lng)=>[lat,lng]};
+        plotPins=()=>{};
+        _ms.laMap={map,markers:{},sel:null,_vpLocked:true};
+        panel.classList.add('show-map');
+        toggle.setAttribute('aria-pressed','true');
+        await mapSplit('laList','laMap',items,opt);
+        const empty=[panel.classList.contains('list-only'),panel.classList.contains('show-map'),
+          toggle.hidden,toggle.getAttribute('aria-pressed'),_ms.laMap._vpLocked];
+        toggle.hidden=false;
+        await mapSplit('laList','laMap',[...items,{...items[0],map_point:[37.429,126.987]}],opt);
+        return {empty,restored:!panel.classList.contains('list-only'),coords:_ms.laMap.coords,
+          hint:document.querySelector('#laList .ms-viewport-hint').textContent};
+      }finally{plotPins=original.plotPins;window.L=original.L;_ms.laMap=before;}
+    });
+    assert.deepEqual(mapModes.empty,[true,false,true,'false',false]);
+    assert.equal(mapModes.restored,true);
+    assert.deepEqual(mapModes.coords,{'1':[37.429,126.987]});
+    assert.match(mapModes.hint,/지도 1곳 · 위치 미확인 1곳/);
     await page.locator('[data-rtab=calc]').click();
     await page.locator('#rdCalc button').click();
     await page.locator('#rvResult').getByText('예상 차익 2억원').waitFor({timeout:3000});

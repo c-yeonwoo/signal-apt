@@ -2450,14 +2450,44 @@ def _refresh_redev_job():
     return state
 
 
+def _redev_map_points(groups: dict) -> dict:
+    """단지명 검색 캐시의 참고 위치만 사용한다. 동명 단지와 공통 중심점은 제외한다."""
+    names = Counter((region, row["단지명"]) for region, rows in groups.items()
+                    if region and region not in db.AMBIGUOUS_LEGACY_REGION_KEYS and isinstance(rows, list)
+                    for row in rows if isinstance(row, dict) and isinstance(row.get("단지명"), str)
+                    and row["단지명"].strip())
+    queries = {key: " ".join(key) for key, count in names.items() if count == 1}
+    if not queries:
+        return {}
+    try:
+        cached = db.geo_get_many(list(queries.values()))
+    except sqlite3.Error:
+        return {}
+    district_code = lru_cache(maxsize=256)(_verified_listing_region_code)
+    points = {}
+    for key, query in queries.items():
+        point = cached.get(query)
+        if not (isinstance(point, (list, tuple)) and len(point) == 2
+                and all(isinstance(v, (int, float)) and math.isfinite(v) for v in point)):
+            continue
+        district = _sigungu_identity_at(*point)
+        if district and district_code(key[0], district[1]) == district[2]:
+            points[key] = tuple(point)
+    occurrences = Counter(points.values())
+    return {key: point for key, point in points.items() if occurrences[point] == 1}
+
+
 def redev_candidates(region: str):
     """지역 내 재건축 잠재력 단지 랭킹 (구축, 연식·용적률·세대수·시세 기반)."""
     sig = _display_signal_map()
     cands = _redev_candidates(region)
+    points = _redev_map_points({region: cands})
+    rows = [dict(c, map_point=points.get((region, c.get("단지명"))))
+            for c in cands or [] if isinstance(c, dict) and isinstance(c.get("단지명"), str)]
     return {"region": region, "시그널": sig.get(region, "HELD"),
             "status": "ready" if cands is not None else "unavailable",
             "collected_at": db.kv_ts(f"redev_cand:{region}"),
-            "cached": db_has_redev_cache(region), "candidates": cands or []}
+            "cached": db_has_redev_cache(region), "candidates": rows}
 
 
 
@@ -4071,15 +4101,17 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
     if "재건축" in want:
         sig = _signal_map()
         snapshots = db.kv_get_many([f"redev_cand:{region}" for region in sig], max_age=30 * 86400)
+        points = _redev_map_points({region: snapshots.get(f"redev_cand:{region}") for region in sig})
         for region, s in sig.items():                     # 캐시된 지역만 — 라이브 재계산 없이(opt-in)
             rows = snapshots.get(f"redev_cand:{region}")
             if not isinstance(rows, list):
                 continue
             for c in rows:
-                if not isinstance(c, dict):
+                if not isinstance(c, dict) or not isinstance(c.get("단지명"), str):
                     continue
+                lat, lng = points.get((region, c["단지명"]), (None, None))
                 add("재건축", c.get("단지명"), region, s,
-                    "재건축잠재력", c.get("잠재력"), "점", c, None, None,
+                    "재건축잠재력", c.get("잠재력"), "점", c, lat, lng,
                     {k: c.get(k) for k in ("연식년", "평단가", "용적률", "세대수")})
     return out
 
