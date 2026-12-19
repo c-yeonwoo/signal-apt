@@ -132,6 +132,17 @@ def test_private_asking_feed_checks_access_before_inventory_and_never_caches(mon
     assert "no-store" in response.headers["cache-control"] and "do-not-send" not in response.text
     item, = response.json()["items"]
     assert (item["asking"], item["area_group"], item["exclusive_m2"], item["floor"]) == (48000, 84.9, 84.92, 11)
+    suffix = endpoint.replace("테스트1단지/", "테스트1단지아파트/")
+    assert client.get(suffix).json()["items"] == []
+    example.update(동="상계동", price_comparison={"match_method": "project_history"})
+    assert client.get(suffix).json()["items"] == [item]
+    assert not client.get(suffix.replace("1단지", "2단지")).json()["items"]
+    assert not client.get(suffix.replace("아파트", "아파트GATE4")).json()["items"]
+    for change in ({"동": "중계동"}, {"ref": {**example["ref"], "hanbang_complex_id": "other"}}):
+        inventory.append({**example, "단지명": "테스트1단지아파트", **change})
+        assert client.get(suffix).json()["items"] == []
+        assert client.get(endpoint).json()["items"] == []
+        inventory.pop()
     inventory.append({**example, "ref": {**example["ref"], "hanbang_complex_id": "another"}})
     assert client.get(endpoint).json()["items"] == []
 
