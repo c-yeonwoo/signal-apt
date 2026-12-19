@@ -484,7 +484,7 @@ body > header .tab:not(.on):hover { color:var(--accent); }
   #view-all #laPriceRange { overflow-wrap:anywhere; }
   #view-all #laList .nm { padding-right:40px; }
 }
-#laMap { container-type:size; }
+:is(#laMap,#rdCandMap) { container-type:size; }
 #laMap .la-cluster,#laMap .la-point { display:grid; place-items:center; }
 #laMap .la-cluster > span,#laMap .la-point .mpin.group {
   display:flex; justify-content:center; align-items:center; width:100%; height:100%; border-radius:50%;
@@ -496,8 +496,8 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #laMap .la-point .mpin.group { width:max-content; min-width:38px; border-radius:20px; padding:0 6px; font-size:13px; }
 #laMap .la-point .mpin.sel { outline:3px solid var(--accent); outline-offset:1px; }
 #laMap .la-cluster:hover > span { background:var(--accent); }
-#laMap .leaflet-popup-content-wrapper { border-radius:14px; box-shadow:0 4px 20px #152c4a26; }
-#laMap .leaflet-popup-content { font:14px/1.55 var(--font-sans); color:var(--txt); }
+:is(#laMap,#rdCandMap) .leaflet-popup-content-wrapper { border-radius:14px; box-shadow:0 4px 20px #152c4a26; }
+:is(#laMap,#rdCandMap) .leaflet-popup-content { font:14px/1.55 var(--font-sans); color:var(--txt); }
 #laMap .map-group-caption { color:var(--dim); font-size:13px; }
 :is(#laMap,#rdCandMap) .map-quote { width:100%; margin-top:6px; padding:8px 10px; border-radius:9px; font-size:14px; text-align:left; }
 #laMap .leaflet-popup-content .la-price { display:grid; width:100%; gap:1px; }
@@ -522,11 +522,11 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 }
 #laMap:not(.la-zoomed) .asking-pin.dense .price-pin:not(.sel) span { display:none; }
 /* Reserve space for the controls, popup frame and tip within the actual map panel. */
-#laMap .leaflet-popup-content {
+:is(#laMap,#rdCandMap) .leaflet-popup-content {
   max-width:calc(100cqw - 72px); max-height:calc(100cqh - 176px);
   overflow-y:auto; overflow-wrap:anywhere; overscroll-behavior:contain;
 }
-#laMap:has(.leaflet-popup) .ms-map-cta { visibility:hidden; }
+:is(#laMap,#rdCandMap):has(.leaflet-popup) .ms-map-cta { visibility:hidden; }
 @container (max-width:680px) {
   #laMap .ms-map-cta { top:82px; }
 }
@@ -778,7 +778,10 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 @media (max-width:700px) {
   #view-redev { padding:20px var(--page-inset); height:auto; overflow:visible; }
   #view-redev #rdSplit { height:auto; }
-  #view-redev #rdCandMap { min-height:280px; }
+  #view-redev #rdCandMap { flex:none; height:clamp(354px,55dvh,480px); min-height:0; min-width:0; }
+  #rdCandMap .ov-ctl button:disabled { display:none; }
+  #rdCandMap .ov-ctl button { min-height:36px; }
+  #rdCandMap .ms-map-cta { top:82px; }
   #view-redev .sec { padding:12px; }
   #view-presale #psHeading { margin-bottom:0; }
   #psCalendar .ps-cal-layout { padding-top:12px; gap:12px; }

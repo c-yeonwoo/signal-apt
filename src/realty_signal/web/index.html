@@ -6358,10 +6358,12 @@ function renderAllListings(){
     groupSignal:groupSignalHtml,
     label:x=>{
       const head='<b>'+esc(x['단지명'])+'</b>';
+      if(x.유형==='재건축')return head+'<div>'+esc(_laAddress(x))+'</div>'+_laRowPrice(x)+
+        '<div class="map-source">'+redevLocationLabel(x)+'</div>'+listingSignalHtml(x);
       const facts=_SALE_TYPES.includes(x['유형']) ? _laRowPrice(x)+'<div>'+esc(_laAddress(x))+'</div>'+
         '<div class="map-source">'+esc(_laSourceLabel(x))+(x.location_source==='kakao_complex'?' · 단지 대표 위치':'')+(_laAdNote(x)?' · '+esc(_laAdNote(x)):'')+'</div>' : '<br>'+esc(x['유형'])+' · '+
         _laRowPrice(x)+(listingExtra(x)?'<br>'+esc(listingExtra(x)):'');
-      return head+facts+(x.유형==='재건축'?'<br>'+redevLocationLabel(x):'')+listingSignalHtml(x);
+      return head+facts+listingSignalHtml(x);
     },
   });
 }
@@ -6537,8 +6539,9 @@ function toggleSaleMap(){
   if(show)requestAnimationFrame(()=>{
     const st=_ms.laMap;
     if(!st?.map || !results.classList.contains('show-map'))return;
-    st.map.invalidateSize?.();
-    if(!st._vpLocked)fitListingMap(st);
+    st.map.invalidateSize?.({pan:false,animate:false});
+    if(st.sel!=null&&st.markers?.[st.sel])st.fitWhenVisible=false;
+    else if(!st._vpLocked)fitListingMap(st);
     if(st.sel!=null)void _focusPinOnly('laMap',st.sel,st._selectionGen);
   });
 }
@@ -7023,7 +7026,7 @@ function plotPins(mapId, items, coords, opt, opts){
       ${group.length>8?`<div style="font-size:11px">나머지 ${group.length-8}개는 매물 목록에서 선택</div>`:''}`
       :lbl+(opt.pinAction?.(it)||'');
     // Leave the zoom and map layer controls above the listing title even after auto-pan.
-    const popupOptions=mapId==='laMap'?{autoPanPaddingTopLeft:[10,84],autoPanPaddingBottomRight:[10,12]}:{};
+    const popupOptions=['laMap','rdCandMap'].includes(mapId)?{autoPanPaddingTopLeft:[10,84],autoPanPaddingBottomRight:[10,12]}:{};
     const mk=L.marker(c,{icon,title:shared?`같은 주소의 재건축 후보 ${group.length}곳`:[it['단지명'],price||''].filter(Boolean).join(' ')}).bindPopup(popup,popupOptions);
     mk.listingCount=group.length;
     if(multi) mk.on('popupopen',ev=>{
@@ -7135,8 +7138,18 @@ async function _focusPinOnly(mapId,i,selectionGen){
   if(st2._selectionGen!==selectionGen) return;
   if(st2.sel!=null && st2.markers[st2.sel]){ const e=st2.markers[st2.sel].getElement(); if(e){const d=e.querySelector('.mpin'); d&&d.classList.remove('sel');} }
   if(mk){ st2._suppressCtaUntil=Date.now()+1500; st2.sel=i;
-    const show=()=>{ if(st2._selectionGen!==selectionGen) return;
+    const show=()=>{ if(st2._selectionGen!==selectionGen||st2.markers[i]!==mk||st2.sel!==i) return;
       mk.openPopup(); const e=mk.getElement(); if(e){const d=e.querySelector('.mpin'); d&&d.classList.add('sel');} };
+    // A cluster zoom can remove the marker after its popup opens. Go straight
+    // to the unclustered zoom for a selected redevelopment site, then open it.
+    if(item?.유형==='재건축'||mapId==='rdCandMap'){
+      st2.fitWhenVisible=false;
+      st2.map.invalidateSize?.({pan:false,animate:false});
+      if(st2.clusterLayer&&!st2.clusterLayer.hasLayer(mk))st2.clusterLayer.addLayer(mk);
+      st2.map.setView(mk.getLatLng(),Math.max(st2.map.getZoom?.()||0,16),{animate:false});
+      show();
+      return;
+    }
     if(notice)st2.map.setView(mk.getLatLng(),st2.noticePoints[i].precision==='area'?13:16,{animate:false});
     if(st2.clusterLayer){
       if(!st2.clusterLayer.hasLayer(mk)) st2.clusterLayer.addLayer(mk);
