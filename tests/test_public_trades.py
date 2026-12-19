@@ -34,9 +34,10 @@ def seed(code, month, items, *, old=False, stamp=None, expires=None, bad_revisio
                 fetched_at=stamp or now - 3600, valid_until=expires or now + 3600, api_total=len(items), cancelled=0)
     if not old:
         with closing(db.conn()) as c, c:
-            c.execute("CREATE TABLE IF NOT EXISTS source_revisions(identity TEXT, hash TEXT, payload TEXT)")
+            c.execute("CREATE TABLE IF NOT EXISTS source_revisions(identity TEXT, hash TEXT, fetched_at REAL, "
+                      "payload TEXT, PRIMARY KEY(identity,hash))")
             revision = "wrong" if bad_revision else source._content_hash(items)
-            c.execute("INSERT INTO source_revisions VALUES(?,?,?)", (key.split(":")[-1], revision,
+            c.execute("INSERT INTO source_revisions VALUES(?,?,?,?)", (key.split(":")[-1], revision, now,
                       json.dumps(source._pack(data))))
             data = {k: v for k, v in data.items() if k != "items"}
             data["revision"] = revision
@@ -166,3 +167,93 @@ def test_query_limits_and_parallel_cache(client, monkeypatch):
     routes.budget.peers["testclient"] = 120
     r = client.get(BASE+"regions",headers={"X-Forwarded-For":"1.2.3.4"})
     assert r.status_code == 429 and "retry-after" in r.headers
+
+
+def _refresh_fixture(monkeypatch, codes, response):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlsplit
+    from realty_signal.services import public_trade_refresh as job
+    regions = {c: trades.regions()[c] for c in codes}
+    monkeypatch.setattr(trades, "regions", lambda: regions)
+    monkeypatch.setenv("PUBLIC_DATA_KEY", "synthetic")
+    calls = []
+
+    def fetch(request, **kwargs):
+        q = parse_qs(urlsplit(request.full_url).query)
+        code, m = q["LAWD_CD"][0], q["DEAL_YMD"][0]
+        calls.append((code, m))
+        items = response(code, m)
+        xml = (f"<response><resultCode>000</resultCode><totalCount>{len(items)}</totalCount>"
+               + "".join(items) + "</response>").encode()
+        return SimpleNamespace(read=lambda: xml)
+
+    monkeypatch.setattr(source.urllib.request, "urlopen", fetch)
+    return job, calls
+
+
+def test_public_refresh_fills_non_kb_district_before_expiring_and_clears_negative_cache(client, monkeypatch):
+    now = time.time()
+    job, calls = _refresh_fixture(monkeypatch, ["11680", "28720"],
+                                 lambda c, m: [] if c == "28720" else [deal(m, code=c)])
+    for month in MONTHS:
+        seed("11680", month, [], expires=now + (120 if month == MONTHS[-1] else 86400))
+    assert not trades.catalog()["regions"][-1]["available"]
+    with pytest.raises(trades.Unavailable):
+        trades.region_trend("28720", 84)
+    assert trades.region_trend("11680", 84)["total"]["count"] == 0
+    state = job.refresh()
+    assert calls == [("28720", m) for m in MONTHS] + [("11680", "202610")]
+    assert state["ok"] and state["pending"] == 0 and state["refreshed"] == 4
+    assert all(r["available"] for r in trades.catalog()["regions"])
+    assert trades.region_trend("28720", 84)["total"]["count"] == 0
+    assert trades.region_trend("11680", 84)["total"]["count"] == 1
+    assert db.kv_get(trades._keys("11680", "202610")[0])["valid_until"] == now + 86400
+    assert job.refresh()["due"] == 0 and len(calls) == 4
+    assert "synthetic" not in str(db.kv_get(job.HEALTH))
+
+
+@pytest.mark.parametrize("bad", [deal("202610", code="41465"), deal("202609"), deal("202610", amount=0)])
+def test_invalid_renewal_preserves_expired_month_and_date(client, monkeypatch, bad):
+    job, calls = _refresh_fixture(monkeypatch, ["11680"], lambda c, m: [bad])
+    for m in MONTHS:
+        seed("11680", m, [deal(m)], expires=time.time()+(-1 if m == MONTHS[-1] else 86400))
+    before = db.kv_get_stamped(trades._keys("11680", MONTHS[-1])[0])
+    assert not job.refresh()["ok"] and calls == [("11680", MONTHS[-1])]
+    assert db.kv_get_stamped(trades._keys("11680", MONTHS[-1])[0]) == before
+    data = trades.region_trend("11680", 84)
+    assert data["dated"] and data["total"]["count"] == 3
+
+
+def test_early_snapshot_quota_disk_and_weekly_recheck(client, monkeypatch):
+    job, calls = _refresh_fixture(monkeypatch, ["28720"], lambda c, m: [])
+    now = time.time()
+    for month, days in zip(MONTHS, (8, 1, 17)):
+        seed("28720", month, [], stamp=now-days*86400, expires=now+86400)
+    assert [m for _,_,m in job._pending(MONTHS)] == ["202610", "202608"]
+    with monkeypatch.context() as mp:
+        mp.setattr(source, "room_for_prefetch", lambda: False)
+        assert job.refresh()["pause"] == "storage" and not calls
+    with monkeypatch.context() as mp:
+        mp.setenv("MOLIT_DAILY_REQUEST_LIMIT", "2")
+        state = job.refresh()
+        assert state["pause"] == "daily_limit" and state["pending"] == 1
+        assert calls == [("28720", "202610")]
+    assert trades.region_trend("28720", 84)["dated"]
+    assert job.refresh()["ok"] and calls[-1] == ("28720", "202608")
+    assert not trades.region_trend("28720", 84)["dated"]
+
+
+def test_shared_recent_months_still_use_short_cache(client, monkeypatch):
+    from realty_signal.ingest import complex as cx
+    _refresh_fixture(monkeypatch, ["11680"], lambda c,m: [])
+    for base,month in [(cx._TRADE,"202611"),(cx._TRADE,"202612"),(cx._RENT,"202610")]:
+        r = source.fetch_items(base, "11680", "synthetic", month)
+        assert r["valid_until"] == r["fetched_at"] + 6*3600
+
+
+def test_failed_districts_do_not_starve_other_missing_months(client, monkeypatch):
+    job, calls = _refresh_fixture(monkeypatch, ["11680", "11740", "28720"], lambda c,m: [deal(m, code="41465")])
+    assert job.refresh()["pause"] == "source_errors"
+    assert len(calls) == 5
+    assert job._pending(MONTHS)[0][1:] == ("11740","202610")
+    assert job.refresh()["failed"] == 5 and ("28720", "202610") in calls
