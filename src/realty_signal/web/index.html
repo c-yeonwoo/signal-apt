@@ -7031,18 +7031,20 @@ function plotPins(mapId, items, coords, opt, opts){
     mk.listingCount=group.length;
     if(multi) mk.on('popupopen',ev=>{
       const root=ev.popup.getElement(); if(!root) return;
-      root.querySelectorAll('[data-listing-i]').forEach(btn=>{
-        btn.onclick=e=>{
-          L.DomEvent.stopPropagation(e);
-          const index=+btn.dataset.listingI;
-          if(listingMap && document.getElementById('laResults').classList.contains('show-map') && matchMedia('(max-width:700px)').matches){
-            toggleSaleMap();
-            const row=document.querySelector('#laList .ms-row[data-i="'+index+'"]');
-            if(row?.classList.contains('sel')){row.scrollIntoView({block:'center'});return;}
-          }
-          selectMsRow(mapId,index);
-        };
-      });
+      // Leaflet can rebuild the content without reopening the popup on a shared pin.
+      root.onclick=e=>{
+        const btn=e.target.closest?.('button[data-listing-i]');
+        if(!btn)return;
+        L.DomEvent.stopPropagation(e);
+        const index=Number(btn.dataset.listingI);
+        if(!group.includes(index)||st.markers[index]!==mk)return;
+        if(listingMap && document.getElementById('laResults').classList.contains('show-map') && matchMedia('(max-width:700px)').matches){
+          toggleSaleMap();
+          const row=document.querySelector('#laList .ms-row[data-i="'+index+'"]');
+          if(row?.classList.contains('sel')){row.scrollIntoView({block:'center'});return;}
+        }
+        selectMsRow(mapId,index);
+      };
     });
     mk.on('click', e=>{
       L.DomEvent.stopPropagation(e);
