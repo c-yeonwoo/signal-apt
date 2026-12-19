@@ -22,7 +22,7 @@
     (d.months[2].slice(0,4) === d.months[0].slice(0,4) ? '' : d.months[2].slice(0,4) + '년 ') +
     Number(d.months[2].slice(4)) + '월';
   const dates = d => d.checked_from === d.checked_to ? d.checked_to : d.checked_from + ' ~ ' + d.checked_to;
-  const size = r => r.area_min + (r.area_min === r.area_max ? '' : ' ~ ' + r.area_max) + '㎡';
+  const size = r => r.area_min + (r.area_min === r.area_max ? '' : ' ~ ' + r.area_max) + '\u2060㎡';
   const sameName = items => items.length === 2 && items[0].name === items[1].name;
   function labelFor(row, items) {
     if (!sameName(items)) return row.name;

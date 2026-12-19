@@ -104,6 +104,7 @@ module.exports = async function guestExplorer(browser) {
     await by('#compare').click();
     await by('table').waitFor();
     assert.match(await by('.summary').innerText(),/동천동 한빛.*2억원/);
+    assert.equal(await by('table td').first().evaluate(el=>getComputedStyle(el).textAlign),'right');
     assert.match(await by('#comparisonBody').innerText(),/기간에 계약한 중개거래/);
     assert.match(await by('table').innerText(),/대치동/);
     for (const width of [320,390,768,1366]) {
@@ -112,6 +113,12 @@ module.exports = async function guestExplorer(browser) {
     }
     await by('#back').click();
     await by('#explorer').waitFor();
+    await page.emulateMedia({forcedColors:'active'});
+    assert.equal(await by('#district').evaluate(el=>getComputedStyle(el).appearance),'auto');
+    await by('[data-area="59"]').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await by('[data-area="84"]:focus-visible').evaluate(el=>getComputedStyle(el).outlineOffset),'3px');
+    await page.emulateMedia({forcedColors:'none'});
     await page.goForward();
     await by('table').waitFor();
     await page.goBack();

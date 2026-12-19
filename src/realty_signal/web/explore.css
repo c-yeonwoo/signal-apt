@@ -110,6 +110,7 @@ input::placeholder {opacity:1;color:var(--dim)}
 .summary {margin:22px 0;padding:18px 20px;border-radius:12px;font-weight:650;font-size:1.0625rem;background:var(--weak);color:var(--hover)}
 table {width:100%;border-collapse:collapse;table-layout:fixed;text-align:left;margin:20px 0}
 th,td {padding:16px 12px;vertical-align:top;border-bottom:1px solid var(--line)}
+thead th[scope=col],td {text-align:right}
 tr th:first-child {width:22%;font-weight:500;color:var(--dim);padding-left:0}
 thead th {font-size:1rem}
 tbody tr:first-child td {font-size:1.125rem;color:var(--accent);font-weight:700}
@@ -175,3 +176,13 @@ footer a {color:inherit}
   .browse .heading .muted {font-size:.8125rem}
 }
 @media(prefers-reduced-motion:reduce) { .indicator::after {transition:none} }
+@media(forced-colors:active) {
+  .location select {appearance:auto;background-image:none;padding-right:4px}
+  .areas [aria-pressed=true] {border:2px solid Highlight;padding-block:7px}
+  .areas [aria-pressed=true]:focus-visible {outline:3px solid CanvasText;outline-offset:3px}
+  .row[aria-pressed=true] .indicator {outline:2px solid Highlight;outline-offset:-3px}
+  .row[aria-pressed=true] .indicator::after {border-color:ButtonText}
+  #chosen button::after {content:'×';background:none;line-height:1}
+  .price {stroke:CanvasText}
+  .volume,.point {fill:CanvasText}
+}
