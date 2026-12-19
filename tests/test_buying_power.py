@@ -13,6 +13,16 @@ def _p(**kw):
     return bp.Params(**base)
 
 
+def test_cash_shortfall_ignores_float_noise_but_keeps_one_won():
+    exact = bp.for_price(55_000, _p(capital=25_000, region="노원구", sido="서울",
+                                     first_time=True, income=11_000))
+    assert exact["가능"] and exact["부족"] == 0
+    params = dict(homes=2, region="노원구", sido="서울")
+    required = bp.cash_needed(55_000, _p(**params), 0)["합계"]
+    short = bp.for_price(55_000, _p(capital=required - .0001, **params))
+    assert not short["가능"] and short["부족"] == 1
+
+
 def test_ltv_cap_by_homes_and_first_time():
     # 지역 미지정 = 규제지역 보수 가정
     assert _p(homes=0).ltv_cap() == 0.40
