@@ -1685,7 +1685,7 @@
       <div class="signal-hero">
         <button id="sideOpenToggle" onclick="toggleSide()" title="지역 목록 열기" type="button" aria-controls="signalSide" aria-expanded="false">지역 찾기</button>
         <div class="signal-hero-title"><h2 id="sigbadge" tabindex="-1"></h2><p id="sigsub"></p></div>
-        <button class="chip signal-listings-link" id="toListingsBtn" onclick="focusListings(selected)" title="이 지역 매물 보기">이 지역 매물 ›</button>
+        <button class="chip signal-listings-link" id="toListingsBtn" onclick="openSignalListings()" title="이 지역 매물 보기">이 지역 매물 ›</button>
         <details class="signal-more"><summary>더 보기</summary><div class="signal-more-menu">
           <button type="button" onclick="this.closest('details').open=false;switchTab('mymap')">관심 지도</button>
           <button type="button" onclick="this.closest('details').open=false;openNbhd(selected)">동네 리포트</button>
@@ -3226,6 +3226,19 @@ function setDistrictSearch(row,area){
 function openDistrictSales(row,area){
   setDistrictSearch(row,area);
   openTypedList('매매');
+}
+function openSignalListings(){
+  const row=allSignals.find(r=>r.region===selected);
+  const prefix=({서울:'11',경기:'41',인천:'28'})[row?.group];
+  // A city aggregate can span several districts. Only a verified leaf can
+  // use the exact city/district query shared with the home screen.
+  if(prefix && /^kb:\d{5}00000$/.test(row.region_id||'') &&
+     row.region_id.startsWith('kb:'+prefix) && row.region_id.slice(5,8)!=='000' &&
+     !allSignals.some(r=>r.group===row.group && r.region?.startsWith(row.region+' '))){
+    openDistrictSales(row,null);
+    return;
+  }
+  focusListings(selected);
 }
 function focusListings(region){
   saleDistrict=saleArea=null;

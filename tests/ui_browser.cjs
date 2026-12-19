@@ -1240,6 +1240,29 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       _laCache.clear();
     });
     assert.deepEqual(mapRequests,[['1',[['서울','중구'],['','중구']],'59'],['1',[['인천','중구']],null],['1',[],null]]);
+    await page.evaluate(()=>{
+      const before=allSignals, old=selected;
+      allSignals=[{region:'성남시',group:'경기',region_id:'kb:4113000000'},
+        {region:'성남시 수정구',group:'경기',region_id:'kb:4113100000'}];
+      selected='성남시 수정구';
+      document.getElementById('toListingsBtn').click();
+      allSignals=before;selected=old;
+    });
+    await page.waitForFunction(()=>!_laLoadingScope);
+    assert.deepEqual(mapRequests.at(-1),['1',[['경기','성남시 수정구'],['','성남시 수정구']],null]);
+    assert.match(await page.locator('#listingFocus').textContent(),/경기 성남시 수정구/);
+    await page.evaluate(()=>{
+      const before=allSignals, old=selected;
+      allSignals=[{region:'성남시',group:'경기',region_id:'kb:4113000000'},
+        {region:'성남시 수정구',group:'경기',region_id:'kb:4113100000'}];
+      selected='성남시';
+      document.getElementById('toListingsBtn').click();
+      allSignals=before;selected=old;
+    });
+    await page.waitForFunction(()=>!_laLoadingScope);
+    assert.deepEqual(mapRequests.at(-1),['1',[],null]);
+    assert.equal(await page.evaluate(()=>inFocus('성남시 수정구')),true);
+    await page.evaluate(()=>{_focusRegion=null; _laCache.clear();renderListingFocus();});
     await page.unroute('**/api/listings/all?*');
     await page.evaluate(()=>_laApplyResponse('일반매물',{
       listings:[],asof:'2026-09-28',meta:{private_access:true,general_refresh_failed:true}}));
