@@ -767,7 +767,8 @@ test('dense listing maps cluster nearby pins without breaking viewport filtering
     _boundsKey:()=> 'test-bounds',
     renderMsList(){},hideMapCta(){},L:{divIcon:o=>o,latLng:(...c)=>c,DomEvent:{stopPropagation(){}},
       marker:(coord,opts)=>({coord,opts,events:{},bindPopup(){return this;},on(name,fn){this.events[name]=fn;return this;},
-        getLatLng(){return coord;},openPopup(){this.opened=true;},getElement(){return null;}}),
+        getLatLng(){return coord;},addTo(map){map.addLayer(this);return this;},
+        openPopup(){this.opened=true;},getElement(){return null;}}),
       markerClusterGroup:options=>{const members=new Set();const cluster={members,options,
         addLayers:ms=>ms.forEach(m=>members.add(m)),addLayer:m=>members.add(m),removeLayer:m=>members.delete(m),
         hasLayer:m=>members.has(m),zoomToShowLayer:(m,cb)=>{assert(members.has(m));cb();}};
@@ -795,6 +796,21 @@ test('dense listing maps cluster nearby pins without breaking viewport filtering
   const icon=options.iconCreateFunction({getAllChildMarkers:()=>[...members]});
   assert.match(icon.html,/매물 82건/,'grouped pins count listings, not coordinates');
   assert.strictEqual(st.markers[0],st.markers[81]);
+
+  const selected=[], popup={};
+  ctx.selectMsRow=(mapId,i)=>selected.push([mapId,i]);
+  const shared=[{단지명:'극동1',잠재력:65},{단지명:'극동2',잠재력:60}]
+    .map(row=>({...row,map_source:'shared_address'}));
+  ctx.plotPins('rdCandMap',shared,{0:coords[0],1:coords[0]},{label:x=>x.단지명},{keepView:true});
+  assert.strictEqual(st.markers[0],st.markers[1]);
+  st.markers[0].events.popupopen({popup:{getElement:()=>popup}});
+  // Each selection can replace every button inside the same Leaflet popup.
+  const press=index=>popup.onclick({target:{closest:()=>({dataset:{listingI:String(index)}})}});
+  press(0);press(1);press(0);press(9);
+  assert.deepEqual(selected,[['rdCandMap',0],['rdCandMap',1],['rdCandMap',0]]);
+  st.markers={};
+  press(1);
+  assert.equal(selected.length,3);
 });
 
 test('general listing status distinguishes personal-only, source failure, and limited coverage', () => {
