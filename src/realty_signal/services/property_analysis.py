@@ -6,6 +6,7 @@ from datetime import datetime
 from math import isfinite
 import re
 
+from realty_signal import config
 from realty_signal.area import area_group
 from realty_signal.time_kst import KST
 from realty_signal.services import quote_check
@@ -22,7 +23,7 @@ def resolve(key: str, *, private_allowed: bool) -> dict:
     kind = key.split(":", 1)[0]
     if kind not in ANALYZABLE:
         raise ValueError("unsupported_listing_kind")
-    if kind in PRIVATE and not private_allowed:
+    if kind in config.restricted_listing_kinds() and not private_allowed:
         raise PermissionError("personal_listing")
     from realty_signal import api
     if kind in PRIVATE:

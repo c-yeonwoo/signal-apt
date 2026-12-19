@@ -174,7 +174,7 @@ def report_snapshot_save(request: Request, data: dict = Body(...)):
             or not isinstance(expected, str) or len(expected) != 64
             or any(ch not in "0123456789abcdef" for ch in expected)):
         raise HTTPException(422, "저장할 리포트를 확인해 주세요.")
-    if kind == "listing" and key.split(":", 1)[0] in snapshots.PRIVATE_KINDS and not deps.personal_listings_allowed(request):
+    if kind == "listing" and key.split(":", 1)[0] in snapshots.restricted_kinds() and not deps.personal_listings_allowed(request):
         raise HTTPException(403, "개인 매물 접근권이 필요합니다.")
     current = json.loads((region_report(key) if kind == "region" else
                           comparison_report(request, {"keys": keys}) if kind == "comparison" else
@@ -264,14 +264,14 @@ def explanation_request(request: Request, report_id: str, data: dict = Body(...)
         current = json.loads(region_report(key).body)
         private_source = False
     elif kind == "listing" and isinstance(key, str) and 1 <= len(key) <= 180 and ":" in key:
-        private_source = key.split(":", 1)[0] in snapshots.PRIVATE_LISTING_KINDS
+        private_source = key.split(":", 1)[0] in config.restricted_listing_kinds()
         if private_source and not deps.personal_listings_allowed(request):
             raise HTTPException(403, "개인 매물 접근권이 필요합니다.")
         current = json.loads(listing_report(request, key).body)
     elif (kind == "comparison" and isinstance(keys, list) and len(keys) in (2, 3)
           and len(set(str(item) for item in keys)) == len(keys)
           and all(isinstance(item, str) and 1 <= len(item) <= 180 and ":" in item for item in keys)):
-        private_source = any(item.split(":", 1)[0] in snapshots.PRIVATE_LISTING_KINDS for item in keys)
+        private_source = any(item.split(":", 1)[0] in config.restricted_listing_kinds() for item in keys)
         if private_source and not deps.personal_listings_allowed(request):
             raise HTTPException(403, "개인 매물 접근권이 필요합니다.")
         current = json.loads(comparison_report(request, {"keys": keys}).body)

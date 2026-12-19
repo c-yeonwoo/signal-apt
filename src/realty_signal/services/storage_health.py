@@ -47,7 +47,7 @@ def _pointer(c, identity, raw):
         if any(archived.get(k) != old[k] for k in ("items", "status", "schema_version", "observed_month")):
             return None
         del old["items"]
-        return json.dumps(dict(old, revision=digest)), row[0]
+        return json.dumps(dict(old, revision=digest)), digest, row[0]
     except (ValueError, KeyError, TypeError, AttributeError, zlib.error):
         return None
 
@@ -67,20 +67,23 @@ def maintain():
                     if len(identity) != 64:
                         continue
                     row = c.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
-                    if not row:
+                    if not row or not isinstance(row[0], str):
                         continue
                     match = _pointer(c, identity, row[0])
                     if not match:
                         continue
-                    pointer, payload = match
+                    pointer, digest, payload = match
+                    delta = len(row[0].encode()) - len(pointer.encode())
+                    if delta <= 0:
+                        continue
                     # Readers and refresh jobs can race this sweep. Check both copies
                     # in the same UPDATE, without holding a write lock during hashing.
                     with c:
                         changed = c.execute("""UPDATE kv SET v=? WHERE k=? AND v=? AND EXISTS
                             (SELECT 1 FROM source_revisions WHERE identity=? AND hash=? AND payload=?)""",
-                            (pointer, key, row[0], identity, json.loads(pointer)["revision"], payload)).rowcount
+                            (pointer, key, row[0], identity, digest, payload)).rowcount
                     if changed:
-                        saved += len(row[0].encode()) - len(pointer.encode())
+                        saved += delta
                         count += 1
                     if saved >= 12 * _MIB or count >= 64:
                         break

@@ -73,6 +73,11 @@ def personal_listing_allowed(email: str | None) -> bool:
     return bool(owner and email and email.strip().lower() == owner)
 
 
+def restricted_listing_kinds() -> frozenset[str]:
+    """The shared/manual auction file has no per-member ownership or publication grant."""
+    return frozenset(("일반매물", "급매", "찐매물", "경매") if is_prod() else ("일반매물", "급매", "찐매물"))
+
+
 def student_allowlist() -> set[str]:
     """수강생 이메일 화이트리스트(소문자). 있으면 초대 코드 없이도 가입 가능."""
     raw = os.environ.get("STUDENT_ALLOWLIST", "")

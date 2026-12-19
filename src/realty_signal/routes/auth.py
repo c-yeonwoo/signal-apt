@@ -117,12 +117,13 @@ def auth_me(request: Request):
         from realty_signal import mailer
 
         return JSONResponse({"auth": False, "signup": config.signup_mode(),
-                             "recovery": mailer.smtp_configured()}, status_code=401)
+                             "public_history": not config.is_prod(), "recovery": mailer.smtp_configured()}, status_code=401)
     profile = _client_profile(u["id"])
     return {"auth": True, "session_scope": auth.session_scope(token),
             "email": u["email"], "profile": profile,
             "onboarded": bool(profile),
             "private_access": config.personal_listing_allowed(u["email"]),
+            "auction_access": not config.is_prod() or config.personal_listing_allowed(u["email"]),
             "admin": (u["email"] or "").lower() in config.admin_whitelist(),
             "features": config.rollout_flags()}
 

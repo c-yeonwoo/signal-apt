@@ -28,7 +28,7 @@ log = logging.getLogger("realty_signal")
 
 # 인증 게이트: /api/* 는 세션 필수(아래 prefix·정확경로만 예외). 그 외(/, 정적)는 허용.
 _OPEN_PREFIXES = ("/api/auth/",)
-# 가입 전 공개 경로는 연구용 집계와 UI 버전뿐이다. 지역별·개인별 데이터는 절대 여기 넣지 않는다.
+# 운영에서는 연구 집계도 인증 후에만 제공한다.
 _OPEN_PATHS = ("/api/backtest", "/api/client-version")
 
 
@@ -491,7 +491,12 @@ async def _explanation_loop():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     import asyncio
+    from realty_signal.routes.market import startup
     config.load_env()
+    # Railway may probe "/" instead of "/startup". Do not accept either route
+    # or run background writers until the same local prerequisites pass.
+    if await asyncio.to_thread(startup) != {"started": True}:
+        raise RuntimeError("web assets or session storage unavailable")
     task = asyncio.create_task(_startup_bg())  # 수집·갱신은 백그라운드, 서버는 즉시 서빙
     inventory = asyncio.create_task(_deployment_checks())
     warm = asyncio.create_task(asyncio.to_thread(_warm_sale_model))
@@ -578,16 +583,20 @@ async def _auth_gate(request: Request, call_next):
           and request.headers["x-signal-session"] != auth.session_scope(request.cookies.get(auth.COOKIE))):
         # A still-open tab must never read or save as the next account on a shared browser.
         response = JSONResponse({"auth": False, "reason": "session_changed"}, status_code=401)
-    elif (p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES) and p not in _OPEN_PATHS
+    elif (p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES)
+          and (p not in _OPEN_PATHS or (p == "/api/backtest" and config.is_prod()))
           and not await run_in_threadpool(_uid, request)):
         response = JSONResponse({"error": "인증이 필요합니다.", "auth": False}, status_code=401)
+    elif (p.startswith("/api/auction/") and p != "/api/auction/buy-regions" and config.is_prod()
+          and not await run_in_threadpool(deps.personal_listings_allowed, request)):
+        response = JSONResponse({"error": "경매 원천은 지정된 계정에서만 확인할 수 있습니다."}, status_code=403)
     else:
         response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-    if p.startswith("/api/") and p not in _OPEN_PATHS:
+    if p.startswith("/api/") and p != "/api/client-version":
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -1102,7 +1111,7 @@ def _advisor_tool(name: str, args: dict, *, uid: int | None = None,
                             "호가": m.get("호가"), "시세갭": None,
                           "시그널": safe_signals.get(m.get("지역"), "HELD")
                           if _listing_region_matches_kb(m.get("지역"), m.get("시도"), m.get("지역코드")) else "HELD"} for m in cs]
-        if kind in ("경매", "전체"):
+        if kind in ("경매", "전체") and (private_allowed or not config.is_prod()):
             from realty_signal.auction import AUCTION_FILE
             try:
                 au = json.loads(AUCTION_FILE.read_text(encoding="utf-8")) if AUCTION_FILE.exists() else []
@@ -3838,7 +3847,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
     from realty_signal.services.signal_assessment import listing_reference
 
     if not include_private:
-        want = want - {"급매", "찐매물", "일반매물"}
+        want = want - config.restricted_listing_kinds()
     grade = {r: (v or {}).get("급지") for r, v in _regime().get("regions", {}).items()}
     try:
         assessed = md.assessed_signal_labels(today_kst().isoformat())
@@ -4244,6 +4253,8 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     scope = listing_cards.parse(params) if compact else None
     private_access = _personal_listings_allowed(request=request)
     requested_types = set(t for t in types.split(",") if t)
+    if not private_access:
+        requested_types -= config.restricted_listing_kinds()
     from realty_signal.services import listing_refresh
     listing_refresh.schedule(requested_types, private_allowed=private_access)
     if "경매" in requested_types:

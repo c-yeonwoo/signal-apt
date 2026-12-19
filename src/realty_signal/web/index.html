@@ -268,6 +268,10 @@
   @media(max-width:340px) { .auth-intro br { display:none; } }
   .auth-options { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-top:var(--space-md); gap:0 var(--space-sm); }
   .auth-action { padding:0; min-height:var(--touch); color:var(--accent); border:0; background:none; font:inherit; font-size:var(--type-small); cursor:pointer; }
+  #laComplexStart {padding:clamp(18px,4vw,36px);max-width:720px;margin:auto;line-height:1.55}
+  #laComplexStart p {margin:8px 0 20px;color:var(--dim)}
+  #laComplexStart .find-start {display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start}
+  #view-all.complex-only :is(.find-controls,.find-content) {display:none}
   .auth-history { width:100%; text-align:left; padding-top:var(--space-md); margin-top:var(--space-md); border-top:1px solid var(--line); color:var(--dim); }
   #authBtn { width:100%; min-height:48px; margin-top:var(--space-sm); font-size:var(--type-body); }
   #authErr { color:var(--danger); font-size:var(--type-small); }
@@ -1729,6 +1733,16 @@
 
 <!-- 통합 매물(전체) 탭 -->
 <div id="view-all" style="display:none">
+  <section id="laComplexStart" hidden aria-labelledby="laComplexTitle">
+    <h2 class="page-head" id="laComplexTitle">단지 실거래 찾기</h2>
+    <p id="laComplexPrompt"></p>
+    <div class="find-start">
+      <button class="btn primary" type="button" onclick="openComplexFind()">단지 검색</button>
+      <button class="btn" type="button" onclick="openCompare()">선택한 단지 비교</button>
+      <button class="btn" type="button" onclick="openTypedList('청약')">청약 공고</button>
+      <button class="btn" type="button" onclick="switchTab('redev')">정비사업</button>
+    </div>
+  </section>
   <div class="find-controls">
     <div class="page-intro">
       <h2 class="page-head">매물 찾기</h2>
@@ -3288,6 +3302,7 @@ function switchTab(t, fromHistory=false){
   // 그룹 alias — 상단 메인탭 클릭 시 그룹 기본 뷰로
   if(t==='market') t='signal'; else if(t==='listings') t='all'; else if(t==='find'||t==='mine') t='mymap'; else if(t==='criteria') t='mypage'; else if(t==='home') t='dashboard';
   if(!_ALLVIEWS.includes(t)) return;
+  if(_restrictedCatalog && ['auction','quicksale','general'].includes(t))t='all';
   const enteringSignal=t==='signal' && !document.body.classList.contains('tab-signal');
   if(t!=='signal' && document.getElementById('view-signal').classList.contains('picker-open')) closeSignalRegions(false);
   const grp=_groupOf(t);
@@ -3321,7 +3336,7 @@ const _TYPE_HASH={general:'일반매물', quicksale:'급매'};
 function routeFromHash(){
   let h; try{ h=decodeURIComponent(location.hash.slice(1)); }catch(e){ return false; }
   if(!h){ switchTab('dashboard', true); return true; }
-  if(h==='auction-paste'){ switchTab('auction'); openPasteFromClipboard(); return true; }
+  if(h==='auction-paste'){ switchTab('auction'); if(!_restrictedCatalog)openPasteFromClipboard(); return true; }
   if(_TYPE_HASH[h]){ openTypedList(_TYPE_HASH[h],true); return true; }
   if(_GONE[h]){ switchTab(_GONE[h], true); return true; }
   if(_ROUTES.includes(h)){ switchTab(h, true); return true; }
@@ -4227,7 +4242,7 @@ async function _loadWeekly(){
   const request=wrap.weeklyRequest=Symbol();
   wrap.innerHTML=_dashCard(_dashH('이번 주 변화')+'<div style="color:var(--dim);font-size:14px">지난주와 비교하는 중…</div>');
   let d; try{
-    const r=await fetch('/api/weekly-change');
+    const r=await readDuringDeploy('/api/weekly-change',()=>wrap.weeklyRequest===request);
     if(!r.ok) throw new Error('http '+r.status);
     d=await r.json();
     if(wrap.weeklyRequest!==request)return;
@@ -4370,7 +4385,7 @@ async function _loadIssues(){
   const wrap=document.getElementById('dashIssuesWrap'); if(!wrap) return;
   let d;
   try{
-    const res=await fetch('/api/weekly-issues');
+    const res=await readDuringDeploy('/api/weekly-issues');
     if(!res.ok)throw Error();
     d=await res.json();
     if(!Array.isArray(d?.items))throw Error();
@@ -5066,7 +5081,7 @@ let _redevInit=false;
 async function loadRedev(){
   if(!_redevInit){
     const sel=document.getElementById('rdRegion');
-    try{ const buy=await (await fetch('/api/auction/buy-regions')).json();
+    try{ const buy=await (await readDuringDeploy('/api/auction/buy-regions')).json();
       const regs = buy.length?buy.map(b=>b.region):[];
       (regs.length?regs:['강남구','노원구','송파구']).forEach(r=>{const o=document.createElement('option');o.value=r;o.textContent=r;sel.appendChild(o);});
     }catch(e){}
@@ -5259,7 +5274,7 @@ async function loadQuicksale(force=false){
   const sel=document.getElementById('qsRegion');
   if(sel.options.length<=1){
     try{
-      const buy=await (await fetch('/api/auction/buy-regions')).json();
+      const buy=await (await readDuringDeploy('/api/auction/buy-regions')).json();
       buy.forEach(b=>{const o=document.createElement('option');o.value=b.region;o.textContent=`${b.region} (${b.signal})`;sel.appendChild(o);});
     }catch(e){}
   }
@@ -5407,7 +5422,7 @@ function _laViewKey(types){
   return JSON.stringify([types,_focusRegion,saleDistrict,saleArea,_laBuyOnly,[..._mtGradeSet].sort(),_mtRegionChoice.laMtFilter,_laSort,
     _laPrice?.min,_laPrice?.max,_laPrice?.active,_laPrice?.unbounded,_laPrice?.mode,_laSaleFilter,document.getElementById('laShowPast')?.checked]);
 }
-let _laDisplayed=null, _canChooseSale=false, _laLoadingScope='';
+let _laDisplayed=null, _canChooseSale=false, _laLoadingScope='', _restrictedCatalog=false;
 function _laRequestScope(){
   const params=new URLSearchParams();
   // Keep unlabelled city rows for the existing district-code check. A city
@@ -5698,7 +5713,19 @@ function drawLaPrice(){
   document.getElementById('laPriceRange').textContent=range;
 }
 async function loadAllListings(){
-  _laInitSel(); renderListingFocus(); renderLaTypeChips(); renderMtFilter('laMtFilter', renderAllListings);
+  _laInitSel();
+  const complexOnly=_restrictedCatalog && [..._laSel].every(t=>_SALE_TYPES.includes(t)||t==='경매');
+  document.getElementById('view-all').classList.toggle('complex-only',complexOnly);
+  document.getElementById('laComplexStart').hidden=!complexOnly;
+  if(complexOnly){
+    ++_laRequestGen;
+    _laLoadingScope='';
+    const region=saleDistrict?_mtRegionLabel(saleDistrict):_focusRegion;
+    document.getElementById('laComplexPrompt').textContent=(region?region+'에서 ':'')+
+      '관심 단지를 찾아 같은 전용면적의 실거래 가격과 거래 건수를 비교해 보세요.';
+    return;
+  }
+  renderListingFocus(); renderLaTypeChips(); renderMtFilter('laMtFilter', renderAllListings);
   clearTimeout(_laPriceTimer);
   const types=[..._laSel].join(',')||'경매';
   const gen=++_laRequestGen;
@@ -5760,7 +5787,7 @@ async function retryGeneralFromAll(){
 function renderLaTypeChips(){
   const el=document.getElementById('laTypeChips'); if(!el) return;
   const selected=t=>t==='매매'?_SALE_TYPES.some(k=>_laSel.has(k)):_laSel.has(t);
-  el.innerHTML=_LA_TYPES.map(t=>
+  el.innerHTML=_LA_TYPES.filter(t=>!_restrictedCatalog||t!=='경매').map(t=>
     `<button type="button" class="chip${selected(t)?' on':''}" aria-pressed="${selected(t)}" data-t="${t}">${t}</button>`).join('');
   el.querySelectorAll('[data-t]').forEach(c=>c.onclick=()=>{ const t=c.dataset.t;
     const kinds=t==='매매'?_SALE_TYPES:[t], was=selected(t);
@@ -8796,6 +8823,9 @@ async function readDuringDeploy(url, stillCurrent=()=>true){
     try{
       response=await fetch(url,options);
       if(![502,503,504].includes(response.status))return response;
+      // Source failures and explicit backoff are handled by the caller, not deployment retries.
+      if(response.headers?.get('retry-after') ||
+         (response.status===503 && response.headers?.get('content-type')?.includes('application/json')))return response;
     }catch(e){
       if(e.name!=='TypeError')throw e;
       failure=e;
@@ -8986,7 +9016,7 @@ async function loadBacktest(){
   if(_btCache) return _btCache;
   _btErr=null;
   try{
-    const r=await fetch('/api/backtest');
+    const r=await readDuringDeploy('/api/backtest');
     if(!r.ok){ _btErr = r.status===401 ? '로그인이 필요합니다.' : `불러오지 못했습니다 (HTTP ${r.status})`; return null; }
     _btCache=await r.json();
     return _btCache;
@@ -10491,13 +10521,13 @@ async function refreshMarket(){
 
 async function loadAuction(){
   // BUY+ 지역 가이드
-  const hot = await (await fetch('/api/auction/buy-regions')).json();
+  const hot = await (await readDuringDeploy('/api/auction/buy-regions')).json();
   const safeHot=hot.filter(h=>['STRONG_BUY','BUY'].includes(safeMarketSignal(h.region)));
   document.getElementById('hotRegions').innerHTML = safeHot.length
     ? safeHot.map(h=>`<span class="badge ${safeMarketSignal(h.region)}" style="cursor:pointer" onclick="prefillRegion('${h.region}')">${h.region}</span>`).join('')
     : '<span style="color:var(--dim)">판정 확인된 BUY+ 지역 없음</span>';
 
-  const res = await (await fetch('/api/auction/listings')).json();
+  const res = await (await readDuringDeploy('/api/auction/listings')).json();
   renderAuction(res.listings);
 }
 function prefillRegion(r){ switchTab('auction'); openAdd(); document.getElementById('f_region').value = r; }
@@ -10974,6 +11004,7 @@ function _sessionNotice(){
 }
 function _bindSession(me){
   _tabScope=me.session_scope||'';
+  _restrictedCatalog=me.auction_access===false;
   _pruneComparisons(_tabScope);
 }
 const _nativeFetch=window.fetch.bind(window);
@@ -10992,12 +11023,18 @@ window.fetch=async function(input,init){
 window.addEventListener('storage',e=>{
   if(e.key==='apt-session-change' && _tabScope)_endTabSession();
 });
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||!_tabScope||_leavingSession)return;
+  // Also handles a suspended tab or a browser that blocks storage events.
+  fetch('/api/auth/me',{cache:'no-store'}).catch(()=>{});
+});
 window.addEventListener('pagehide',e=>{
   if(e.persisted&&_tabScope)document.documentElement.style.visibility='hidden';
 });
 window.addEventListener('pageshow',e=>{if(e.persisted&&_tabScope)location.reload();});
 function _setAuthOptions(options){
   _signupMode=options.signup||'invite';
+  document.querySelector('.auth-history').hidden=options.public_history===false;
   _recoveryEnabled=options.recovery!==false;
   const toggle=document.getElementById('authToggle'),hint=document.getElementById('authCohortHint');
   toggle.style.display=_signupMode==='closed'?'none':'inline';
@@ -11107,8 +11144,14 @@ async function authSubmit(){
     body.accept_tos=true;
     body.invite_code=(document.getElementById('authInvite').value||'').trim();
   }
-  const r = await fetch('/api/auth/'+_authMode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const d = await r.json();
+  let d;
+  try{
+    const r=await fetch('/api/auth/'+_authMode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    d=await r.json();
+  }catch{
+    document.getElementById('authErr').textContent='요청 결과를 확인하지 못했습니다. 잠시 후 로그인 상태를 다시 확인해 주세요.';
+    return;
+  }
   if(!d.ok){ document.getElementById('authErr').textContent=d.error||'실패'; return; }
   const signup = _authMode==='signup';
   let me;
@@ -11529,7 +11572,7 @@ function saveMyPage(){
 let _alerts={}, _alertLoad=0;
 async function loadAlerts(){
   try{
-    const response=await fetch('/api/alerts');
+    const response=await readDuringDeploy('/api/alerts');
     if(!response.ok) return null;
     const data=await response.json();
     if(!data?.prefs || !Array.isArray(data.region_events) || !Array.isArray(data.watch_events)) return null;
@@ -11963,7 +12006,7 @@ function _syncWatchButtons(){
   });
 }
 async function loadWatchKeys(){
-  try{ const r=await fetch('/api/listing-watch'); if(!r.ok) return;
+  try{ const r=await readDuringDeploy('/api/listing-watch'); if(!r.ok) return;
     const d=await r.json(); _watchKeys=new Set((d.items||[]).map(x=>x.key));
     _syncWatchButtons();
     if(document.body.classList.contains('tab-presale')&&document.getElementById('psSavedOnly').checked)renderPresale();
@@ -12033,7 +12076,7 @@ function openWatchItem(btn){
 async function loadListingWatch(){
   const status=document.getElementById('watchStatus'), body=document.getElementById('watchList');
   status.textContent='찜한 후보 확인 중…';
-  try{ const r=await fetch('/api/listing-watch'); if(!r.ok) throw new Error();
+  try{ const r=await readDuringDeploy('/api/listing-watch'); if(!r.ok) throw new Error();
     _watchItems=(await r.json()).items||[]; }
   catch(e){ status.textContent='찜한 후보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'; return; }
   _watchKeys=new Set(_watchItems.map(x=>x.key));
@@ -12251,7 +12294,10 @@ async function startApp(needOnboard){
   setupAuctionBookmarklet();
 }
 (async function init(){
-  if(location.hash.startsWith('#reset=')){ showAuthGate(); maybeOpenResetFromUrl(); return; }
+  if(location.hash.startsWith('#reset=')){
+    _setAuthOptions({signup:'closed',recovery:false,public_history:false});
+    showAuthGate(); maybeOpenResetFromUrl(); return;
+  }
   try{
     const r = await readDuringDeploy('/api/auth/me');
     if(r.status===401 || r.status===403){

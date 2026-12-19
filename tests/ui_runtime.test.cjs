@@ -340,6 +340,7 @@ test('home weekly brief shows at most three verified region changes before the d
     _sigMoveRow:s=>`[${s.region}]`,_holdBlock:()=>'',_dashMore:(title,content)=>`<details>${title}${content}</details>`,
     _renderComeback:()=>{},_ackWhenVisible:()=>{},_moverRow:()=>'',esc:value=>String(value)});
   vm.runInContext(extract('function weeklyObservationCurrent(d){','function _staleBanner(d){'),ctx);
+  ctx.readDuringDeploy=ctx.fetch;
   vm.runInContext(extract('async function _loadWeekly(){', '// ===== 다음 할 일'),ctx);
   await ctx._loadWeekly();
   const [first,rest]=wrap.innerHTML.split('<details>');
@@ -849,6 +850,14 @@ test('only transient read errors retry with bounded backoff while the same view 
     fetch:async()=>{calls++;return {status};},
   });
   vm.runInContext(extract('async function readDuringDeploy(', 'async function checkClientVersion('),ctx);
+  const originalFetch=ctx.fetch;
+  for(const [code,headers] of [[503,{'content-type':'application/json'}],[502,{'retry-after':'30'}]]){
+    calls=0;
+    ctx.fetch=async()=>{calls++;return {status:code,headers:{get:k=>headers[k]}};};
+    assert.equal((await ctx.readDuringDeploy('/api/client-version')).status,code);
+    assert.equal(calls,1);
+  }
+  ctx.fetch=originalFetch;
   for (status of [200,400,401,403,404,429,500,502,503,504]){
     calls=0;
     await ctx.readDuringDeploy('/api/client-version',()=>current);
@@ -959,6 +968,7 @@ test('stale weekly observations do not appear as this week signal changes', asyn
     esc:x=>String(x),
   });
   vm.runInContext(extract('function weeklyObservationCurrent(d){', 'function _moverRow(m){'),ctx);
+  ctx.readDuringDeploy=ctx.fetch;
   vm.runInContext(extract('async function _loadWeekly(){', '// ===== 다음 할 일'),ctx);
   await ctx._loadWeekly();
   assert.match(wrap.innerHTML,/주간 변화 확인 보류/);
@@ -1070,6 +1080,7 @@ test('raw weekly BUY is historical when current safety assessment is held', asyn
     _sigMoveRow:()=>'<div>과거 계산 비교 · 현재 판정 확인 필요</div>',
   });
   vm.runInContext(extract('function weeklyObservationCurrent(d){','function _moverRow(m){'),ctx);
+  ctx.readDuringDeploy=ctx.fetch;
   vm.runInContext(extract('async function _loadWeekly(){','// ===== 다음 할 일'),ctx);
   await ctx._loadWeekly();
   assert.match(wrap.innerHTML,/현재 등급 변화 확인 필요/);
@@ -1555,6 +1566,7 @@ test('weekly issue timestamps and article count agree with the expanded list', a
   const ctx = vm.createContext({Date:{now:()=>now,parse:Date.parse},document:{getElementById:()=>wrap},
     _dashCard:s=>s,_dashH:s=>s,_dashMore:(name,html)=>html,esc:String,
     fetch:async()=>({ok:true,json:async()=>({days:7,items})})});
+  ctx.readDuringDeploy=ctx.fetch;
   vm.runInContext(extract('function _ago(pubdate)', '// ===== 매수력 확정서'),ctx);
   await ctx._loadIssues();
   assert.equal((wrap.innerHTML.match(/<a /g)||[]).length,12);

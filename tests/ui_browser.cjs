@@ -528,7 +528,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       const endpoint=new URL(route.request().url()).pathname;
       if(endpoint==='/api/auth/me')return route.fulfill(account?{json:{
         email:account+'@synthetic.test',session_scope:account,profile:{cohort:'student'},
-        admin:false,private_access:false,features:{}}}:{status:401,json:{auth:false,signup:'closed',recovery:false}});
+        admin:false,private_access:false,auction_access:false,features:{}}}:{status:401,json:{auth:false,signup:'closed',public_history:false,recovery:false}});
       if(endpoint==='/api/meta')return route.fulfill({json:{last_date:'2026-12-14',zones:{jeonse_supply:[]}}});
       if(endpoint==='/api/signals')return route.fulfill({json:[]});
       if(endpoint==='/api/auth/logout'||endpoint==='/api/account/logout-all'){
@@ -554,6 +554,13 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       JSON.stringify(sessionStorage).includes('@synthetic.test')]),[1,['급매:one'],null,false]);
     await Promise.all([page.waitForEvent('load'),page.evaluate(()=>logout())]);
     await waitForAccount('second');
+    const priorMaps=calls.filter(path=>path==='/api/listings/all').length;
+    await page.evaluate(()=>switchTab('all'));
+    await page.locator('#laComplexStart').getByRole('button',{name:'단지 검색'}).click();
+    await page.locator('#cxFindDlg[open]').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#laTypeChips').isVisible(),false);
+    assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorMaps);
     assert.equal(seenScope,'first');
     assert.deepEqual(await page.evaluate(()=>[cmpList(),_listingCompareKeys(),document.getElementById('mmTray').textContent.includes('첫 계정')]),
       [[],[],false]);
@@ -564,6 +571,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(seenScope,'second');
     assert.equal(await page.locator('#authToggle').isVisible(),false);
     assert.equal(await page.locator('#authForgot').isVisible(),false);
+    assert.equal(await page.locator('.auth-history').isVisible(),false);
     assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('apt-compare:'))),false);
     await page.unroute('**/api/**',sessionRoutes);
     calls.length=0; homeInputs.length=0; eventPayloads.length=0;

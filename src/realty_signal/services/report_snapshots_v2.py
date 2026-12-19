@@ -12,11 +12,16 @@ import json
 import time
 from hashlib import sha256
 
-from realty_signal import db
+from realty_signal import config, db
 
+PAGE_SIZE = 50
 PRIVATE_LISTING_KINDS = frozenset({"일반매물", "급매", "찐매물"})
 PRIVATE_KINDS = PRIVATE_LISTING_KINDS | {"비교:개인"}
-PAGE_SIZE = 50
+
+
+def restricted_kinds():
+    # Old comparison rows can contain auction reports without a per-item policy tag.
+    return PRIVATE_KINDS | {"경매", "비교"} if config.is_prod() else PRIVATE_KINDS
 
 
 def _scope(uid: int, key: str | None, private_allowed: bool) -> str:
@@ -53,7 +58,7 @@ def save(uid: int, report: dict) -> dict:
         listings = [item.get("listing") or {} for item in report.get("items") or []]
         keys = [listing["key"] for listing in listings]
         key = "comparison:" + sha256(json.dumps(keys, ensure_ascii=False).encode()).hexdigest()
-        kind = "비교:개인" if any(listing.get("kind") in PRIVATE_LISTING_KINDS for listing in listings) else "비교"
+        kind = "비교:개인" if any(listing.get("kind") in config.restricted_listing_kinds() for listing in listings) else "비교"
     else:
         key, kind = subject["key"], subject["kind"]
     report_id = report["report_id"]
@@ -88,8 +93,9 @@ def list_page(uid: int, *, key: str | None = None, private_allowed: bool,
             sql += " AND subject_key=?"
             args.append(key)
         if not private_allowed:
-            sql += " AND kind NOT IN (" + ",".join("?" for _ in PRIVATE_KINDS) + ")"
-            args.extend(sorted(PRIVATE_KINDS))
+            hidden = sorted(restricted_kinds())
+            sql += " AND kind NOT IN (" + ",".join("?" for _ in hidden) + ")"
+            args.extend(hidden)
         if position:
             sql += " AND (saved_at<? OR (saved_at=? AND report_id<?))"
             args.extend([position[0], position[0], position[1]])
@@ -125,7 +131,7 @@ def get(uid: int, report_id: str, *, private_allowed: bool) -> dict | None:
                         "WHERE uid=? AND report_id=?", (uid, report_id)).fetchone()
     finally:
         c.close()
-    if row is None or row[0] in PRIVATE_KINDS and not private_allowed:
+    if row is None or row[0] in restricted_kinds() and not private_allowed:
         return None
     return {"report": json.loads(row[1]), "saved_at": row[2]}
 

@@ -43,11 +43,11 @@ def test_public_gate_matches_configuration_without_disclosing_identities(monkeyp
     assert not config.personal_listing_allowed("admin@example.test")
     response = client.get("/api/auth/me")
     assert response.status_code == 401
-    assert response.json() == {"auth": False, "signup": "closed", "recovery": False}
+    assert response.json() == {"auth": False, "signup": "closed", "public_history": False, "recovery": False}
     monkeypatch.setenv("INVITE_CODES", "invite-one")
     monkeypatch.setenv("SMTP_HOST", "smtp.test")
     monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
-    assert client.get("/api/auth/me").json() == {"auth": False, "signup": "invite", "recovery": True}
+    assert client.get("/api/auth/me").json() == {"auth": False, "signup": "invite", "public_history": False, "recovery": True}
     monkeypatch.setenv("SIGNUP_OPEN", "1")
     assert client.get("/api/auth/me").json()["signup"] == "open"
 
@@ -304,3 +304,43 @@ def test_release_inventory_is_aggregate_only(monkeypatch, caplog):
     api._release_inventory()
     assert "region audit asof=" in caplog.text and "issued audit asof=" in caplog.text
     assert "private" not in caplog.text
+
+
+def test_production_inventory_permissions_across_routes_and_saved_data(monkeypatch):
+    from realty_signal import briefing
+    from realty_signal.services import listing_refresh, report_snapshots_v2, property_analysis
+
+    monkeypatch.setenv("APP_ENV", "prod")
+    monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "owner@example.test")
+    monkeypatch.setenv("ADMIN_EMAILS", "other@example.test")
+    client = TestClient(api.app, base_url="https://service.test")
+    assert client.get("/api/backtest").status_code == 401
+    uid = db.user_create("other@example.test", "hash")
+    db.session_create("member", uid)
+    client.cookies.set(auth.COOKIE, "member")
+    assert client.get("/api/auth/me").json()["auction_access"] is False
+    for path in ("/api/auction/listings", "/api/auction/calc/example", "/api/auction/plan/example",
+                 "/api/auction/rights/example", "/api/listing-analysis?key=경매:old"):
+        assert client.get(path).status_code == 403, path
+    assert client.post("/api/auction/scenario/test", json={}).status_code == 403
+    assert client.post("/api/listing-watch", json={"key":"경매:old"}).status_code == 403
+    assert briefing._personal_auction_alerts(uid) == []
+    with pytest.raises(PermissionError):
+        property_analysis.resolve("경매:old", private_allowed=False)
+    db.listing_watch_add(uid, {"key":"경매:old", "유형":"경매", "단지명":"저장된 단지"})
+    assert client.get("/api/listing-watch").json()["items"] == []
+    report_snapshots_v2.save(uid, {"type":"listing", "subject":{"kind":"경매", "key":"경매:old"},
+                                   "report_id":"saved"})
+    assert report_snapshots_v2.list_for(uid, private_allowed=False) == []
+    assert report_snapshots_v2.get(uid, "saved", private_allowed=False) is None
+    assert report_snapshots_v2.get(uid, "saved", private_allowed=True) is not None
+    def inventory(types, allowed):
+        assert not allowed and types == {"청약"}
+        return [], 0
+    monkeypatch.setattr(api, "_assembled_listings", inventory)
+    monkeypatch.setattr(listing_refresh, "schedule", lambda *a, **kw: None)
+    data = client.get("/api/listings/all?compact=1&view=card&types=경매,급매,청약,일반매물,찐매물")
+    assert data.status_code == 200 and data.json()["meta"]["private_access"] is False
+    monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "other@example.test")
+    assert client.get("/api/auth/me").json()["auction_access"] is True
+    assert client.get("/api/auction/calc/non-existent").status_code == 404

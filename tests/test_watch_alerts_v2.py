@@ -205,3 +205,18 @@ def test_alert_api_includes_and_marks_in_app_watch_events(monkeypatch):
     assert result["watch_events"][0]["kind"] == "listing_price"
     assert routes.alerts_seen(None) == {"ok": True}
     assert routes.alerts(None)["unread"] == 0
+
+
+def test_legacy_auction_notifications_hidden_after_production_access_changes(monkeypatch):
+    from realty_signal import config
+    db.listing_watch_add(7, {**_row("경매:a"), "유형": "경매"})
+    saved = [{"key": "경매:a", "kind": "경매", "name": "기준단지",
+              "region": "노원구", "saved_price": 50_000}]
+    first = {**_row("경매:a"), "유형": "경매"}
+    second = {**_row("경매:b"), "유형": "경매"}
+    assert alerts.materialize(7, saved, [first], private_allowed=True) == 0
+    assert alerts.materialize(7, saved, [first, second], private_allowed=True) == 1
+    monkeypatch.setattr(config, "is_prod", lambda: True)
+    assert alerts.list_events(7, private_allowed=False)["items"] == []
+    assert alerts.mark_seen(7, private_allowed=False) == 0
+    assert alerts.list_events(7, private_allowed=True)["unread"] == 1

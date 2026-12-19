@@ -11,7 +11,7 @@ import sqlite3
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from realty_signal import db, store
+from realty_signal import config, db, store
 from realty_signal.routes import deps
 from realty_signal.services import market_data as md
 from realty_signal.time_kst import today_kst
@@ -214,7 +214,8 @@ def freshness(request: Request):
     cert = getattr(app_api, "CERTIFIED_FILE", store.CACHE_DIR / "certified.json")
     hanbang = getattr(app_api, "HANBANG_FILE", store.CACHE_DIR / "hanbang_general.json")
     from realty_signal.ingest.external import hank_snapshot
-    auction = hank_snapshot()
+    private = deps.personal_listings_allowed(request)
+    auction = hank_snapshot() if private or not config.is_prod() else {}
     zones = db.kv_get("health:redev_zones") or {}
     candidates = db.kv_get("health:redev_candidates", max_age=7200) or {}
     sources = [
@@ -262,9 +263,11 @@ def freshness(request: Request):
          "cycle": "KB 갱신 시 자동", "note": "공공 거래량비만 반영한 참고 프록시. 시그널·개인 외부 매물 제외."},
     ]
     from realty_signal.ingest import pipeline
-    private = deps.personal_listings_allowed(request)
     if not private:
-        sources = [source for source in sources if source["key"] not in {"quicksale", "certified", "hanbang"}]
+        restricted = {"quicksale", "certified", "hanbang"}
+        if config.is_prod():
+            restricted.add("auction")
+        sources = [source for source in sources if source["key"] not in restricted]
     else:
         private_paths = {"quicksale": qs, "certified": cert, "hanbang": hanbang}
         for source in sources:
@@ -712,7 +715,8 @@ def listing_watch_get(request: Request):
     private_allowed = deps.personal_listings_allowed(request)
     saved = db.listing_watch_list(uid)
     if not private_allowed:
-        saved = [row for row in saved if row["kind"] not in watch.PRIVATE]
+        restricted = config.restricted_listing_kinds()
+        saved = [row for row in saved if row["kind"] not in restricted]
     targets = db.listing_watch_price_targets(uid)
     for row in saved:
         if row["kind"] in watch.PRIVATE:
@@ -781,7 +785,7 @@ def listing_watch_add(request: Request, data: dict = Body(...)):
     kind = key.split(":", 1)[0]
     if kind not in watch.WATCHABLE:
         raise HTTPException(422, "이 유형은 매물 찜을 지원하지 않습니다.")
-    if kind in watch.PRIVATE and not deps.personal_listings_allowed(request):
+    if kind in config.restricted_listing_kinds() and not deps.personal_listings_allowed(request):
         raise HTTPException(403, "개인용 외부 매물은 소유 계정에서만 저장할 수 있습니다.")
     current = app_api._build_listings({kind}, include_private=deps.personal_listings_allowed(request))
     if kind in watch.PRIVATE:
