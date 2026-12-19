@@ -4048,14 +4048,22 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
           toggle.hidden,toggle.getAttribute('aria-pressed'),_ms.laMap._vpLocked];
         toggle.hidden=false;
         await mapSplit('laList','laMap',[...items,{...items[0],map_point:[37.429,126.987]}],opt);
-        return {empty,restored:!panel.classList.contains('list-only'),coords:_ms.laMap.coords,
-          hint:document.querySelector('#laList .ms-viewport-hint').textContent};
+        const coords=_ms.laMap.coords;
+        const hint=document.querySelector('#laList .ms-viewport-hint').textContent;
+        const shared={...items[0],동:'부림동',map_point:[37.429,126.987],map_source:'shared_address'};
+        await mapSplit('laList','laMap',[...items,shared,{...shared,단지명:'두번째 단지'}],opt);
+        return {empty,restored:!panel.classList.contains('list-only'),coords,hint,
+          sharedHint:document.querySelector('#laList .ms-viewport-hint').textContent,
+          sharedLabel:opt.label(shared),sharedAddress:opt.summary(shared).sub};
       }finally{plotPins=original.plotPins;window.L=original.L;_ms.laMap=before;}
     });
     assert.deepEqual(mapModes.empty,[true,false,true,'false',false]);
     assert.equal(mapModes.restored,true);
     assert.deepEqual(mapModes.coords,{'1':[37.429,126.987]});
     assert.match(mapModes.hint,/지도 1곳 · 위치 미확인 1곳/);
+    assert.match(mapModes.sharedHint,/위치 확인 2개 · 지도 1곳 · 위치 미확인 1곳/);
+    assert.match(mapModes.sharedLabel,/공통 주소/);
+    assert.match(mapModes.sharedAddress,/부림동/);
     await page.locator('[data-rtab=calc]').click();
     await page.locator('#rdCalc button').click();
     await page.locator('#rvResult').getByText('예상 차익 2억원').waitFor({timeout:3000});

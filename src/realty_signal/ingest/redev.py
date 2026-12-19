@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 from http.client import HTTPException
 
 from realty_signal.auction import _norm
+from realty_signal.ingest.redev_location import site_key
 from realty_signal.time_kst import today_kst, transaction_months
 
 _UPIS = "http://openapi.seoul.go.kr:8088"
@@ -118,9 +119,13 @@ def _trade_complexes(lawd5: str, key: str, months: int = 6, *, background=False)
             if not nn or area <= 0 or amt <= 0:
                 continue
             identity = (nn, it.findtext("aptSeq") or (it.findtext("umdCd"), it.findtext("bonbun"), it.findtext("bubun")))
-            e = agg.setdefault(identity, {"name": nm, "prices": [], "by": by,
+            site = site_key(lawd5, it.findtext("aptSeq"), it.findtext("umdCd"),
+                            it.findtext("bonbun"), it.findtext("bubun"))
+            e = agg.setdefault(identity, {"name": nm, "prices": [], "by": by, "_site": site,
                                     "jibun": (it.findtext("umdCd") or "", it.findtext("bonbun") or "",
                                               it.findtext("bubun") or "")})
+            if e["_site"] != site:
+                e["_site"] = None
             e["prices"].append(amt / (area / _PYEONG))
             if by:
                 e["by"] = by
@@ -128,7 +133,7 @@ def _trade_complexes(lawd5: str, key: str, months: int = 6, *, background=False)
         raise SourceUnavailable("no_usable_trades")
     if window != transaction_months(months):
         raise SourceUnavailable("month_changed")
-    return [{"단지명": e["name"], "연식": e["by"],
+    return [{"단지명": e["name"], "연식": e["by"], "_site": e["_site"],
              "평단가": round(sum(e["prices"]) / len(e["prices"])), "지번": e["jibun"]}
             for e in agg.values() if e["prices"]]
 
@@ -167,7 +172,7 @@ def rebuild_candidates(lawd5: str, key: str, min_age: int = 28, *, background=Fa
         vlrat = b["용적률"] if b else None
         hh = b["세대수"] if b else None
         sc = _score(year - r["연식"], vlrat, hh, r["평단가"], region_med)
-        out.append({"단지명": r["단지명"], "연식": r["연식"], "연식년": year - r["연식"],
+        out.append({"단지명": r["단지명"], "_site": r.get("_site"), "연식": r["연식"], "연식년": year - r["연식"],
                     "평단가": r["평단가"], "용적률": vlrat, "세대수": hh, **sc})
     out.sort(key=lambda x: x["잠재력"], reverse=True)
     return out
