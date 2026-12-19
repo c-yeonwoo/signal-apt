@@ -68,6 +68,7 @@ def test_source_failure_retains_last_good_and_valid_empty_replaces_it(monkeypatc
     row = {"관리번호": "77", "공고번호": "11", "단지명": "단지", "시군구": "노원구", "시도": "서울",
            "청약접수시작": "2026-12-30", "청약접수마감": "2026-12-31"}
     monkeypatch.setattr(applyhome, "_KEY", "")
+    fetch = applyhome.fetch_pblanc
     monkeypatch.setattr(applyhome, "fetch_pblanc", lambda *_: [row])
     api._presale.cache_clear()
     try:
@@ -75,7 +76,16 @@ def test_source_failure_retains_last_good_and_valid_empty_replaces_it(monkeypatc
         monkeypatch.setattr(applyhome, "fetch_pblanc", lambda *_: (_ for _ in ()).throw(ValueError("missing page")))
         api._presale.cache_clear()
         assert api._presale()[0]["stale"] is True and not db.kv_get("presale_fetch_status")["ok"]
-        monkeypatch.setattr(applyhome, "fetch_pblanc", lambda *_: [])
+        monkeypatch.setattr(applyhome, "fetch_pblanc", fetch)
+        response = {"data": [], "totalCount": 0, "matchCount": 0, "currentCount": 0}
+        monkeypatch.setattr(applyhome, "_get", lambda *_: response)
+        api._presale.cache_clear()
+        assert api._presale()[0]["stale"] is True
+        assert not db.kv_get("presale_fetch_status")["ok"]
+        assert db.kv_get("presale_snapshot_v2")["items"][0]["key"] == "청약:77:11"
+        assert applyhome.fetch_pblanc("2026-01-01", "Remndr") == []
+        assert applyhome.fetch_pblanc("2026-01-01", "OPT") == []
+        response["totalCount"] = 3000  # No match for this date range, source intact.
         api._presale.cache_clear()
         assert api._presale() == [] and db.kv_get("presale_fetch_status")["ok"]
         assert db.kv_get("presale_snapshot_v2")["items"] == []

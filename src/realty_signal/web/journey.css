@@ -739,8 +739,11 @@ body > header .tab:not(.on):hover { color:var(--accent); }
   font-weight:700; box-shadow:0 1px 4px #17243d14; }
 #view-presale #psDays button { min-height:var(--touch); font-variant-numeric:tabular-nums; }
 #view-presale .ps-month-nav .btn { min-width:var(--touch); }
-#psCalendar #psAgenda { background:var(--bg); padding:16px; border-radius:var(--r-lg); border:1px solid var(--line); }
-#psAgenda h3 { font-size:18px; line-height:1.45; }
+#psSource.ps-warning { background:var(--panel); border:1px solid var(--line); border-radius:var(--r-sm);
+  padding:16px; color:var(--txt); line-height:1.6; }
+#psCalendar #psAgenda { background:var(--panel); padding:16px; border-radius:var(--r-lg); border:1px solid var(--line); }
+#psAgenda h3 { font-size:18px; line-height:1.45; color:var(--ink-blue); background:var(--accent-weak);
+  margin:-16px -16px 0; padding:14px 16px; border-radius:var(--r-lg) var(--r-lg) 0 0; border-bottom:1px solid var(--line); }
 #psAgenda > p { margin:12px 0; line-height:1.6; }
 #psAgenda article { padding:16px 0; border-bottom:1px solid var(--line); }
 #psAgenda article:last-child { padding-bottom:0; border-bottom:0; }
