@@ -151,8 +151,8 @@ def lookup(requests):
     return out
 
 
-def refresh(codes, key, domain, district_at, *, public_key=None):
-    """Hourly job only. Seeded locations work even without network access."""
+def unlocated(codes):
+    from realty_signal.ingest import redev_sync
     snapshots = db.kv_get_many(["redev_cand:" + region for region in codes], max_age=30 * _DAY)
     candidates = set()
     local = 0
@@ -168,7 +168,20 @@ def refresh(codes, key, domain, district_at, *, public_key=None):
             elif not method:
                 item = identity(row, code, dong)
                 if item:
-                    candidates.add((item, redev_addresses.identity(item, row.get("_road"))))
+                    candidates.add((item, redev_addresses.identity(item, row.get("_road")), redev_sync.task(row, item)))
+    return candidates, local
+
+
+def refresh(codes, key, domain, district_at, *, public_key=None):
+    """Hourly job only. Seeded locations work even without network access."""
+    from contextlib import closing
+    from realty_signal.ingest import redev_sync
+    with closing(db.conn()) as conn, conn:
+        conn.execute("DELETE FROM kv WHERE k GLOB ? AND ts<?",
+                     (redev_sync.PREFIX + "*", int(time.time()) - 90 * _DAY))
+    sources, local = unlocated(codes)
+    collected = redev_sync.lookup({job for _, _, job in sources if job}, district_at)
+    candidates = {(item, addr) for item, addr, job in sources if job not in collected}
     resolved = lookup({item for item, _ in candidates})
     resolved = {item: point for item, point in resolved.items() if district_at(*point) == item[0][:5]}
     candidates = {(item, addr) for item, addr in candidates if item not in resolved}
@@ -182,7 +195,8 @@ def refresh(codes, key, domain, district_at, *, public_key=None):
     recent = db.kv_get_many([_CACHE + p for p, _ in pending], max_age=7 * _DAY)
     todo = sorted((p, d) for p, d in pending if _CACHE + p not in recent)
     state = {"status": "ok", "pending": len(pending), "checked": 0, "added": 0,
-             "indexed_sites": local, "known_parcels": len(resolved), "addresses": status}
+             "indexed_sites": local, "known_parcels": len(resolved), "addresses": status,
+             "geometry": {"known": len(collected), "last_check": db.kv_ts(redev_sync.HEALTH)}}
     if not key:
         state["status"] = "no_key"
         return state

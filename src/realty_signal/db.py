@@ -159,8 +159,24 @@ SESSION_IDLE_AGE = 7 * 86400
 _SESSION_TOUCH = 300
 
 
+def use_existing_cache() -> None:
+    """Standalone cache workers must not create a DB or run any application migrations."""
+    global _existing_cache
+    existing = sqlite3.connect(DB.resolve().as_uri() + "?mode=rw", uri=True)
+    try:
+        existing.execute("SELECT k,v,ts FROM kv LIMIT 0")
+    finally:
+        existing.close()
+    _existing_cache = True
+
+
+_existing_cache = False
+
+
 def conn() -> sqlite3.Connection:
     global _schema_db
+    if _existing_cache:
+        return sqlite3.connect(DB.resolve().as_uri() + "?mode=rw", uri=True, timeout=10)
     DB.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB, timeout=10)
     try:
