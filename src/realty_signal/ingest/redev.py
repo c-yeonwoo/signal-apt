@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from http.client import HTTPException
 
 from realty_signal.auction import _norm
-from realty_signal.ingest.redev_location import site_key
+from realty_signal.ingest.redev_location import road_key, site_key
 from realty_signal.ingest.redev_parcels import parcel
 from realty_signal.time_kst import today_kst, transaction_months
 
@@ -23,6 +23,7 @@ _UPIS = "http://openapi.seoul.go.kr:8088"
 _RTMS = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
 _HDR = {"User-Agent": "Mozilla/5.0", "Accept": "*/*"}
 _PYEONG = 3.3058
+REFRESH_DAYS = 7
 
 
 def _zone_type(sclsf: str) -> str:
@@ -125,13 +126,20 @@ def _trade_complexes(lawd5: str, key: str, months: int = 6, *, background=False)
             address = parcel(lawd5, it.findtext("aptSeq"), it.findtext("umdCd"),
                              it.findtext("bonbun"), it.findtext("bubun"), it.findtext("landCd"),
                              (it.findtext("jibun") or "").strip(), (it.findtext("umdNm") or "").strip())
-            e = agg.setdefault(identity, {"name": nm, "prices": [], "by": by, "_site": site, "_parcel": address,
-                                    "jibun": (it.findtext("umdCd") or "", it.findtext("bonbun") or "",
-                                              it.findtext("bubun") or "")})
+            road = None
+            if address and (it.findtext("roadNmSggCd") or "").strip() == lawd5:
+                road = road_key(lawd5, address[2], (it.findtext("roadNm") or "").strip(),
+                                it.findtext("roadNmBonbun"), it.findtext("roadNmBubun"), nm)
+            e = agg.setdefault(identity, {
+                "name": nm, "prices": [], "by": by, "_site": site, "_parcel": address, "_road": road,
+                "jibun": (it.findtext("umdCd") or "", it.findtext("bonbun") or "", it.findtext("bubun") or ""),
+            })
             if e["_site"] != site:
                 e["_site"] = None
             if e["_parcel"] != address or not e["_site"]:
                 e["_parcel"] = None
+            if e["_road"] != road or not e["_parcel"]:
+                e["_road"] = None
             e["prices"].append(amt / (area / _PYEONG))
             if by:
                 e["by"] = by
@@ -139,7 +147,7 @@ def _trade_complexes(lawd5: str, key: str, months: int = 6, *, background=False)
         raise SourceUnavailable("no_usable_trades")
     if window != transaction_months(months):
         raise SourceUnavailable("month_changed")
-    return [{"단지명": e["name"], "연식": e["by"], "_site": e["_site"], "_parcel": e["_parcel"],
+    return [{"단지명": e["name"], "연식": e["by"], "_site": e["_site"], "_parcel": e["_parcel"], "_road": e["_road"],
              "평단가": round(sum(e["prices"]) / len(e["prices"])), "지번": e["jibun"]}
             for e in agg.values() if e["prices"]]
 
@@ -178,7 +186,8 @@ def rebuild_candidates(lawd5: str, key: str, min_age: int = 28, *, background=Fa
         vlrat = b["용적률"] if b else None
         hh = b["세대수"] if b else None
         sc = _score(year - r["연식"], vlrat, hh, r["평단가"], region_med)
-        out.append({"단지명": r["단지명"], "_site": r.get("_site"), "_parcel": r.get("_parcel"), "연식": r["연식"], "연식년": year - r["연식"],
+        out.append({"단지명": r["단지명"], "_site": r.get("_site"), "_parcel": r.get("_parcel"),
+                    "_road": r.get("_road"), "연식": r["연식"], "연식년": year - r["연식"],
                     "평단가": r["평단가"], "용적률": vlrat, "세대수": hh, **sc})
     out.sort(key=lambda x: x["잠재력"], reverse=True)
     return out

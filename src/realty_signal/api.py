@@ -1089,7 +1089,7 @@ def _advisor_tool(name: str, args: dict, *, uid: int | None = None,
             return {"error": "region 이 필요합니다."}
         if not db_has_redev_cache(region):
             return {"result": f"{region} 재건축 데이터가 아직 준비되지 않았습니다(관리자 워밍 후 조회 가능)."}
-        cands = [{k: v for k, v in row.items() if k not in {"_site", "_parcel"}}
+        cands = [{k: v for k, v in row.items() if k not in {"_site", "_parcel", "_road"}}
                  for row in (_redev_candidates(region) or [])[:10]]
         return {"region": region, "시그널": _display_signal_map().get(region, "HELD"), "candidates": cands}
     if name == "get_listings":
@@ -2386,11 +2386,12 @@ def redev_zones(type: str | None = None, q: str | None = None):
 def _redev_candidates(region: str, *, background=False):
     from realty_signal.ingest import redev as rd
     from realty_signal.ingest.complex import SourceUnavailable
+    from realty_signal.ingest.redev_location import needs_identity
     cache = f"redev_cand:{region}"
-    days = 21 if background else 30
+    days = rd.REFRESH_DAYS if background else 30
     with _candidate_locks[hash(region) % len(_candidate_locks)]:
         cached = db.kv_get(cache, max_age=days * 86400)
-        if cached is not None:
+        if cached is not None and not (background and needs_identity(cached)):
             return cached
         code = _code_of(region)
         if not code or not code.isdigit() or code[2:5] == "000":
@@ -2434,9 +2435,11 @@ def _refresh_redev_job():
         if children:
             del targets[city]
             targets.update(children)
-    cutoff = time.time() - 21 * 86400
+    from realty_signal.ingest.redev import REFRESH_DAYS
+    from realty_signal.ingest.redev_location import needs_identity
+    recent = db.kv_get_many(["redev_cand:" + r for r in targets], max_age=REFRESH_DAYS * 86400)
     pending = [r for r, code in targets.items() if (_code_of(r) or "")[:5] == code
-               and (db.kv_ts("redev_cand:" + r) or 0) < cutoff]
+               and ("redev_cand:" + r not in recent or needs_identity(recent["redev_cand:" + r]))]
     pending.sort(key=lambda r: db.kv_ts("attempt:redev:" + r) or 0)
     completed = 0
     reasons = Counter()
@@ -2515,7 +2518,7 @@ def _located_redev(groups: dict) -> dict:
         result[region] = []
         unique = Counter(c["단지명"] for c in rows)
         for c, (dong, point, method) in zip(rows, locate(rows, codes.get(region))):
-            row = {k: v for k, v in c.items() if k not in {"_site", "_parcel"}}
+            row = {k: v for k, v in c.items() if k not in {"_site", "_parcel", "_road"}}
             row.update(동=dong, map_point=point, map_source=method if point else None)
             result[region].append(row)
             if not point and not method:

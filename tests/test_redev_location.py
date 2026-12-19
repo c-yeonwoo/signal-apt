@@ -1,5 +1,7 @@
 """Real public reference snapshot and edge cases for the two redevelopment maps."""
 from collections import Counter
+import gzip
+import json
 from pathlib import Path
 from runpy import run_path
 from types import SimpleNamespace
@@ -17,13 +19,19 @@ def builder():
 
 
 def test_public_snapshot_points_inside_boundaries_and_shared_points_are_explicit():
+    with gzip.open(Path(__file__).parent / "fixtures/redev_districts.json.gz", "rt") as f:
+        boundaries = json.load(f)
+    detailed = run_path(str(Path(__file__).resolve().parents[1] / "scripts/data/redev_buildings.py"))["detailed_district"]
     seen = Counter()
     points = []
     for (code, name, year), group in locations.reference().items():
         for key, (dong, point, method) in group.items():
             assert key and dong and name and isinstance(year, int)
             if point:
-                assert api._sigungu_identity_at(*point)[2] == code
+                if method in {"footprint_boundary", "road_boundary"}:
+                    assert detailed(boundaries[code], code, point)
+                else:
+                    assert api._sigungu_identity_at(*point)[2] == code
                 seen[point] += 1
                 points.append((point, method))
     assert len(seen) > 2000

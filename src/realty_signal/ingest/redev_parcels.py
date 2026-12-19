@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import re
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -39,6 +40,14 @@ def parcel_point(feature, pnu, dong, district_at):
                 or props["jibun"].strip() not in (_number(pnu) + "대", _number(pnu) + " 대")
                 or not props["addr"].endswith(" " + dong + " " + _number(pnu))):
             return None
+        return interior_point(geometry, pnu[:5], district_at)
+    except (KeyError, TypeError, AttributeError, ValueError):
+        return None
+
+
+def interior_point(geometry, district, district_at):
+    """An observed footprint must contain the rounded pin and agree with the district."""
+    try:
         rings = geometry["coordinates"]
         if geometry["type"] == "MultiPolygon":
             rings, = rings
@@ -65,7 +74,7 @@ def parcel_point(feature, pnu, dong, district_at):
                     spans.append(((right - left) * (1 - abs(.5 - fraction)), y, round((left + right) / 2, 6)))
         if spans:
             _, lat, lng = max(spans)
-            if district_at(lat, lng) == pnu[:5]:
+            if district_at(lat, lng) == district:
                 return (lat, lng)
     except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError):
         return None
@@ -143,10 +152,9 @@ def lookup(requests):
 
 def refresh(codes, key, domain, district_at):
     """Hourly job only. Seeded locations work even without network access."""
-    if not key:
-        return {"status": "no_key"}
     snapshots = db.kv_get_many(["redev_cand:" + region for region in codes], max_age=30 * _DAY)
     pending = set()
+    local = 0
     for region, code in codes.items():
         rows = snapshots.get("redev_cand:" + region)
         if not isinstance(rows, list):
@@ -154,16 +162,28 @@ def refresh(codes, key, domain, district_at):
         rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("단지명"), str)
                 and isinstance(r.get("연식"), int) and r.get("_site")]
         for row, (dong, point, method) in zip(rows, locate(rows, code)):
-            if not point and not method:
+            if point:
+                local += 1
+            elif not method:
                 item = identity(row, code, dong)
                 if item:
                     pending.add(item)
-    pending.difference_update(lookup(pending))
+    resolved = lookup(pending)
+    pending.difference_update(resolved)
     recent = db.kv_get_many([_CACHE + p for p, _ in pending], max_age=7 * _DAY)
     todo = sorted((p, d) for p, d in pending if _CACHE + p not in recent)
-    state = {"status": "ok", "pending": len(pending), "checked": 0, "added": 0}
+    state = {"status": "ok", "pending": len(pending), "checked": 0, "added": 0,
+             "indexed_sites": local, "known_parcels": len(resolved)}
+    if not key:
+        state["status"] = "no_key"
+        return state
     if not todo:
         return state
+    # A gateway outage affects all parcels. Avoid one failed request per address / hour.
+    outage = "redev:vworld:outage"
+    previous = db.kv_get(outage, max_age=6 * 3600)
+    if previous:
+        return dict(state, status="backoff", reason=previous)
     # Rotate the starting address so one unavailable parcel cannot starve later ones.
     offset = int(time.time() // 3600) % len(todo)
     deadline = time.monotonic() + 15
@@ -172,8 +192,17 @@ def refresh(codes, key, domain, district_at):
             break
         try:
             point = fetch_point(pnu, dong, key, domain, district_at)
-        except (OSError, HTTPException, ValueError, TypeError, KeyError, IndexError):
-            state["status"] = "retry"
+        except (OSError, HTTPException, ValueError, TypeError, KeyError, IndexError) as exc:
+            if isinstance(exc, HTTPError):
+                reason = f"http_{exc.code}"
+            elif isinstance(exc, (HTTPException, OSError)):
+                reason = "connection"
+            else:
+                reason = "response"
+            state.update(status="retry", reason=reason)
+            if (isinstance(exc, (HTTPException, ConnectionError, TimeoutError))
+                    or reason in {"http_502", "http_503", "http_504", "http_429"}):
+                db.kv_set(outage, reason)
             break
         db.kv_set(_CACHE + pnu, [dong, *point] if point else [])
         state["checked"] += 1

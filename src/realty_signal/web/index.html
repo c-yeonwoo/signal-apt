@@ -6065,6 +6065,9 @@ function _laAuctionSize(x){
 }
 function redevLocationLabel(c){
   const source=c?.map_source??c?.ref?.map_source;
+  if(source==='road_boundary'||source==='footprint_road')return '도로명주소 기준 · 단지 내 위치는 다를 수 있어요';
+  if(source==='footprint_register')return '건축물대장과 대조한 단지 내 건물 위치';
+  if(source==='footprint_lot'||source==='footprint_boundary')return '지번과 대조한 단지 내 건물 위치';
   if(source==='parcel')return '국토부 지번 기준 · 건물과 출입구는 따로 확인하세요';
   if(source==='parcel_shared')return '여러 단지가 쓰는 공통 지번 · 건물 위치는 다를 수 있어요';
   if(source==='shared_address')return '여러 단지가 쓰는 공통 주소';
@@ -10525,7 +10528,7 @@ function openSources(){
   const rows=[
     ['전세수급·매수우위·매수세·매매/전세 증감률','KB부동산 데이터허브','주간 (매주 금 발표)'],
     ['매매가격지수 (누적 추세선)','KB 주간 증감률 누적 — 자체 파생','주간'],
-    ['재건축 후보 참고 위치','국토교통부 실거래 주소 · 국토교통부 연속지적도 · 한국승강기안전공단 건물 좌표 · 소상공인시장진흥공단 상가정보','2026.12 대조'],
+    ['재건축 후보 참고 위치','국토교통부 실거래 주소 · 국토교통부 연속지적도 · 국토교통부 도로명주소도·행정구역도(브이월드)와 건축물대장 · 한국승강기안전공단 건물 좌표 · 소상공인시장진흥공단 상가정보','2026.12 대조'],
     ['거래량·실거래가','국토교통부 실거래가(RTMS)','수시 (계약 후 30일 내 신고)'],
     ['전국 아파트 주택구매력지수','KB부동산 데이터허브 (높을수록 구매력 증가)','월간'],
     ['주택담보대출금리','KB부동산 데이터허브 (주택구매력 통계의 금리)','월간'],
