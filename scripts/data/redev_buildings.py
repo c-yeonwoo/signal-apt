@@ -10,7 +10,7 @@ import re
 
 from realty_signal.api import _pip, _sigungu_identity_at
 from realty_signal.ingest.redev_location import road_key, site_key
-from realty_signal.ingest.redev_parcels import interior_point
+from realty_signal.ingest.redev_parcels import interior_point, parcel_point
 
 PROVINCE = {"서울특별시": "11", "인천광역시": "28", "경기도": "41"}
 
@@ -58,8 +58,7 @@ def housing_units(rows, pnu, year, town, streets):
             if not row["newPlatPlc"].endswith(f" {street[0]} {street[1]} ({town})"):
                 continue
             label, block = row["bldNm"], row["dongNm"].removeprefix("제")
-            if label or block:
-                units.add((street, label, block))
+            units.add((street, label, block))
     return units
 
 
@@ -97,7 +96,7 @@ def footprint(features, code, town, name, pnu, streets, unique, district_at=dist
         if not re.fullmatch(r"[0-9]{25}", building):
             continue
         exact = building[:19] == pnu
-        registered = (street, label, block.removeprefix("제")) in units
+        registered = bool(label or block) and (street, label, block.removeprefix("제")) in units
         if not (exact or registered) and (street not in unique or not _title(label) or _title(label) != _title(name)):
             continue
         floors = int(props["gro_flo_co"] or 0)
@@ -176,8 +175,19 @@ def supplement(records, snapshot, folder, registry=None, boundaries=None, parcel
         register = registry / (key + ".json") if registry else None
         units = (housing_units(json.loads(register.read_text()), pnu, year, town, streets)
                  if register and register.exists() else set())
+        boundary = (boundaries or {}).get(code)
         match = footprint(json.loads(path.read_text()), code, town, name, pnu, streets, unique,
-                          units=units, boundary=(boundaries or {}).get(code))
+                          units=units, boundary=boundary)
+        # A residential registry entry need not identify a specific block. In that
+        # case use only the exact ordinary lot, never an adjacent building.
+        if not match and not row and units and parcels and boundary:
+            lot = parcels / (pnu + ".json")
+            if lot.exists():
+                def district_for_lot(lat, lng):
+                    return code if detailed_district(boundary, code, (lat, lng)) else None
+                point = parcel_point(json.loads(lot.read_text()), pnu, town, district_for_lot)
+                if point and district(*point) != code:
+                    match = list(point), "parcel_boundary"
         if parcel and (not match or match[1] != "footprint_lot" or not contains(parcel["geometry"], match[0])):
             continue
         if match and tuple(match[0]) not in taken:
@@ -187,6 +197,8 @@ def supplement(records, snapshot, folder, registry=None, boundaries=None, parcel
             continue
         for _, row in entries:
             if len(entries) > 1:
+                if any(item[6].endswith("_boundary") for _, item in entries):
+                    continue
                 row[6] = "shared_address"
             lookup[tuple(row[:4])] = row
     return sorted(lookup.values(), key=lambda r: tuple(r[:4]))

@@ -28,7 +28,7 @@ def test_public_snapshot_points_inside_boundaries_and_shared_points_are_explicit
         for key, (dong, point, method) in group.items():
             assert key and dong and name and isinstance(year, int)
             if point:
-                if method in {"footprint_boundary", "road_boundary"}:
+                if method in {"footprint_boundary", "road_boundary", "parcel_boundary"}:
                     assert detailed(boundaries[code], code, point)
                 else:
                     assert api._sigungu_identity_at(*point)[2] == code
