@@ -134,18 +134,26 @@ def complex_asks(rows: list[dict], district: str, name: str, max_age: int) -> li
 
     now = time.time()
     target = "".join(name.split())
+    stem = target.removesuffix("아파트")
     result = []
     buildings: dict[str, set] = {}
     for row in rows:
         if (row.get("지역식별상태") != "matched" or str(row.get("지역코드")) != district
-                or "".join((row.get("단지명") or "").split()) != target
                 or row.get("유형") not in PRIVATE):
+            continue
+        label = "".join((row.get("단지명") or "").split())
+        if not stem or label.removesuffix("아파트") != stem:
             continue
         ref = row.get("ref") or {}
         for field, value in (("dong", row.get("동")), ("naver", ref.get("complex_no")),
                              ("hanbang", ref.get("hanbang_complex_id"))):
             if value:
                 buildings.setdefault(field, set()).add(str(value).strip())
+        # Search providers append 아파트 to the registered name. Count conflicts
+        # under either spelling, but only bridge the two for a verified site.
+        if label != target and (not row.get("동") or row.get("location_conflict")
+                                or (row.get("price_comparison") or {}).get("match_method") != "project_history"):
+            continue
         if _asking_group(row) and (item := _current_ask(row, now, max_age)):
             result.append(item)
     if any(len(ids) > 1 for ids in buildings.values()):
