@@ -414,6 +414,7 @@
   }
 
   function showReportDrawer(origin) {
+    document.getElementById('_toast')?.remove();
     const legacyPanel = document.getElementById('advPanel');
     if (legacyPanel?.style.display === 'flex') {
       if (typeof window.clearListingReportContext === 'function') window.clearListingReportContext();

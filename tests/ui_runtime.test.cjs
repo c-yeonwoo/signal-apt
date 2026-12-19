@@ -332,7 +332,7 @@ test('home puts actions and weekly changes before long interest lists', () => {
   assert(home.indexOf('id="dashPlanWrap"')<home.indexOf('id="dashCxWrap"'));
   assert(home.indexOf('id="dashWeeklyWrap"')<home.indexOf('id="dashFavRegionWrap"'));
   assert(home.indexOf('id="dashNotify"')>home.indexOf('id="dashWeeklyWrap"'));
-  assert.match(html,/height:calc\(100dvh - var\(--hh,70px\)\)/);
+  assert.match(html,/height:calc\(100dvh - var\(--bottom-nav\) - var\(--hh,70px\)\)/);
 });
 
 test('home does not call a failed action feed an empty to-do list', async () => {
@@ -403,8 +403,10 @@ test('GTX evidence is opt-in, coexists with map overlays, and separates operatin
 test('inline app scripts parse and signal/listing navigation are separate tasks', () => {
   const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   scripts.filter(Boolean).forEach(script => assert.doesNotThrow(() => new vm.Script(script)));
-  assert.match(html, /data-group="market" onclick="switchTab\('signal'\)"[^>]*>지역 흐름<\/button>/);
-  assert.match(html, /data-group="browse" onclick="switchTab\('all'\)"[^>]*>매물 찾기<\/button>/);
+  const navigation=extract('<nav class="tabs" aria-label="주요 메뉴">','</nav>')
+    .replace(/<svg aria-hidden="true"[^>]*>.*?<\/svg>/g,'');
+  assert.match(navigation, /data-group="market" onclick="switchTab\('signal'\)"[^>]*>지역 흐름<\/button>/);
+  assert.match(navigation, /data-group="browse" onclick="switchTab\('all'\)"[^>]*>매물 찾기<\/button>/);
   const targets = {groupSubLabel: {}, groupSubTabs: {}, listingFocus: {style: {}}};
   const ctx = vm.createContext({document: {getElementById: id => targets[id]}, location: {hash: '#all'}});
   vm.runInContext(extract('const _GROUPS={', 'const _LOAD={'), ctx);
@@ -1343,9 +1345,9 @@ test('listing price filter and budget sort require server-validated buyer fit', 
   assert.equal(ctx._laPricePass({총액: 160000}), false);
   assert.match(html, /내 예산 순/);
   assert.doesNotMatch(html, /언제·어디를 볼지/);
-  assert.match(html, /지역 신호 · 어느 지역을 살펴볼까요\?<\/b>\s*<span>가격·수급 추세와 판정 근거를 먼저 보고/);
+  assert.match(html, /지역 흐름 · 어느 지역을 살펴볼까요\?<\/b>\s*<span>가격·수급 추세와 판정 근거를 먼저 보고/);
   assert.match(html, /id="sigMap"/);
-  assert.match(html, /onclick="switchTab\('signal'\)"[^>]*>지역 흐름</);
+  assert.match(html, /onclick="switchTab\('signal'\)"[^>]*><svg aria-hidden="true"[^>]*>.*?<\/svg>지역 흐름</);
 });
 
 test('mixed listing kinds stay in separate groups before any ranking metric', () => {
