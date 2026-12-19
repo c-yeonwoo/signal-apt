@@ -291,6 +291,29 @@ def compatible_phases(listed, official):
     return True
 
 
+def paired_phase(row, book, token, tower_seq):
+    """Only split an explicit '…1,2차' listing when tower and exclusive size agree."""
+    pair = re.fullmatch(r"([가-힣]{4,})([1-9]),([1-9])차", row["단지명"])
+    if not pair or pair[2] == pair[3]:
+        return False
+    sizes = book.get("shared_sizes", {}).get(token, {})
+    try:
+        size = area_hundredths(row["ref"]["전용면적"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    owners = set(sizes.values())
+    if len(owners) != 2 or sizes.get(str(size)) != tower_seq:
+        return False
+    names = set()
+    for seq in owners:
+        home = book["by_seq"].get(seq) or {}
+        if (home.get("apt_seq") != seq or home.get("parcel_key") != token
+                or home.get("trade_dong") != row["동"]):
+            return False
+        names.add((home.get("단지명") or "").removesuffix("차"))
+    return names == {pair[1] + pair[2], pair[1] + pair[3]}
+
+
 def compatible_names(listed, official):
     if not compatible_phases(listed, official):
         return False

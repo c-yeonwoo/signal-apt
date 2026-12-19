@@ -140,6 +140,37 @@ def test_verified_trade_number_under_old_boundary_is_not_a_district_code():
         ci.build_book("41590", [trade(0)], transaction_months(12))
 
 
+def test_combined_phase_requires_consistent_tower_size_and_both_names():
+    sales = []
+    for phase, area, amount in ((1, "59.97", 80000), (2, "59.98", 99000)):
+        for age in (0, 1, 2):
+            t = trade(age, seq=f"11350-{phase}", name=f"한빛센트럴{phase}", amount=amount, area=area)
+            ET.SubElement(t, "aptDong").text = f"{phase}01동"
+            sales.append(t)
+    publish(sales)
+    row = ad("한빛센트럴1,2차")
+    tower = ci.building_key(row["_parcel_key"], "101")
+    other = ci.building_key(row["_parcel_key"], "201")
+    left = {**row, "_building_key": tower}
+    right = {**row, "_building_key": other, "ref": {**row["ref"], "전용면적": 59.98}}
+    for matched, expected in ((left, 80000), (right, 99000)):
+        price = assess(matched)["price"]
+        assert price["match_method"] == "building_apt_seq"
+        assert price["중앙값"] == expected and price["표본수"] == 3
+        assert "같은 차수" in price["비교기준"]
+        assert not price.get("adjusted") and not price.get("sparse")
+    for floor in (None, 18):
+        held = assess({**left, "ref": {**left["ref"], "층": floor}})["price"]
+        assert not held["중앙값"] and not held.get("adjusted") and not held.get("sparse")
+    for invalid in (row, {**left, "_building_key": other}, {**left, "단지명": "한빛센트럴1,3차"},
+                    {**left, "단지명": "한빛센트럴2차"}, {**left, "단지명": "은빛센트럴1,2차"},
+                    {**left, "동출처": "직접 입력"}, {**left, "location_conflict": True}):
+        assert assess(invalid)["price"]["중앙값"] is None
+    sales[-1].find("excluUseAr").text = "59.97"
+    publish(sales)
+    assert assess(left)["price"]["중앙값"] is None
+
+
 def test_shared_lot_uses_only_explicit_unique_building_without_pooling():
     sales = []
     for phase, amount in ((1, 80000), (2, 99000)):
@@ -653,3 +684,20 @@ def test_project_index_only_combines_listed_attached_lots_and_validated_totals()
                    {"dongNm": "101동"}, {"bjdongCd": "00100"}, {"bun": "0053"}):
         assert not check([dict(second, **change)], [attached])
     assert not check([], [attached]) and not check([second, second], [attached])
+
+    # A partial completion can precede final approval. Never infer this from
+    # a date gap alone, or accept partial completion as the sale build year.
+    kapt[0][11] = "20081119"
+    assert not check([second], [attached])
+    site["partial_approval"] = "20081119"
+    assert not check([second], [attached])
+    site["source"] = "https://www.example.go.kr/project/25"
+    assert check([second], [attached])["approval"] == "20090102"
+    head["useAprDay"] = ""
+    assert not check([second], [attached])
+    head["useAprDay"] = "20090102"
+    kapt[0][13] = 3
+    assert not check([second], [attached])
+    kapt[0][13] = 2
+    kapt[0][11] = site["partial_approval"] = "20090103"
+    assert not check([second], [attached])
