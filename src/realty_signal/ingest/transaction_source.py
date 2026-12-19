@@ -131,11 +131,12 @@ def _content_hash(items):
     return sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
 
 
-def _read_month(cached, identity, ym):
+def _read_month(cached, identity, ym, *, connection=None):
     """Old inline entries remain usable until refreshed. New entries point to one archive copy."""
     revision = cached.get("revision")
     if revision:
-        with closing(db.conn()) as c:
+        from contextlib import nullcontext
+        with (nullcontext(connection) if connection is not None else closing(db.conn())) as c:
             row = c.execute("SELECT payload FROM source_revisions WHERE identity=? AND hash=?",
                             (identity, revision)).fetchone()
         if not row:
@@ -154,10 +155,14 @@ def _read_month(cached, identity, ym):
     return {**cached, "items": [ET.fromstring(x) for x in cached["items"]], "cached": True}
 
 
+def month_identity(base, lawd, ym):
+    return sha256(f"{SCHEMA_VERSION}:{base}:{lawd}:{ym}".encode()).hexdigest()
+
+
 def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only=False):
     if not (str(lawd).isdigit() and len(str(lawd)) == 5 and str(ym).isdigit() and len(str(ym)) == 6):
         return {"status": "failed", "items": [], "error": "invalid_identity"}
-    identity = sha256(f"{SCHEMA_VERSION}:{base}:{lawd}:{ym}".encode()).hexdigest()
+    identity = month_identity(base, lawd, ym)
     ckey = f"molit:z1:{identity}"
     with _LOCKS[int(identity[:8], 16) % len(_LOCKS)]:
         broken_revision = None

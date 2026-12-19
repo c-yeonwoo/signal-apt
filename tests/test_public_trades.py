@@ -1,0 +1,168 @@
+"""A guest read must remain independent of the signed-in catalog and paid sources."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import json
+from datetime import datetime
+import time
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+
+from realty_signal import api, db
+from realty_signal.ingest import transaction_source as source
+from realty_signal.routes import public_trades as routes
+from realty_signal.services import public_trades as trades
+from realty_signal.time_kst import KST
+
+BASE = routes.ROOT
+MONTHS = ("202608", "202609", "202610")
+
+
+def deal(month, seq="11680-1", amount=90000, area="84.99", *, code="11680",
+         name="우리집", kind="중개거래", extra=""):
+    return (f"<item><aptSeq>{seq}</aptSeq><sggCd>{code}</sggCd><aptNm>{name}</aptNm><umdNm>대치동</umdNm>"
+            f"<excluUseAr>{area}</excluUseAr><dealAmount>{amount:,}</dealAmount><dealingGbn>{kind}</dealingGbn>"
+            f"<dealYear>2026</dealYear><dealMonth>{month[-2:]}</dealMonth><dealDay>15</dealDay>"
+            f"<jibun>DO-NOT-SHARE</jibun><floor>22</floor>{extra}</item>")
+
+
+def seed(code, month, items, *, old=False, stamp=None, expires=None, bad_revision=False):
+    key = trades._keys(code, month)[int(old)]
+    now = time.time()
+    data = dict(observed_month=month, items=items, schema_version=source.SCHEMA_VERSION, status="ok",
+                fetched_at=stamp or now - 3600, valid_until=expires or now + 3600, api_total=len(items), cancelled=0)
+    if not old:
+        with closing(db.conn()) as c, c:
+            c.execute("CREATE TABLE IF NOT EXISTS source_revisions(identity TEXT, hash TEXT, payload TEXT)")
+            revision = "wrong" if bad_revision else source._content_hash(items)
+            c.execute("INSERT INTO source_revisions VALUES(?,?,?)", (key.split(":")[-1], revision,
+                      json.dumps(source._pack(data))))
+            data = {k: v for k, v in data.items() if k != "items"}
+            data["revision"] = revision
+    db.kv_set(key, data)
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "prod")
+    now = datetime(2026, 12, 19, 12, tzinfo=KST)
+    monkeypatch.setattr(time, "time", lambda: now.timestamp())
+    monkeypatch.setattr(trades, "today_kst", lambda: now.date())
+    monkeypatch.setattr(routes, "budget", routes.ReadBudget())
+    monkeypatch.setattr(trades, "_CACHE", {})
+    monkeypatch.setattr(trades, "_CATALOG", None)
+    with closing(db.conn()):
+        pass
+    return TestClient(api.app)
+
+
+def test_exact_guest_surface_ignores_cookies_and_never_reads_member_or_external_sources(client, monkeypatch):
+    for m in MONTHS:
+        seed("11680", m, [deal(m, amount=80000+i*1000) for i in range(10)] +
+             [deal(m, "11680-2", 50000, "59.9999"), deal(m, "11680-3", 30000, "85"),
+              deal(m, amount=100, kind="직거래"), deal(m, extra="<cdealType>O</cdealType>"),
+              deal(m, extra="<cdealDay>20261020</cdealDay>")], old=m == MONTHS[1])
+    assert client.get("/api/public/v1/other").status_code == 401
+    assert client.get("/api/listings/all").status_code == 401
+    assert client.post(BASE+"complexes").status_code == 401
+    def forbidden(*a, **kw):
+        pytest.fail("private service or network touched")
+    for obj, method in [(api, "_uid"), (api.md, "kb"), (source, "fetch_items"), (db, "conn"),
+                        (db, "profile_get"), (api.auth, "current_user")]:
+        monkeypatch.setattr(obj, method, forbidden)
+    client.cookies.set("rsm_session", "test-scope")
+    catalog = client.get(BASE+"regions")
+    assert [r["code"] for r in catalog.json()["regions"] if r["available"]] == ["11680"]
+    assert catalog.json()["months"] == list(MONTHS)
+    r = client.get(BASE+"complexes?code=11680&area=84")
+    assert r.status_code == 200 and "DO-NOT-SHARE" not in r.text
+    assert "floor" not in r.text and "session" not in r.text and "KB" not in r.text
+    data = r.json()
+    assert data["total"] == {"count": 30, "median": 84500, "low": 80000, "high": 89000}
+    assert data["items"][0]["count"] == 30 and data["items"][0]["last_date"] == "2026-10-15"
+    assert [m["count"] for m in data["monthly"]] == [10, 10, 10]
+    assert trades.region_trend("11680", 84) == client.get(BASE+"trend?code=11680&area=84").json()
+    other = trades.find_complexes("11680", 59)
+    assert other["total"]["median"] is None and other["items"][0]["median"] == 50000
+    assert client.get(BASE+"compare?area=84&first=11680:11680-1&second=11680:11680-2").status_code == 422
+
+
+def test_matching_period_disambiguation_small_sample_and_page_boundary(client):
+    for month in MONTHS:
+        seed("11680", month, [deal(month, f"11680-{i}", 80000+i) for i in range(1, 12)]
+             + [deal(month, "11680-22", name=month)] + ([deal(month, "11680-90")] if month == MONTHS[0] else []))
+        seed("41465", month, [deal(month, "41465-11", amount=90000, code="41465")])
+    first = trades.find_complexes("11680", 84, "우 리집")
+    second = trades.find_complexes("11680", 84, page=2)
+    items = first["items"] + second["items"]
+    assert first["matches"] == len({r["id"] for r in items}) == 12
+    assert first["has_more"] and not second["has_more"]
+    assert len(first["items"]) == 10 and all("11680-22" not in r["id"] for r in items)
+    row = items[-1]
+    assert row["count"] == 1 and row["low"] is row["median"] is row["high"] is None
+    args = dict(first="11680:11680-1", second="41465:41465-11", area=84)
+    res = client.get(BASE+"compare", params=args)
+    assert res.json() == trades.compare_complexes(**args) and res.json()["difference"] == 9999
+    assert trades.compare_complexes(row["id"], args["second"], 84)["difference"] is None
+    assert client.get(BASE+"compare", params={**args,"first":args["second"]}).status_code == 422
+
+
+@pytest.mark.parametrize("problem", ["missing","mismatch","wrong_month","corrupt","expired","future","early"])
+def test_bad_month_is_not_zero_or_partial(client, problem):
+    for month in MONTHS:
+        options = {}
+        if month == MONTHS[2]:
+            if problem == "missing":
+                continue
+            if problem == "corrupt":
+                options["bad_revision"] = True
+            if problem in ("expired","early","future"):
+                options["stamp"] = time.time() + {"expired":-32*86400,"early":-17*86400,"future":10}[problem]
+            if problem == "mismatch":
+                seed("11680", month, [deal(month, code="41465")])
+                continue
+            if problem == "wrong_month":
+                seed("11680", month, [deal(MONTHS[1])])
+                continue
+        seed("11680", month, [deal(month)], **options)
+    r = client.get(BASE+"complexes?code=11680&area=84")
+    assert r.status_code == 503 and r.json() == {"detail":"incomplete_period"}
+
+
+def test_empty_valid_history_and_refresh_boundary(client, monkeypatch):
+    start = time.time()
+    for month in MONTHS:
+        seed("11680", month, [], expires=start + 5)
+    first = trades.region_trend("11680", 84)
+    assert first["total"]["count"] == 0 and not first["dated"]
+    monkeypatch.setattr(time, "time", lambda: start + 6)
+    assert trades.region_trend("11680", 84)["dated"] is True
+    monkeypatch.setattr(time, "time", lambda: start + 8*86400)
+    with pytest.raises(trades.Unavailable):
+        trades.region_trend("11680", 84)
+
+
+def test_query_limits_and_parallel_cache(client, monkeypatch):
+    for query in ("area=59&code=00000", "code=11680&area=60", "area=84&area=59&code=11680",
+                  "code=11680&area=59&uid=42", "code=11680&area=59&page=0", "code=11680&area=59&query="+"가"*41):
+        assert client.get(BASE+"complexes?"+query).status_code == 422
+    for month in MONTHS:
+        seed("11680", month, [deal(month)])
+    calls = []
+    read = trades._read
+    def count(*args):
+        calls.append(1)
+        return read(*args)
+    monkeypatch.setattr(trades,"_read", count)
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        assert all(x["total"]["count"] == 3 for x in pool.map(lambda _: trades.region_trend("11680", 84), range(30)))
+    assert len(calls) == 3
+    monkeypatch.setattr(routes, "_slots", threading.BoundedSemaphore(0))
+    assert client.get(BASE+"regions").status_code == 503
+    from types import SimpleNamespace
+    monkeypatch.setattr(routes, "time", SimpleNamespace(monotonic=lambda: 120))
+    routes.budget.window = 2
+    routes.budget.peers["testclient"] = 120
+    r = client.get(BASE+"regions",headers={"X-Forwarded-For":"1.2.3.4"})
+    assert r.status_code == 429 and "retry-after" in r.headers
