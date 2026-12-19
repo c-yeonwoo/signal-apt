@@ -38,15 +38,17 @@ def _enqueue(name, due, refresh, *, interval, retry=3600):
         if name in _running or now - _checked.get(name, -float("inf")) < 60:
             return
         _checked[name] = now
-        try:
-            if not due():
-                return
-        except Exception:  # A health-check failure must not block the cached response.
-            return
         _running.add(name)
 
     def run():
         try:
+            # Checking the scan version may parse the entire source file. Keep
+            # it off the request path and outside the shared scheduler lock.
+            try:
+                if not due():
+                    return
+            except Exception:
+                return
             # Same names as the scheduler: concurrent requests/workers share a lease
             # and a failed source keeps its retry clock.
             jobs.run(name, refresh, interval=interval, retry=retry, expedite=True)

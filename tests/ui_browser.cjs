@@ -1216,7 +1216,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       return transientReads<=2?route.fulfill({status:502,body:'temporary gateway failure'})
         :route.fulfill({json:{listings:[],asof:'2026-09-21',meta:{private_access:false}}});
     });
-    await page.evaluate(async()=>{_laCache.clear();await loadAllListings();});
+    await page.evaluate(async()=>{_laCache.clear();await Promise.all([loadAllListings(),loadAllListings()]);});
     assert.equal(transientReads,3);
     assert.match(await page.locator('#laStatus').textContent(),/필터 결과 0건/);
     assert.doesNotMatch(await page.locator('#laEmpty').textContent(),/불러오지 못했어요/);
@@ -1231,7 +1231,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.evaluate(async()=>{
       _laCache.clear(); _laSel=new Set(_SALE_TYPES);
       setDistrictSearch({region:'중구',group:'서울',region_id:'kb:1114000000'},59);
-      await loadAllListings();
+      await Promise.all([loadAllListings(),loadAllListings()]);
       saleArea=saleDistrict=null;
       _mtRegionChoice.laMtFilter=[JSON.stringify(['인천','중구'])];
       await loadAllListings();
@@ -1240,6 +1240,16 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       _laCache.clear();
     });
     assert.deepEqual(mapRequests,[['1',[['서울','중구'],['','중구']],'59'],['1',[['인천','중구']],null],['1',[],null]]);
+    // The URL can be identical across a session/profile change. Only reuse
+    // overlapping reads inside the same cache epoch.
+    await page.evaluate(async()=>{
+      const old=loadAllListings();
+      _laInvalidateCache();
+      await Promise.all([old,loadAllListings(),loadAllListings()]);
+      _laCache.clear();
+    });
+    assert.equal(mapRequests.length,5);
+    assert.equal(await page.evaluate(()=>_laPendingRead===null),true);
     await page.evaluate(()=>{
       const before=allSignals, old=selected;
       allSignals=[{region:'성남시',group:'경기',region_id:'kb:4113000000'},

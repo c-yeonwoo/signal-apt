@@ -354,6 +354,52 @@ def test_map_scope_before_personalization_and_revision_checked_pages(monkeypatch
         assert e.value.status_code == code
 
 
+def test_warm_district_map_reuses_order_and_expiry_without_sharing_user_fields(monkeypatch):
+    from types import SimpleNamespace
+    from starlette.datastructures import QueryParams
+    from realty_signal.services import listing_refresh
+
+    _quiet(monkeypatch, lambda *a: [])
+    monkeypatch.setattr(listing_refresh, "schedule", lambda *a, **kw: None)
+    monkeypatch.setattr(api, "_radar_refresh_status", lambda *a: {})
+    monkeypatch.setattr(api, "_personal_listings_allowed", lambda **kw: True)
+    monkeypatch.setattr(api, "_uid", lambda req: req.uid)
+    monkeypatch.setattr(api.db, "profile_get", lambda uid: {})
+    monkeypatch.setattr(api.db, "listing_localities", lambda uid, keys: {"a": "가동"} if uid == 1 else {})
+    monkeypatch.setattr(api, "sale_source_version", lambda: "v1")
+    monkeypatch.setattr(api, "_listing_assembly_key", lambda *a: (True, "sale"))
+    monkeypatch.setattr(api, "_listing_assembly_cache", {})
+    stamp = time.time() - 20
+    rows = [dict(_row(), 유형="일반매물", 시도=city, 지역="중구", key=key, source="hanbang",
+                 지역식별상태="matched", fetched_at=stamp) for key, city in
+            [("a", "서울"), ("b", "인천"), ("c", "서울"), ("d", "부산")]]
+    builds = []
+
+    def assemble(*a):
+        builds.append(True)
+        return rows, 7
+
+    monkeypatch.setattr(api, "_assemble_listings", assemble)
+    params = QueryParams([("compact", "1"), ("region", '["인천","중구"]'),
+                          ("region", '["서울","중구"]'), ("limit", "2")])
+
+    def read(uid):
+        return api.listings_all(SimpleNamespace(uid=uid, query_params=params), "일반매물", "card")
+
+    cold = read(1)
+    assert cold == read(1)
+    assert [r["key"] for r in cold["listings"]] == ["a", "b"]
+    assert cold["meta"]["sale_expires_at"] == stamp + api._RADAR_MAX_AGE
+    assert cold["meta"]["page"]["total"] == 3 and len(cold["meta"]["available_regions"]) == 3
+    assert cold["meta"]["duplicate_records_collapsed"] == 3
+    assert cold["listings"][0]["동"] == "가동" and not read(2)["listings"][0].get("동")
+    assert all("budget_fit" not in row and "동" not in row for row in rows)
+    assert len(builds) == 1
+    monkeypatch.setattr(api.time, "time", lambda: stamp + api._RADAR_MAX_AGE)
+    read(2)
+    assert len(builds) == 2
+
+
 def test_map_scope_never_discovers_personal_districts(monkeypatch):
     from types import SimpleNamespace
     from starlette.datastructures import QueryParams
