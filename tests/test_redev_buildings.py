@@ -119,3 +119,26 @@ def test_registry_rejects_another_lot_approval_year_and_non_residential():
     assert units() == {(street, "진주아파트", "501동")}
     assert not units(ji="0002") and not units(platGbCd="1") and not units(useAprDay="19890726")
     assert not units(mainPurpsCdNm="근린생활시설") and not units(newPlatPlc="진건오남로 631-1 (오남읍 오남리)")
+
+
+def test_next_cohort_is_not_published_early_and_does_not_change_location_on_refresh(monkeypatch):
+    from datetime import date
+
+    # Official lot and road address agree, but the road layer carries another building-management lot.
+    trade = ET.fromstring("""<item><aptNm>타워</aptNm><buildYear>1999</buildYear>
+        <aptSeq>11380-34</aptSeq><sggCd>11380</sggCd><umdCd>10500</umdCd><umdNm>구산동</umdNm>
+        <landCd>1</landCd><bonbun>0308</bonbun><bubun>0005</bubun><jibun>308-5</jibun>
+        <roadNm>서오릉로27길</roadNm><roadNmSggCd>11380</roadNmSggCd>
+        <roadNmBonbun>00026</roadNmBonbun><roadNmBubun>00006</roadNmBubun>
+        <dealAmount>33,000</dealAmount><excluUseAr>59</excluUseAr></item>""")
+    monkeypatch.setattr(db, "building_get", lambda _: {})
+    monkeypatch.setattr(cx, "_items", lambda *a, **kw: [trade])
+    monkeypatch.setattr(redev, "today_kst", lambda: date(2026, 12, 31))
+    assert redev.rebuild_candidates("11380", "test") == []
+    monkeypatch.setattr(redev, "today_kst", lambda: date(2027, 1, 1))
+    row, = redev.rebuild_candidates("11380", "test")
+    assert next(loc.locate([row], "11380")) == ("구산동", (37.616972, 126.903523), "parcel_boundary")
+    assert not next(loc.locate([dict(row, _site=None)], "11380"))[1]
+    assert not next(loc.locate([dict(row, 연식=1998)], "11380"))[1]
+    assert not next(loc.locate([dict(row, _site=loc.site_key("11380", "11380-34", "10500", "308", "133"))],
+                               "11380"))[1]
