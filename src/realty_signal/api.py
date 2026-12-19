@@ -32,7 +32,7 @@ _OPEN_PREFIXES = ("/api/auth/",)
 _OPEN_PATHS = ("/api/backtest", "/api/client-version")
 
 
-from realty_signal.routes import deps
+from realty_signal.routes import deps, public_trades
 from realty_signal.services import market_data as md
 from realty_signal.services.listing_inventory import source_id as listing_source_id
 from realty_signal.ingest.complex import SCHEMA_VERSION as COMPLEX_SCHEMA_VERSION, current_summary
@@ -546,6 +546,7 @@ from realty_signal.routes.brain import router as brain_router  # noqa: E402
 from realty_signal.routes.home import router as home_router  # noqa: E402
 from realty_signal.routes.reports_v2 import router as reports_v2_router  # noqa: E402
 
+app.include_router(public_trades.router, default_response_class=SafeJSONResponse)
 app.include_router(auth_router, default_response_class=SafeJSONResponse)
 app.include_router(alerts_router, default_response_class=SafeJSONResponse)
 app.include_router(advisor_router, default_response_class=SafeJSONResponse)
@@ -576,7 +577,9 @@ async def _auth_gate(request: Request, call_next):
     from realty_signal.services import access_guard
     from starlette.concurrency import run_in_threadpool
 
-    if (p.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}
+    if p in public_trades.PATHS and request.method == "GET":
+        response = await call_next(request)
+    elif (p.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}
             and not access_guard.same_origin(request)):
         response = JSONResponse({"error": "다른 사이트에서 요청할 수 없습니다."}, status_code=403)
     elif (p.startswith("/api/") and "x-signal-session" in request.headers
