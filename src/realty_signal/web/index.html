@@ -7952,6 +7952,7 @@ async function loadPresale(){
     const d=await response.json();
     if(generation!==psGeneration)return;
     if(!response.ok || !Array.isArray(d.items) || !['ready','stale'].includes(d.source))throw new Error();
+    if(!_presaleList.length && d.items.length && !psFocusedKey){psMonth='';psDay='';}
     _presaleList=d.items;psSource=d.source;
     for(const types of _laCache.keys())if(types.split(',').includes('청약'))_laCache.delete(types);
     if(psToday!==d.today){psMonth='';psDay='';}
@@ -7972,7 +7973,7 @@ async function loadPresale(){
   }catch{
     if(generation!==psGeneration)return;
     psSource='unavailable';_presaleList=[];psToday=psKoreaDay();
-    status.textContent='청약홈 공고를 불러오지 못했습니다. 잠시 후 다시 시도하세요.';
+    status.textContent='청약홈 공고를 불러오지 못했습니다. 5분 뒤 자동으로 다시 확인합니다.';
   }
   renderPresale();psScheduleRefresh();
 }
@@ -7996,10 +7997,14 @@ function psRenderCalendar(rows){
     byDay.get(event.date).push(event);
   }
   grid.replaceChildren();agenda.replaceChildren();
-  if(psSource==='unavailable'){title.textContent='일정 확인 필요';return;}
+  grid.closest('.ps-cal-layout').hidden=psSource==='unavailable';
+  if(psSource==='unavailable')return;
   const weekday=new Date(Date.UTC(year,month-1,1)).getUTCDay();
   const count=new Date(Date.UTC(year,month,0)).getUTCDate();
-  if(!psDay.startsWith(psMonth+'-'))psDay=monthEvents.find(e=>e.date>=today)?.date||monthEvents[0]?.date||psMonth+'-01';
+  if(!psDay.startsWith(psMonth+'-')){
+    psDay=monthEvents.find(e=>e.date>=today)?.date||monthEvents.at(-1)?.date||
+      (today.startsWith(psMonth+'-')?today:psMonth+'-01');
+  }
   for(const label of '일월화수목금토'){
     const el=document.createElement('span');el.textContent=label;grid.append(el);
   }
@@ -8033,7 +8038,7 @@ function psRenderCalendar(rows){
   if(!selected.length){
     const next=events.find(e=>e.date>psDay);
     const empty=document.createElement('p');
-    empty.textContent='이날은 청약 일정이 없어요.';
+    empty.textContent=rows.length?'이날은 청약 일정이 없어요.':'표시할 일정이 없습니다.';
     agenda.append(empty);
     if(next){
       const jump=document.createElement('button');jump.type='button';jump.className='btn';
@@ -8108,6 +8113,8 @@ function psStatusBadge(st, dday){
 }
 function togglePresaleStatus(input){
   psSyncPast(input.checked);
+  if(!document.getElementById('psCalendar').hidden &&
+      !document.querySelector('#psAgenda article'))psDay='';
   renderPresale();
 }
 function renderPresale(){
@@ -8117,7 +8124,8 @@ function renderPresale(){
   const statusOrder = {'접수중':0,'접수예정':1,'발표대기':2,'당첨발표':3,'계약예정':4,'계약중':5,'완료':6};
   const savedOnly=document.getElementById('psSavedOnly').checked;
   document.getElementById('psClearFocus').hidden=!psFocusedKey;
-  document.getElementById('psToolbar').hidden=!!psFocusedKey;
+  document.getElementById('psToolbar').hidden=!!psFocusedKey||psSource==='unavailable';
+  document.getElementById('psSource').classList.toggle('ps-warning',['stale','unavailable'].includes(psSource));
   const rows = psFocusedKey ? _presaleList.filter(r=>psKey(r)===psFocusedKey) : _presaleList
     .filter(r => !savedOnly || psSaved(r))
     .filter(r => showPast ? Object.hasOwn(statusOrder,r['상태'])
@@ -8126,7 +8134,8 @@ function renderPresale(){
     .sort((a,b)=>(statusOrder[a['상태']]??6)-(statusOrder[b['상태']]??6));
   document.getElementById('psListView').classList.toggle('ps-no-results',!rows.length);
   document.getElementById('psEmpty').textContent = rows.length || psSource==='unavailable' ? '' : psFocusedKey
-    ? '선택한 공고를 현재 자료에서 확인할 수 없습니다.' : savedOnly
+    ? '선택한 공고를 현재 자료에서 확인할 수 없습니다.' : !_presaleList.length
+    ? '청약홈에서 조회된 아파트 공고가 없습니다.' : savedOnly
     ? '선택한 조건에 맞는 찜한 공고가 없습니다. 진행·마감 공고도 확인해 보세요.' : showPast
     ? '현재 급지·지역 조건에 맞는 청약 단지가 없습니다.'
     : '접수예정 공고가 없습니다. 접수중·마감 공고도 보려면 위 스위치를 켜세요.';

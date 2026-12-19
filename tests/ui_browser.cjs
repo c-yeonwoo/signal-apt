@@ -3743,6 +3743,24 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#psAgenda article').count(),1);
     assert.equal(await page.locator('#psAgenda a').getAttribute('href'),'https://www.applyhome.co.kr/notice');
     assert.equal(await page.evaluate(()=>psKoreaDay(new Date('2026-12-31T15:00:00Z'))),'2027-01-01');
+    const calendarFeed=await page.evaluate(async()=>{
+      const orig=window.fetch;
+      const states=[];
+      try{
+        for(const source of ['unavailable','ready']){
+          window.fetch=async()=>({ok:true,json:async()=>({source,today:'2026-12-31',items:[]})});
+          await loadPresale();
+          states.push([document.getElementById('psSource').textContent,
+            document.getElementById('psEmpty').textContent,document.querySelector('.ps-cal-layout').hidden,
+            document.querySelector('#psDays [aria-pressed=true]')?.dataset.day||null]);
+        }
+      }finally{window.fetch=orig;await loadPresale();}
+      return states;
+    });
+    assert.match(calendarFeed[0][0],/불러오지 못했습니다/);
+    assert.deepEqual(calendarFeed[0].slice(1),['',true,null]);
+    assert.deepEqual(calendarFeed[1].slice(1),['청약홈에서 조회된 아파트 공고가 없습니다.',false,'2026-12-31']);
+    assert.equal(await page.locator('#psAgenda article').count(),1);
     // Exercise real row selection, popup and pricing controls from the calendar.
     await page.evaluate(()=>{
       const original={mapSplit,plotPins,fetch:window.fetch,L:window.L,psMap:_ms.psMap};
@@ -3939,7 +3957,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#psAgenda article').count(),2);
     assert(await page.locator('#psAgenda').evaluate(el=>{
       const rows=el.querySelectorAll('article');
-      return el.scrollWidth<=el.clientWidth+1 && parseFloat(getComputedStyle(rows[0]).borderBottomWidth)>0 &&
+      return el.scrollWidth<=el.clientWidth+1 &&
+        getComputedStyle(el.querySelector('h3')).backgroundColor!==getComputedStyle(el).backgroundColor &&
+        parseFloat(getComputedStyle(rows[0]).borderBottomWidth)>0 &&
         parseFloat(getComputedStyle(rows[1]).paddingTop)>=12;
     }));
     assert.equal(await page.locator('#psAgenda article').filter({hasText:'진행단지'}).locator('a').getAttribute('href'),'https://www.applyhome.co.kr/');

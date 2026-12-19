@@ -38,6 +38,11 @@ def _pages(endpoint: str, params: dict) -> list[dict]:
             raise ValueError("invalid presale response")
         if int(result.get("page", page)) != page or int(result.get("currentCount", len(batch))) != len(batch):
             raise ValueError("invalid presale page")
+        # APT has years of nationwide history. A simultaneous zero total and zero
+        # rows means the feed is unavailable, even when HTTP returned 200.
+        if (endpoint == "getAPTLttotPblancDetail" and not batch
+                and result.get("totalCount") is not None and int(result["totalCount"]) == 0):
+            raise ValueError("empty nationwide APT feed")
         if result.get("matchCount") is not None:
             count = int(result["matchCount"])
             if expected is not None and expected != count:
