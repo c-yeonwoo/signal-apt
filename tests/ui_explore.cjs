@@ -84,6 +84,12 @@ module.exports = async function guestExplorer(browser) {
     assert.equal(await by('#chart .point').count(),2);
     assert.equal(await by('#chart .price').count(),0); // never interpolate over a missing month
     assert.match(await by('#notice').innerText(),/갱신 대기/);
+    assert.match(await by('#marketTotals').innerText(),/9억 1,000만원.*25건/s);
+    assert.match(await by('#interpretation').innerText(),/[+]2,000만원.*[+]3건/s);
+    assert.equal(await by('#sido [aria-pressed=true]').innerText(),'서울');
+    assert.equal(await by('#order button').count(),3);
+    assert.ok(await by('.controls button,#order button,#district,#cap,#query').evaluateAll(
+      controls=>controls.every(el=>el.getBoundingClientRect().height>=48)));
     await by('#jumpList').click();
     assert.ok(await by('#listTitle').evaluate(el=>el===document.activeElement));
     const reports = by('.overview');
@@ -109,9 +115,9 @@ module.exports = async function guestExplorer(browser) {
     await by('#matches').filter({hasText:'2곳'}).waitFor();
     assert.ok(await by('#limitNote').isVisible());
     const priceRequest = page.waitForRequest(req=>new URL(req.url()).searchParams.get('order')==='price');
-    await by('#order').selectOption('price');
+    await by('[data-order=price]').click();
     assert.equal(new URL((await priceRequest).url()).searchParams.get('max_price'),'80000');
-    await by('#order').selectOption('volume');
+    await by('[data-order=volume]').click();
     await by('#cap').selectOption('');
     await by('#matches').filter({hasText:'3곳'}).waitFor();
     await page.setViewportSize({width:390,height:844});
@@ -136,7 +142,7 @@ module.exports = async function guestExplorer(browser) {
     await by('#query').fill('지연');
     await by('#query').press('Enter');
     await started;
-    await by('#sido').selectOption('경기');
+    await by('#sido').getByRole('button',{name:'경기'}).click();
     await page.getByText('경기 용인시 수지구 거래 흐름').waitFor();
     resolveSlow();
     await by('.row').first().click();
@@ -166,7 +172,7 @@ module.exports = async function guestExplorer(browser) {
     assert.ok(await by('#dock').isHidden());
     await by('.empty button').click();
     await by('.row').first().waitFor();
-    await by('#sido').selectOption('서울');
+    await by('#sido').getByRole('button',{name:'서울'}).click();
     await by('#district').selectOption('11740');
     await by('#failure').waitFor();
     assert.match(await by('#failureMessage').innerText(),/세 달치/);

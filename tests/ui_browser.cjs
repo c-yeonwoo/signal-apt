@@ -692,9 +692,14 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         const out={
           inBounds:rect.left>=-1 && rect.right<=innerWidth+1 && menu.scrollWidth<=menu.clientWidth+1,
           scroll:document.documentElement.scrollWidth,
+          nav:[...document.querySelectorAll('header nav [data-group]')].map(b=>{
+            const r=b.getBoundingClientRect();
+            return r.left>=0 && r.right<=innerWidth && r.height>=48 &&
+              (innerWidth<=760 ? r.top>=innerHeight-70 && r.bottom<=innerHeight : r.top<80);
+          }),
           touch:['acctBtn','alertBtn','date'].every(id=>{
             const r=document.getElementById(id).getBoundingClientRect();
-            return r.width>=44 && r.height>=44;
+            return r.width>=48 && r.height>=48;
           }),
           grids:['.dash-primary','.dash-layout'].map(sel=>getComputedStyle(document.querySelector(sel)).gridTemplateColumns.split(' ').length),
           title:parseFloat(getComputedStyle(document.querySelector('#view-dashboard .page-head')).fontSize),
@@ -702,7 +707,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         email.textContent=previous;
         return out;
       });
-      assert(layout.inBounds && layout.touch && layout.scroll<=viewport && layout.title>=22 && layout.title<=26,
+      assert(layout.nav.length===4 && layout.nav.every(Boolean) && layout.inBounds && layout.touch && layout.scroll<=viewport && layout.title>=22 && layout.title<=26,
         'home header at '+viewport+': '+JSON.stringify(layout));
       assert.deepEqual(layout.grids,viewport>760?[2,2]:[1,1]);
       await page.keyboard.press('Escape');
@@ -728,6 +733,18 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     await page.locator('#briefCycle svg').waitFor();
     assert.equal(await page.locator('#briefCycle rect').count(),12);
+    const scrub=page.locator('#briefCycle .week-scrub');
+    const currentLabel=await scrub.getAttribute('aria-valuetext');
+    await scrub.press('ArrowLeft');
+    const priorLabel=await scrub.getAttribute('aria-valuetext');
+    assert.notEqual(priorLabel,currentLabel);
+    assert.equal(await page.locator('#briefCycle .is-current title').textContent(),priorLabel);
+    assert.ok((await page.locator('#briefCycle figcaption b').innerText()).includes(priorLabel.split(' ')[1]));
+    const barBox=await scrub.boundingBox();
+    await scrub.click({position:{x:barBox.width/24,y:barBox.height/2}});
+    assert.equal(await scrub.inputValue(),'0');
+    await scrub.press('End');
+    assert.equal(await scrub.getAttribute('aria-valuetext'),currentLabel);
     assert.match(await page.locator('#briefCycle h3').innerText(),/서울.*가격 하락폭 축소/);
     assert.match(await page.locator('#briefCycle figcaption').innerText(),/아파트 매매가격지수.*전주 대비/s);
     assert.match(await page.locator('#briefCycle .brief-lead').textContent(),/현재 시장 · 최근 12회.*조기 변화상승.*거래량활발.*1.25배/);
@@ -1090,6 +1107,46 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(new URL(page.url()).hash,'#mypage');
     assert.equal(await page.locator('#mp_capital').isVisible(),true);
     assert.equal(await page.locator('#mp_income').isVisible(),true);
+    const initialCash=await page.locator('#mp_capital').inputValue();
+    await page.locator('#mp_capital').fill('25000');
+    assert.equal(await page.locator('#cashAmount').innerText(),'2억 5,000만원');
+    await page.locator('#mp_capital').fill('');
+    assert.equal(await page.locator('#cashAmount').textContent(),'');
+    await page.locator('#mp_capital').fill('25000');
+    const savedProfile=await page.evaluate(()=>JSON.stringify(_profile));
+    let saveAttempts=0;
+    const failSave=async route=>{
+      saveAttempts++;
+      assert.equal(route.request().method(),'PUT');
+      assert.equal(route.request().postDataJSON().주택수,null);
+      await route.fulfill({status:503,json:{ok:false}});
+    };
+    await page.route('**/api/profile',failSave);
+    await page.locator('#mpSave').click();
+    await page.locator('#mpSaveStatus').getByText(/저장을 확인하지 못했어요/).waitFor();
+    assert.equal(saveAttempts,1);
+    assert.equal(await page.evaluate(()=>JSON.stringify(_profile)),savedProfile);
+    assert.equal(await page.locator('#mpSave').isEnabled(),true);
+    assert.equal(await page.locator('#mp_capital').inputValue(),'25000');
+    await page.unroute('**/api/profile',failSave);
+    const saveResult=await page.evaluate(async()=>{
+      const prev=_profile, reload=loadData, request=window.fetch;
+      try{
+        window.fetch=(url,init)=>url==='/api/profile'?Promise.resolve(new Response('{"ok":true}')):request(url,init);
+        loadData=()=>{};
+        await saveMyPage();
+        return {cash:_profile.가용자본, summary:document.querySelector('#mp_summary').textContent,
+          types:teukgong({..._profile, 생애최초:1, 세대주:1}).filter(t=>t.ok)};
+      }finally{
+        _profile=prev; loadData=reload; window.fetch=request;
+        renderMyPageSummary(); applyProfileHeader(); applyProfileDefaults();
+      }
+    });
+    assert.equal(saveResult.cash,25000);
+    assert.match(saveResult.summary,/미설정.*가용자본/);
+    assert.deepEqual(saveResult.types,[]);
+    assert.equal(await page.locator('dialog button.dialog-close[aria-label="닫기"]').count(),10);
+    await page.locator('#mp_capital').fill(initialCash);
     assert.equal(await page.locator('#mpExtra').getAttribute('open'),null);
     assert.equal(await page.locator('#mp_work').isVisible(),false);
     await page.locator('#mpExtra > summary').focus();
@@ -1137,7 +1194,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#rpcCards').getByText('7억원').waitFor();
     assert.match(await page.locator('#rpcCompare').textContent(),/중앙값 차이 1억원.*저평가됐다는 뜻은 아닙니다/);
     await page.locator('#rpcCompare').getByText(/조건을 맞춘 84㎡형.*2개 공통 구간/).waitFor();
-    await page.locator('#rpcArea').selectOption('59');
+    await page.locator('#rpcArea [value="59"]').click();
+    assert.equal(await page.locator('#rpcArea [aria-pressed=true]').getAttribute('value'),'59');
     await page.locator('#rpcCards').getByText('중앙값 보류').first().waitFor();
     assert.equal(await page.locator('#rpcCards .rpc-median').count(),2);
     assert.match(await page.locator('#rpcCompare').textContent(),/표본 부족/);
@@ -2750,6 +2808,10 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       switchTab('signal'); renderList(); selectRegion('테스트구');
     });
     await page.locator('#signalFlow .flow-rows').waitFor();
+    assert.ok(await page.locator('#signalPanelTrend').evaluate(panel=>{
+      const bounds=id=>panel.querySelector(id).getBoundingClientRect();
+      return bounds('#signalSummary').bottom<=bounds('#chart').top && bounds('#chart').bottom<=bounds('#signalFlow').top+1;
+    }),'show summary and price chart before the extended market flow');
     assert.match(await page.locator('#signalFlow').textContent(),/현재 시장하락폭 축소.*상승 확인 중 · 2\/4회.*조기 변화상승.*1.25배/);
     assert.match(await page.locator('#signalFlow .tier-grid').textContent(),/서울 25구테스트구 · 하.*수도권 전체테스트구 · 중상/);
     await page.locator('#signalFlow button').click();
@@ -2794,6 +2856,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#v2IssuedHistory > summary').click();
     assert.equal(await page.locator('.signal-evidence-details .v2-row').first().isVisible(),false);
     await page.locator('#trendScope').getByText(/가격은 테스트구 기준.*강북14개구 공통/).waitFor();
+    assert.match(await page.locator('#trendSample').textContent(),/2026-09-28.*전세수급지수 180.*매매가격지수 106/);
     const trendOrder=await page.evaluate(()=>['signalSummary','chart','haesolPanel'].map(id=>document.getElementById(id).getBoundingClientRect().top));
     assert(trendOrder[0]<trendOrder[1] && trendOrder[1]<trendOrder[2]);
     for (const months of [6,12,36]){
@@ -3443,6 +3506,14 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       straight:true,fallback:{dash:'7 7',label:'테스트역 · 직선 연결 · 도보시간 미확인',previousRemoved:true},
       escaped:'&lt;img src=x onerror=alert(1)&gt; · 직선 연결 · 도보시간 미확인'});
     await page.evaluate(()=>openCalc('auction-1','검증단지'));
+    assert.ok(await page.locator('#aucCash').evaluate(el=>el.getBoundingClientRect().height>=48));
+    assert.ok(await page.locator('#calcDlg').evaluate(el=>{
+      el.scrollTop=el.scrollHeight;
+      const close=el.querySelector('.auc-header button').getBoundingClientRect();
+      const bounds=el.getBoundingClientRect();
+      el.scrollTop=0;
+      return close.height>=48 && close.top>=bounds.top && close.bottom<=bounds.bottom;
+    }));
     assert.match(await page.locator('#aucScenarioResult').textContent(),/내 자금과 사건별 비용/);
     assert.equal(await page.locator('#calcRights button').count(),0);
     assert.match(await page.locator('#calcRights').textContent(),/저장된 입력 원문은 공개하지 않습니다/);
@@ -3761,6 +3832,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#psPlanStatus').getByText('조건을 삭제했습니다.').waitFor();
     assert.equal(await page.locator('#psPlanResults article').count(),0);
     await page.locator('#psCalendarMode').click();
+    assert.deepEqual(await page.locator('.ps-modes [aria-pressed=true]').allTextContents(),['월간 달력']);
     await page.locator('#psShowPast').check();
     assert.equal(await page.locator('#psAgenda article').count(),2);
     assert.equal(await page.locator('#psAgenda article').filter({hasText:'진행단지'}).locator('a').getAttribute('href'),'https://www.applyhome.co.kr/');

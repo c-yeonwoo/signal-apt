@@ -25,25 +25,32 @@
     <h1>아파트 실거래 비교</h1>
     <div class="controls">
       <div class="location">
-        <select id="sido" aria-label="시도" disabled><option>시도</option></select>
+        <div id="sido" class="choices" role="group" aria-label="시도"></div>
         <select id="district" aria-label="시군구" disabled><option>시군구</option></select>
       </div>
-      <div class="areas" role="group" aria-label="전용면적">
+      <div class="areas choices" role="group" aria-label="전용면적">
         <button type="button" data-area="59" aria-pressed="false">전용 59㎡형</button>
         <button type="button" data-area="84" aria-pressed="true">전용 84㎡형</button>
       </div>
     </div>
   </div>
   <div id="notice" role="status"></div>
-  <div id="loading" class="loading" role="status">국토부 실거래를 확인하고 있어요…</div>
+  <div id="loading" role="status">
+    <span class="sr">국토부 실거래를 확인하고 있어요…</span>
+    <div class="placeholder" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="placeholder lines" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  </div>
   <div id="failure" role="alert" hidden><h2 id="failureTitle"></h2><p id="failureMessage"></p>
     <button id="retry" type="button">다시 조회</button></div>
   <div id="explorer" hidden>
     <section aria-labelledby="trendTitle" class="trend">
-      <div class="heading"><h2 id="trendTitle"></h2><button type="button" id="jumpList">단지 보기 ↓</button></div>
+      <div class="heading"><h2 id="trendTitle"></h2><button type="button" id="jumpList">단지 보기<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2v12m-5-5 5 5 5-5"/></svg></button></div>
       <p id="period" class="muted"></p>
-      <div id="chart"></div>
-      <p id="interpretation"></p>
+      <div id="marketTotals"></div>
+      <div class="plot">
+        <div id="chart"></div>
+        <div id="interpretation"></div>
+      </div>
       <details><summary>집계 기준과 자료 확인일</summary>
         <div id="evidence"></div>
         <p>월말에서 35일이 지난 최근 세 달의 중개거래를 모았어요. 직거래와 확인된 해제 거래는 뺐어요. 늦은 신고나 해제에 따라 값이 달라질 수 있어요.</p>
@@ -51,22 +58,20 @@
       </details>
     </section>
     <section class="browse" aria-labelledby="listTitle">
-      <div class="heading"><h2 id="listTitle" tabindex="-1">거래 단지 <span id="matches"></span></h2><span class="muted">두 곳을 체크해 비교하세요</span></div>
+      <div class="heading"><h2 id="listTitle" tabindex="-1">거래 단지 <span id="matches"></span></h2><span class="muted">비교할 두 곳을 선택하세요</span></div>
       <form role="search" id="searchForm">
-        <input type="search" aria-label="단지명 또는 동 검색" id="query" maxlength="40" placeholder="단지명 또는 동 검색" autocomplete="off">
-        <button type="submit">검색</button>
-      </form>
-      <div class="filters">
-        <label>매매 중앙값
-          <select id="cap" aria-label="매매 중앙값 상한">
-            <option value="">전체 가격</option>
-          </select>
+        <label class="searchField">
+          <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+          <input type="search" aria-label="단지명 또는 동 검색" id="query" maxlength="40" placeholder="단지명 또는 동 검색" autocomplete="off">
         </label>
-        <select id="order" aria-label="단지 정렬">
-          <option value="volume">거래 많은 순</option>
-          <option value="price">중앙값 낮은 순</option>
-          <option value="recent">최근 거래순</option>
+        <select id="cap" aria-label="매매 중앙값 상한">
+          <option value="">전체 가격</option>
         </select>
+      </form>
+      <div id="order" role="group" aria-label="단지 정렬">
+        <button type="button" data-order="volume" aria-pressed="true">거래 많은 순</button>
+        <button type="button" data-order="price" aria-pressed="false">중앙값 낮은 순</button>
+        <button type="button" data-order="recent" aria-pressed="false">최근 거래순</button>
       </div>
       <p class="muted" id="limitNote" hidden>세 달간 3건 이상 거래된 단지의 중앙값 기준이에요. 현재 호가와는 차이가 날 수 있어요.</p>
       <div class="columns"><span>단지 · 법정동</span><span>거래량</span><span>매매 중앙값</span><span>비교</span></div>

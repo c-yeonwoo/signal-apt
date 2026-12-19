@@ -35,6 +35,10 @@
   const selected = id => selection.some(row => row.id === id);
   const regionName = r => r.sido + ' ' + r.name;
   const say = message => { $('live').textContent = message; };
+  const choice = group => $(group).querySelector('[aria-pressed=true]')?.value;
+  function choose(group, value) {
+    for (const button of $(group).children) button.setAttribute('aria-pressed',String(button.value===value));
+  }
   for (const n of [3,4,5,6,7,8,9,10,12,15,20,25,30,35,40,50]) {
     $('cap').append(new Option(n+'억 이하',String(n * 10000)));
   }
@@ -62,7 +66,7 @@
     $('failureMessage').textContent = message;
   }
   function setDistricts() {
-    const list = regions.filter(r => r.sido === $('sido').value);
+    const list = regions.filter(r => r.sido === choice('sido'));
     $('district').replaceChildren(...list.map(r => new Option(r.name + (r.available ? '' : ' · 자료 대기'), r.code)));
     $('district').value = (list.find(r => r.available) || list[0]).code;
     $('district').disabled = false;
@@ -75,9 +79,22 @@
       regions = data.regions;
       const first = regions.find(r => r.available);
       if (!first) return fail('비교할 기간의 자료를 준비하고 있어요. 잠시 후 다시 확인해 주세요.');
-      $('sido').replaceChildren(...[...new Set(regions.map(r => r.sido))].map(s => new Option(s,s)));
-      $('sido').value = first.sido;
-      $('sido').disabled = false;
+      const provinces = [...new Set(regions.map(r => r.sido))];
+      const order = ['서울','경기','인천'];
+      const rank = s => order.includes(s) ? order.indexOf(s) : order.length;
+      $('sido').replaceChildren(...provinces.sort((a,b)=>rank(a)-rank(b)).map(s => {
+        const button = make('button',s);
+        button.type = 'button';
+        button.value = s;
+        button.onclick = () => {
+          if (choice('sido')===s) return;
+          choose('sido',s);
+          setDistricts();
+          load(1,true);
+        };
+        return button;
+      }));
+      choose('sido',first.sido);
       setDistricts();
       await load();
     } catch (error) { fail(trouble(error)); }
@@ -93,19 +110,25 @@
     $('period').textContent = period(d) + ' · 전용 ' + d.area + '㎡형';
     $('evidence').textContent = '자료 확인일 ' + dates(d) + ' · ' + d.area + '㎡ 이상 ' + (d.area+1) + '㎡ 미만';
     $('notice').textContent = d.dated ? '자료 확인 '+dates(d)+' · 일부 월 갱신 대기' : '';
+    $('marketTotals').replaceChildren();
     if (d.monthly.every(m=>m.count===0)) {
       $('chart').replaceChildren(make('strong','세 달간 확인된 중개거래가 없어요.'),
         make('p','다른 면적이나 인근 지역을 살펴보세요.','muted'));
       $('interpretation').replaceChildren();
       return;
     }
+    const total = make('div');
+    total.append(make('span','3개월 매매 중앙값','muted'),make('strong',price(d.total.median)));
+    const sales = make('div');
+    sales.append(make('span','중개거래','muted'),make('strong',number(d.total.count)+'건'));
+    $('marketTotals').append(total,sales);
     const rows = d.monthly, values = rows.map(r => r.median).filter(n => n !== null);
     const min = Math.min(...values), max = Math.max(...values);
     const peak = Math.max(1,...rows.map(r => r.count));
     const plot = svg('svg', {viewBox:'0 0 300 116', 'aria-hidden':'true', preserveAspectRatio:'none'});
     const x = i => i * 100 + 50;
     // A small difference in the median should not fill the entire price plot.
-    const span = Math.max(max - min, max * .1);
+    const span = values.length ? Math.max(max - min, max * .1) : 1;
     const y = p => 29 - 37 * (p - (max + min) / 2) / span;
     for (const level of [12, 48, 115])
       plot.append(svg('line', {x1:0,x2:300,y1:level,y2:level,class:'gridline'}));
@@ -126,14 +149,20 @@
       for (const r of rows) out.append(make('span', format(r)));
       return out;
     };
-    $('chart').replaceChildren(legend, dataRow('amounts',r => price(r.median)),plot,
+    $('chart').replaceChildren(legend, dataRow('amounts',r => r.count ? price(r.median) : '거래 없음'),plot,
       dataRow('counts',r => number(r.count) + '건'), dataRow('labels',r => Number(r.month.slice(4)) + '월'));
     const a = rows[0], b = rows[2];
-    const change = (value, unit) => value === 0 ? '변화 없음' : unit(Math.abs(value)) + (value > 0 ? ' 증가' : ' 감소');
-    const comparison = make('strong',Number(a.month.slice(4)) + '월 대비 ' + Number(b.month.slice(4)) + '월');
-    const diff = a.median === null || b.median === null ? '가격 비교 보류' :
-      '중앙값 ' + change(b.median-a.median,price);
-    $('interpretation').replaceChildren(comparison,make('span', diff), make('span','거래량 ' + change(b.count-a.count,n=>n+'건')));
+    const change = (label, value, unit) => {
+      const line = make('span', label+' ');
+      const direction = value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
+      const text = value === null ? '월 10건 미만' : value === 0 ? '변화 없음' :
+        (value>0?'+':'−') + unit(Math.abs(value));
+      line.append(make('b',text,direction));
+      return line;
+    };
+    const comparison = make('span',Number(b.month.slice(4))+'월 · '+Number(a.month.slice(4))+'월 대비','muted');
+    const diff = a.median === null || b.median === null ? null : b.median-a.median;
+    $('interpretation').replaceChildren(comparison,change('중앙값',diff,price),change('거래량',b.count-a.count,n=>number(n)+'건'));
   }
 
   function report(row, trend) {
@@ -144,7 +173,14 @@
     title.append(make('strong','전용 '+trend.area+'㎡형 실거래'),make('span',period(trend),'muted'));
     const summary = row.count < 3 ? row.count+'건만 거래돼 가격을 비교하기 어려워요.' :
       '거래 범위 '+price(row.low)+' ~ '+price(row.high);
-    panel.append(title,make('p',summary));
+    panel.append(title);
+    if (row.median !== null && trend.total?.median != null) {
+      const diff = row.median - trend.total.median;
+      const note = make('p',trend.region.name+' 중앙값 '+price(trend.total.median));
+      note.append(make('strong',diff ? '보다 '+price(Math.abs(diff))+(diff>0?' 높아요.':' 낮아요.') : '과 같아요.'));
+      panel.append(note);
+    }
+    panel.append(make('p',summary,'muted'));
     const months = make('div',undefined,'reportMonths');
     for (const m of row.monthly || []) {
       const cell = make('div');
@@ -153,14 +189,9 @@
       months.append(cell);
     }
     panel.append(months,make('p','최근 계약 '+row.last_date.replaceAll('-','.')+' · 전용 '+size(row),'muted'));
-    if (row.median !== null && trend.total?.median != null) {
-      const diff = row.median-trend.total.median;
-      panel.append(make('p',trend.region.name+' 같은 면적대의 중앙값('+price(trend.total.median)+')과 '+
-        (diff ? '비교해 '+price(Math.abs(diff))+(diff>0?' 높아요.':' 낮아요.') : '같아요.')));
-    }
     const hint = row.count < 5 ? '거래가 적어 한두 건의 영향이 커요. 더 긴 기간의 거래도 확인하세요.' :
       '가격 차이를 해석할 때는 거래된 집의 층과 평면을 확인하세요.';
-    panel.append(make('p','월별 중앙값은 3건부터 표시해요. '+hint,'muted'));
+    panel.append(make('p',(row.monthly?.some(m=>m.count>0&&m.count<3)?'월별 중앙값은 3건부터 표시해요. ':'')+hint,'muted'));
     return panel;
   }
   function tile(row, trend) {
@@ -193,7 +224,10 @@
       }
       panel.hidden = !showing;
       open.setAttribute('aria-expanded',String(showing));
-      if (showing) open.scrollIntoView({block:'nearest'});
+      if (showing) {
+        const height = innerHeight - $('dock').offsetHeight;
+        (entry.offsetHeight <= height ? entry : open).scrollIntoView({block:'nearest'});
+      }
     };
     button.append(indicator);
     button.onclick = () => {
@@ -218,7 +252,8 @@
     }
     $('chosen').replaceChildren();
     for (const row of selection) {
-      const remove = make('button',labelFor(row,selection));
+      const remove = make('button');
+      remove.append(make('span',labelFor(row,selection)));
       remove.setAttribute('aria-label',regionName(row.region)+' '+row.dong+' '+row.name+' 비교에서 빼기');
       remove.onclick = () => {
         selection = selection.filter(r => r.id !== row.id);
@@ -252,9 +287,10 @@
     }
     $('results').setAttribute('aria-busy','true');
     $('results').inert = true;
+    if (!changing) say('거래 단지를 확인하고 있어요.');
     $('more').disabled = true;
     try {
-      const args = {code,area,page,query,order:$('order').value};
+      const args = {code,area,page,query,order:choice('order')};
       if ($('cap').value) args.max_price = $('cap').value;
       const d = await read('complexes',args,controller.signal);
       if (controller !== request || controller.signal.aborted) return;
@@ -341,9 +377,10 @@
       a.high < b.low || b.high < a.low ? '두 단지의 거래 가격 범위는 겹치지 않아요.' :
       '두 단지의 거래 가격 범위가 겹쳐요. 같은 층과 평면끼리 한 번 더 비교하세요.';
     const brief = make('div',undefined,'summary');
-    brief.append(make('p',summary),make('p',evidence+' '+next,'summaryDetail'));
+    brief.append(make('p',summary),make('p',evidence,'summaryDetail'));
     $('comparisonBody').replaceChildren(make('p',period(d)+' · 전용 '+d.area+'㎡형 중개거래','muted'),
       brief,table,
+      make('p',next,'nextCheck'),
       make('p','거래량은 이 기간에 계약한 중개거래 건수예요. 확인된 해제 거래는 제외했어요. 표본이 적거나 층·향·평면이 다르면 가격 차이가 달라질 수 있어요.','muted'));
     if (d.items.some(r=>r.dated)) $('comparisonBody').append(make('p','일부 월은 갱신 대기 중입니다. 자료 확인일을 확인해 주세요.','caution'));
   }
@@ -351,7 +388,7 @@
     comparisonRequest?.abort();
     $('query').value = lastQuery;
     $('cap').value = lastCap;
-    $('order').value = lastOrder;
+    choose('order',lastOrder);
     $('comparison').hidden = true;
     $('explorer').hidden = false;
     document.querySelector('.toolbar').hidden = false;
@@ -376,7 +413,10 @@
     if (!history.state?.compare) history.pushState({compare:true},'');
     window.scrollTo(0,0);
     $('compareTitle').focus({preventScroll:true});
-    $('comparisonBody').replaceChildren(make('p','두 단지의 거래를 확인하고 있어요…'));
+    const loading = make('div', undefined, 'placeholder lines');
+    loading.setAttribute('role','status');
+    loading.append(make('span','두 단지의 거래를 확인하고 있어요…','sr'), make('i'),make('i'),make('i'),make('i'));
+    $('comparisonBody').replaceChildren(loading);
     const controller = comparisonRequest = new AbortController();
     try {
       const d = await read('compare',{area,first:selection[0].id,second:selection[1].id},controller.signal);
@@ -385,13 +425,20 @@
       if (!controller.signal.aborted) $('comparisonBody').replaceChildren(make('p',trouble(error),'caution'));
     }
   }
-  $('sido').onchange = () => {setDistricts();load(1,true);};
   $('district').onchange = () => load(1,true);
   $('jumpList').onclick = () => {
     $('listTitle').focus({preventScroll:true});
     $('listTitle').scrollIntoView({block:'start'});
   };
-  $('cap').onchange = $('order').onchange = () => load();
+  $('cap').onchange = () => load();
+  for (const button of $('order').children) {
+    button.value = button.dataset.order;
+    button.onclick = () => {
+      if (choice('order') === button.value) return;
+      choose('order',button.value);
+      load();
+    };
+  }
   document.querySelectorAll('[data-area]').forEach(btn => {
     btn.onclick = () => {
       if (area === Number(btn.dataset.area)) return;

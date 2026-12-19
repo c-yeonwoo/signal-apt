@@ -141,4 +141,4 @@ def test_spacing_and_touch_scale():
         "4px", "8px", "12px", "16px", "24px", "32px",
     ]
     assert root["--page-inset"] == "clamp(16px,3vw,40px)"
-    assert int(root["--touch"].removesuffix("px")) >= 44
+    assert int(root["--touch"].removesuffix("px")) >= 48
