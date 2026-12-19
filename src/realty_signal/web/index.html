@@ -526,6 +526,12 @@
   .tx-costs label.tx-edit input { width:64px; background:#fff; border:1px solid var(--line); border-radius:5px; padding:2px 5px; color:var(--txt); }
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background:#ffffff; color:#1e293b; box-shadow:0 4px 18px rgba(0,0,0,.5); }
   .leaflet-popup-content { font-size:12px; line-height:1.4; }
+  .ms-map.report-route :is(.leaflet-marker-icon,.leaflet-marker-shadow,.ov-ctl) { visibility:hidden; }
+  .ms-map.report-route .ms-map-cta { visibility:hidden; }
+  .ms-map .leaflet-tooltip.station-label {
+    max-width:min(36vw,165px); white-space:normal; overflow-wrap:anywhere; word-break:keep-all;
+    text-wrap:balance; text-align:center; font:600 13px/1.4 var(--font-sans);
+  }
   .mpin { width:16px; height:16px; border-radius:50%; border:2px solid #fff; box-shadow:0 2px 6px rgba(24,40,63,.32); }
   .mpin.sel { width:22px; height:22px; box-shadow:0 0 0 3px var(--panel),0 0 0 6px var(--accent); z-index:1000; }
   .mpin.group { width:26px; height:26px; display:grid; place-items:center; color:#fff; font-size:10px; font-weight:800; }
@@ -805,7 +811,8 @@
     #v2ReportDlg.v2-map-expanded { height:48dvh; max-height:48dvh; }
     body.v2-report-map #v2MapSpace { display:inline-block; margin-left:auto; }
     body.v2-report-map:has(#v2ReportDlg:not(.v2-map-expanded)) :is(#laMap,#hbMap,#qsMap,#auctionMap) { height:18dvh !important; }
-    body.v2-report-map .ms-map :is(.ms-map-cta,.ov-ctl) { display:none; }
+    body.v2-report-map .ms-map :is(.leaflet-marker-icon,.leaflet-marker-shadow,.ov-ctl) { visibility:hidden; }
+    body.v2-report-map .ms-map .ms-map-cta { visibility:hidden; }
     body.v2-report-map.tab-all #laMap,
     body.v2-report-map.tab-general #hbMap,
     body.v2-report-map.tab-quicksale #qsMap,
@@ -2928,6 +2935,8 @@ const chart = echarts.init(document.getElementById('chart'));
 function fitHeaderHeight(){
   const h=document.querySelector('header')?.offsetHeight;
   if(h) document.documentElement.style.setProperty('--hh', h+'px');
+  const footer=document.querySelector('body > footer');
+  if(footer) document.documentElement.style.setProperty('--footer-h',footer.offsetHeight+'px');
   const subnav=document.getElementById('groupSubnav');
   document.documentElement.style.setProperty('--subnav-h',subnav?.offsetHeight+'px' || '0px');
 }
@@ -9520,7 +9529,15 @@ async function hcEvidence(home,node){
   const {region,name,asking,exclusive_m2,floor}=home;
   if(home.reference){node.textContent='자금 계산용 가정';return;}
   if(home.manual){node.textContent='직접 입력 · 단지 실거래 미대조';return;}
-  if(home.reportEvidence){node.textContent=home.reportEvidence;return;}
+  if(home.reportEvidence){
+    node.className='hc-evidence';
+    for(const part of home.reportEvidence){
+      const line=document.createElement('span');
+      line.textContent=part;
+      node.append(line);
+    }
+    return;
+  }
   node.textContent='같은 전용면적 거래 확인 중…';
   try{
     const q=await hcRequest('/api/complex/'+encodeURIComponent(region)+'/'+encodeURIComponent(name)+'/quote-check',
@@ -12690,7 +12707,7 @@ function _analysisShowRoute(which){
   _analysisRouteLayer=L.polyline(path,{color:'#2563eb',weight:4,opacity:.9}).addTo(map);
   map.fitBounds(_analysisRouteLayer.getBounds().pad(.18),{maxZoom:15});
 }
-let _v2StationLayer=null, _reportPin=null;
+let _v2StationLayer=null, _reportPin=null, _routeContainer=null;
 function clearReportPin(){
   _reportPin?.remove();
   _reportPin=null;
@@ -12716,6 +12733,8 @@ window.focusV2ReportMap=focusV2ReportMap;
 window.clearReportPin=clearReportPin;
 function clearV2StationRoute(){
   _v2StationLayer?.remove(); _v2StationLayer=null;
+  _routeContainer?.classList.remove('report-route');
+  _routeContainer=null;
 }
 function showV2StationRoute(data, focus=false){
   clearV2StationRoute();
@@ -12736,16 +12755,21 @@ function showV2StationRoute(data, focus=false){
     fillColor:'#0b6e75',fillOpacity:1});
   const label=routed?`${esc(station.name||'가까운 역')} · 도보 약 ${Number(walk.minutes)}분${walk.distance_m!=null?` · 경로 ${Number(walk.distance_m)}m`:''}`
     :`${esc(station.name||'가까운 역')} · 직선 연결 · 도보시간 미확인`;
-  marker.bindTooltip(label,{direction:'top'});
-  _v2StationLayer=L.layerGroup([line,marker]).addTo(map);
+  marker.bindTooltip(label,{direction:'auto',className:'station-label'});
+  const layers=[line,marker];
+  if(focus && !_reportPin)layers.push(L.circleMarker(data.listing.coordinate,{
+    radius:9,color:'#fff',weight:3,fillColor:'#b74727',fillOpacity:1,interactive:false}));
+  _v2StationLayer=L.layerGroup(layers).addTo(map);
   if(focus){
     map.closePopup?.();
     map.invalidateSize?.({pan:false,animate:false});
-    const rect=map.getContainer?.().getBoundingClientRect();
+    _routeContainer=map.getContainer?.();
+    _routeContainer?.classList.add('report-route');
+    const rect=_routeContainer?.getBoundingClientRect();
     const panel=document.getElementById('v2ReportDlg');
     const overlap=rect&&panel.open&&innerWidth>700?Math.max(0,panel.getBoundingClientRect().right-rect.left):0;
     map.fitBounds(line.getBounds().pad(.25),{maxZoom:16,animate:false,
-      paddingTopLeft:[overlap+14,22],paddingBottomRight:[14,14]});
+      paddingTopLeft:[overlap+22,44],paddingBottomRight:[22,40]});
     marker.openTooltip?.();
   }
   return true;

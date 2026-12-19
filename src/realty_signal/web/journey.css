@@ -402,6 +402,15 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 #signalSummary .signal-assessment-why { max-width:74ch; }
 #view-signal #trendPeriod { flex-wrap:wrap; max-width:100%; }
 #hcHomes .hc-area { display:inline-block; }
+#homeCompare #hcHomes .hc-row .hc-evidence {
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; margin:10px 0 0;
+  padding-top:8px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums;
+}
+#hcHomes .hc-evidence span:first-child { color:var(--txt); font-weight:600; }
+@media(max-width:540px) {
+  #hcHomes .hc-evidence span { flex-basis:100%; }
+  #hcHomes .hc-evidence span:first-child { text-wrap:balance; }
+}
 #hcHomes .hc-letter::after { content:" · "; }
 @media(max-width:460px) {
   #hcHomes .hc-letter::after { content:none; }
@@ -410,7 +419,7 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 }
 #hcHomes .hc-row small { word-break:keep-all; overflow-wrap:anywhere; }
 @media(min-width:761px) {
-  #view-all:not(.complex-only) { display:flex; flex-direction:column; min-height:calc(100dvh - var(--hh)); }
+  #view-all:not(.complex-only) { display:flex; flex-direction:column; min-height:calc(100dvh - var(--hh) - var(--footer-h,0px)); }
   #view-all .find-content { display:flex; flex-direction:column; flex:1; }
   #view-all #laResults { height:auto; min-height:340px; max-height:880px; flex:1 0 340px; }
   #view-all #laList { contain:size; }
