@@ -289,6 +289,8 @@ async def _auto_refresh_loop():
     import asyncio
     import time
 
+    from realty_signal.services import storage_health
+
     def locality_job():
         if (config.public_data_key() and config.odsay_analysis_approved()
                 and config.odsay_cache_approved() and store.load_localities().empty):
@@ -338,6 +340,7 @@ async def _auto_refresh_loop():
         ("school_zones", school_zone_job, 7*86400),
         ("backup", _scheduled_backup, 86400),
         ("credential_expiry", db.expire_credentials, 3600),
+        ("storage_health", storage_health.maintain, 3600),
         ("watch_alerts", watch_alert_job, 900),
         ("region_alerts", region_alert_job, 900),
         ("presale_documents", presale_documents.refresh, 900),

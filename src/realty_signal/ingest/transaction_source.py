@@ -40,9 +40,23 @@ def _quota_key(key):
     return f"molit:blocked:{day}:{sha256(key.encode()).hexdigest()[:16]}"
 
 
+PREFETCH_RESERVE = 96 * 1024**2
+
+
 def room_for_prefetch():
     # Leave space for user records, SQLite WAL and backups on the small volume.
-    return shutil.disk_usage(db.DB.parent).free > 96 * 1024**2
+    try:
+        return shutil.disk_usage(db.DB.parent).free > PREFETCH_RESERVE
+    except OSError:
+        return False
+
+
+def _room_for_archive():
+    # Keep foreground lookups available longer than prefetch, but never crowd out user writes.
+    try:
+        return shutil.disk_usage(db.DB.parent).free > 32 * 1024**2
+    except OSError:
+        return False
 
 
 def _reserved(used, runs, limit):
@@ -168,6 +182,8 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only
         while pages < 100 and time.monotonic() < deadline:
             if background and not room_for_prefetch():
                 return {"status": "failed", "items": [], "error": "prefetch_storage"}
+            if not _room_for_archive():
+                return {"status": "failed", "items": [], "error": "archive_storage"}
             if not _claim_request(key, background=background):
                 if background:
                     return {"status": "failed", "items": [], "error": "prefetch_quota"}
@@ -228,6 +244,8 @@ def fetch_items(base, lawd, key, ym, *, timeout=12, background=False, cache_only
         # active set can still have a new cancellation count or expiry time.
         content_hash = _content_hash(result["items"])
         packed = _pack(result)
+        if not _room_for_archive():
+            return {"status": "failed", "items": [], "error": "archive_storage"}
         payload = json.dumps(packed, ensure_ascii=False)
         pointer = {k: v for k, v in result.items() if k != "items"}
         pointer["revision"] = content_hash

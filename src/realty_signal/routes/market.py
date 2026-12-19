@@ -61,7 +61,7 @@ def operations(request: Request):
     if err := deps.require_admin(request):
         return err
     from realty_signal import backup, jobs, llm
-    from realty_signal.services import report_narrative
+    from realty_signal.services import report_narrative, storage_health
     from realty_signal.ingest.pipeline import cache_health
     job_status = jobs.status()
     from realty_signal.time_kst import transaction_months
@@ -73,7 +73,7 @@ def operations(request: Request):
             return None
         return {k: data.get(k) for k in ("checked_at", "through_month", "targeted", "completed", "pending")}
 
-    return {"jobs": job_status, "recent_jobs": jobs.recent(),
+    return {"jobs": job_status, "recent_jobs": jobs.recent(), "storage": storage_health.status(),
             "trade_coverage": coverage("health:complex_prefetch"),
             "listing_price_coverage": coverage("health:listing_prices") if private else None,
             "backup": {"configured": backup.enabled(),
