@@ -345,7 +345,8 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
                          "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
                          "asof": price["adjusted"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
     if price.get("registry"):
-        evidence.append({"id": "registry", "label": ("단지 도로명·사용승인일·세대수 대조"
+        evidence.append({"id": "registry", "label": ("단지명·사업지 이력과 건축물대장 대조"
+                         if price.get("match_method") == "project_history" else "단지 도로명·사용승인일·세대수 대조"
                          if price["registry"].get("road") else "단지 지번·사용승인일·세대수 대조"),
                          "source": "K-apt 단지 기본정보 · 건축물대장 표제부",
                          "url": "https://www.k-apt.go.kr/web/board/webReference/boardList.do",

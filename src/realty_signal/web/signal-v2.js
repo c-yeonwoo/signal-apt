@@ -709,7 +709,7 @@
             : listingPriceSummary(price, report.partial_failures, item.stale)}</div>
           ${listingPriceChart(item, price)}
           ${price.rounded_area && !item.stale && !item.source_conflict ? '<p class="v2-muted">원자료의 소수 자릿수가 달라 전용면적을 0.01㎡까지 맞춰 대조했어요.</p>' : ''}
-          ${price.registry && !item.stale && !item.source_conflict ? `<p class="v2-muted">K-apt(${esc(price.registry.asof)})와 건축물대장(${esc(price.registry.checked)})에서 ${price.registry.road?'도로명으로 연결한 단지의 사용승인일과 세대수':'단지 지번·사용승인일·세대수'}가 일치해요.</p>` : ''}
+          ${price.registry && !item.stale && !item.source_conflict ? `<p class="v2-muted">K-apt(${esc(price.registry.asof)})와 건축물대장(${esc(price.registry.checked)})에서 ${price.match_method==='project_history'?'단지명과 사업지 이력을 대조했고, 사용승인일과 세대수':price.registry.road?'도로명으로 연결한 단지의 사용승인일과 세대수':'단지 지번·사용승인일·세대수'}가 일치해요.</p>` : ''}
           ${adjustmentDetails(price, item)}
           ${listingAdjusted(price) && listingTradeSampleReady(price)
             ? `<details class="lr-adjustment"><summary>보정 전 인근 층 실거래 · ${esc(price.표본수)}건</summary>${listingTradeFacts(price)}${priceBandFacts(item, price)}</details>`

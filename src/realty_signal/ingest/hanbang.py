@@ -189,6 +189,10 @@ def _fetch_pages(location: dict, *, max_pages: int, page_size: int,
                     lot = str(raw.get("lotno") or "").strip()
                     if re.fullmatch(r"(?:[가-힣]+리 )?[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?", lot):
                         parcels[ad_id] = lot if parcels.get(ad_id, lot) == lot else None
+                    elif lot:
+                        # A development site is not a legal parcel or a geocoding target.
+                        key = (ad_id, "site")
+                        parcels[key] = lot if parcels.get(key, lot) == lot else None
                 previous = seen.get(ad_id) or fresh.get(ad_id)
                 if previous is None:
                     fresh[ad_id] = item

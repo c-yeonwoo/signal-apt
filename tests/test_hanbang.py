@@ -235,7 +235,8 @@ def test_private_cache_and_integrated_listings_do_not_leak(tmp_path, monkeypatch
     monkeypatch.setenv("PERSONAL_LISTING_EMAIL", "owner@example.com")
     cache = tmp_path / "hanbang.json"
     cache.write_text(json.dumps({"ready": True, "listings": [
-        {**hanbang.normalize(_raw()), "지역": "노원구", "시도": "서울", "_parcel_key": "private-test-token", "_building_key": "private-tower-key", "fetched_at": time.time()}],
+        {**hanbang.normalize(_raw()), "지역": "노원구", "시도": "서울", "_parcel_key": "private-test-token",
+         "_project_key": "private-site-key", "_building_key": "private-tower-key", "fetched_at": time.time()}],
         "regions": ["노원구"], "_scan_ver": api._HANBANG_SCAN_VER}, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(api, "HANBANG_FILE", cache)
     monkeypatch.setattr(api, "_regime", lambda: {"regions": {"노원구": {"급지": "C"}}})
@@ -246,6 +247,8 @@ def test_private_cache_and_integrated_listings_do_not_leak(tmp_path, monkeypatch
     owner, guest = _client("owner@example.com"), _client("guest@example.com")
     assert len(owner.get("/api/general-listings").json()["listings"]) == 1
     assert "private-tower-key" not in owner.get("/api/general-listings").text
+    assert "private-site-key" not in owner.get("/api/general-listings").text
+    assert "private-site-key" not in owner.get("/api/listings/all?types=일반매물&view=card").text
     assert "private-tower-key" not in owner.get("/api/listings/all?types=일반매물&view=card").text
     assert "private-test-token" not in owner.get("/api/general-listings").text
     assert "private-test-token" not in owner.get("/api/listings/all?types=일반매물&view=card").text
@@ -710,3 +713,21 @@ def test_layout_peers_separate_from_transactions_and_exclude_self_and_duplicates
     for bad in (84.5, 222, True, "junk", "nan"):
         assert hanbang.normalize(_raw(splyArea=bad))["공급면적"] is None
     assert hanbang.normalize(_raw(drcNm="연락처"))["방향"] is None
+
+
+def test_development_site_is_never_promoted_to_a_parcel_or_propagated(monkeypatch):
+    from realty_signal.services import complex_identity as ci
+    raw = [_raw(1, emdLiNm="상계동", lotno="256-1번지 일대", bldgAptcmplIndctYn="Y"), _raw(2)]
+    monkeypatch.setattr(hanbang, "_request", lambda *_: {"data": {"a": raw}})
+    parcels = {}
+    rows, status = hanbang._fetch_pages({"ctpvCdPk": 1, "sggCdPk": 3}, max_pages=1, page_size=10, parcels=parcels)
+    ci.mark_parcels(rows, "11350", parcels)
+    site = ci.project_key("11350", "상계동", "256-1번지 일원")
+    assert site and rows[0]["_project_key"] == site
+    assert rows[0]["_building_key"] == ci.building_key(site, "102")
+    assert "_project_key" not in rows[1] and not any("_parcel_key" in r for r in rows)
+    assert "256-1" not in json.dumps([rows, status])
+    assert not ci.project_key("11350", "상계동", "산256-1번지 일원")
+    assert not ci.project_key("11350", "상계동", "256-1, 22번지 일대")
+    ci.mark_parcels(rows, "11350", {**parcels, "2": "256-1"})
+    assert all(r["_parcel_conflict"] and "_project_key" not in r for r in rows)

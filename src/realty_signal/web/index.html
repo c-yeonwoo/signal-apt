@@ -5407,7 +5407,7 @@ function listingPriceCoverage(rows,history){
   const holds=new Map(), labels={identity:'단지 확인',no_sales:'유사 면적 거래 없음',one_sale:'거래 한 건뿐',floor:'층 보정 한계',quality:'거래 시점·편차 등'};
   const hold=label=>holds.set(label,(holds.get(label)||0)+1);
   let total=0,raw=0,adjusted=0,ranges=0,joined=0,blended=0,rounded=0,extended=0,older=0,similar=0,verified=0,towers=0,trend=0,layout=0;
-  let addresses=0, supported=0;
+  let projects=0, supported=0;
   const fullHistory=new Set();
   for(const row of rows){
     if(row.source!=='hanbang'||row.유형!=='일반매물') continue;
@@ -5417,11 +5417,12 @@ function listingPriceCoverage(rows,history){
     if(p.history_months===24 && row.지역코드) fullHistory.add(row.지역코드);
     if(p.registry) verified++;
     if(row.asking_comparison?.layout_peers) layout++;
+    if(p.sparse?.address_check){hold('주소 재확인');continue;}
+    if(p.sparse?.missing_parcel){hold('지번 미확인');continue;}
     if(p.상태==='관측비교') raw++;
     else if(p.adjusted) adjusted++;
     else if(p.sparse){
       ranges++;
-      if(p.sparse.address_check) addresses++;
       if(p.sparse.support) supported++;
       if(p.sparse.extended) extended++;
       if(p.sparse.months>12) older++;
@@ -5430,6 +5431,7 @@ function listingPriceCoverage(rows,history){
       if(p.sparse.trend_pairs) trend++;
     }
     else {hold(Object.hasOwn(labels,p.hold_group)?labels[p.hold_group]:'기타 자료 확인');continue;}
+    if(p.match_method==='project_history') projects++;
     if(['name_dong_area','parcel_area_apt_seq'].includes(p.match_method)) joined++;
     if(p.adjusted?.nearby_count) blended++;
     if(p.rounded_area) rounded++;
@@ -5451,7 +5453,8 @@ function listingPriceCoverage(rows,history){
   return `필터 적용 전 일반매물 ${n(total)}건 중 ${n(priced)}건(${(100*priced/total).toFixed(2)}%)에 가격 근거가 있어요. `+
     `실거래 비교 ${n(raw)}건 · 보정 참고가만 ${n(adjusted)}건 · 추정 범위만 ${n(ranges)}건 · 보류 ${n(total-priced)}건`+
     historyNote+
-    (addresses||supported?` / 추정 중 주소 재확인 ${n(addresses)}건 · 같은 동·인근 층·다른 평형 참고 ${n(supported)}건`:'')+
+    (projects?` / 단지명·사업지 이력 대조로 비교한 ${n(projects)}건 포함`:'')+
+    (supported?` / 같은 동·인근 층·다른 평형 참고 ${n(supported)}건`:'')+
     (extended?` / 추가 범위 ${n(extended)}건 중 1년 초과 이력 사용 ${n(older)}건 · 유사 면적 ${n(similar)}건(중복 가능)`:'')+
     (towers||trend?` / 단지 흐름 보정 ${n(trend)}건 · 같은 동 반영 ${n(towers)}건(중복 가능)`:'')+
     (layout?` / 향·면적·방 수가 같은 광고 비교 ${n(layout)}건(가격 제공률과 별도)`:'')+
@@ -5803,6 +5806,10 @@ function _laArea(x){
   return `전용 ${size}㎡${Number.isFinite(py)&&py>0?` · ${py}평`:''}${level}`;
 }
 function listingPriceLine(price,compact=false){
+  if(price?.match_method==='project_history'){
+    const line=listingPriceLine({...price,match_method:null},compact);
+    return line?'단지 이력 대조 · '+line:'';
+  }
   const a=price?.adjusted;
   if(a?.price>0&&a.count>=3&&Number.isFinite(a.gap_pct)){
     const diff=a.gap_pct===0?'와 비슷함':`보다 ${Math.abs(a.gap_pct)}% ${a.gap_pct<0?'낮음':'높음'}`;
@@ -5860,7 +5867,7 @@ function _laTradePriceEvidence(row){
   const price=row?.price_comparison;
   const diff=price?.['호가차이율'];
   const count=price?.['표본수'];
-  if(price?.match_method==='parcel_area_apt_seq'||price?.mixed_area||price?.비교개월>6||price?.['상태']!=='관측비교'||typeof diff!=='number'||!Number.isFinite(diff)
+  if(['parcel_area_apt_seq','project_history'].includes(price?.match_method)||price?.mixed_area||price?.비교개월>6||price?.['상태']!=='관측비교'||typeof diff!=='number'||!Number.isFinite(diff)
       ||typeof count!=='number'||!Number.isFinite(count)||count<3) return null;
   return {diff,count};
 }
@@ -11928,7 +11935,7 @@ function _watchPriceEvidence(c){
   if(!c||c.stale||c.source_conflict) return null;
   const p=c?.price_comparison||{};
   const diff=Number(p.호가차이율), count=Number(p.표본수);
-  return p.match_method!=='parcel_area_apt_seq'&&!p.mixed_area&&!(p.비교개월>6)&&p.상태==='관측비교'&&p.호가차이율!=null&&Number.isFinite(diff)
+  return !['parcel_area_apt_seq','project_history'].includes(p.match_method)&&!p.mixed_area&&!(p.비교개월>6)&&p.상태==='관측비교'&&p.호가차이율!=null&&Number.isFinite(diff)
     &&Number.isFinite(count)&&count>=3?{diff,count}:null;
 }
 function _watchComparisonReady(w){
@@ -12016,7 +12023,7 @@ function renderListingWatch(){
     const comparison=!isAsking?'매매 실거래 비교 대상 아님':c?.source_conflict?'원천 매물 정보 충돌 · 비교 보류':
       !c?.stale&&cmp.adjusted ? `${listingPriceLine(cmp,true)} · ${amount(cmp.adjusted.price)}`
       : !c?.stale&&cmp.sparse ? listingPriceLine(cmp,true)
-      : !c?.stale&&(cmp.mixed_area||cmp.match_method==='parcel_area_apt_seq')&&cmp.상태==='관측비교' ? listingPriceLine(cmp,true) : _watchPriceEvidence(c)
+      : !c?.stale&&(cmp.mixed_area||['parcel_area_apt_seq','project_history'].includes(cmp.match_method))&&cmp.상태==='관측비교' ? listingPriceLine(cmp,true) : _watchPriceEvidence(c)
       ? `실거래 중앙값 ${amount(cmp.중앙값)} · ${cmp.호가차이율>0?'+':''}${cmp.호가차이율}% (${cmp.표본수}건)`
       : cmp.비교개월>6&&cmp.상태==='관측비교'?`${cmp.비교개월}개월 참고 · 중앙값 ${amount(cmp.중앙값)} (${cmp.표본수}건)`
       : (cmp.이유||'동일 조건 거래 비교 보류');
