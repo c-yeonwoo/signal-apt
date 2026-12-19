@@ -31,10 +31,13 @@
     return prefix + ' ' + row.name;
   }
   let area = 84, regions = [], selection = [], current, request, lastQuery = '', focusRow, lastScroll = 0;
-  let comparisonRequest, storedMonths = '', searchDelay;
+  let comparisonRequest, storedMonths = '', searchDelay, lastCap = '', lastOrder = 'volume';
   const selected = id => selection.some(row => row.id === id);
   const regionName = r => r.sido + ' ' + r.name;
   const say = message => { $('live').textContent = message; };
+  for (const n of [3,4,5,6,7,8,9,10,12,15,20,25,30,35,40,50]) {
+    $('cap').append(new Option(n+'억 이하',String(n * 10000)));
+  }
   async function read(action, args, signal) {
     const response = await fetch('/api/public/v1/' + action + '?' + new URLSearchParams(args),
       {signal, credentials:'omit', cache:'no-store'});
@@ -88,6 +91,14 @@
   function chart(d) {
     $('trendTitle').textContent = regionName(d.region) + ' 거래 흐름';
     $('period').textContent = period(d) + ' · 전용 ' + d.area + '㎡형';
+    $('evidence').textContent = '자료 확인일 ' + dates(d) + ' · ' + d.area + '㎡ 이상 ' + (d.area+1) + '㎡ 미만';
+    $('notice').textContent = d.dated ? '자료 확인 '+dates(d)+' · 일부 월 갱신 대기' : '';
+    if (d.monthly.every(m=>m.count===0)) {
+      $('chart').replaceChildren(make('strong','세 달간 확인된 중개거래가 없어요.'),
+        make('p','다른 면적이나 인근 지역을 살펴보세요.','muted'));
+      $('interpretation').replaceChildren();
+      return;
+    }
     const rows = d.monthly, values = rows.map(r => r.median).filter(n => n !== null);
     const min = Math.min(...values), max = Math.max(...values);
     const peak = Math.max(1,...rows.map(r => r.count));
@@ -123,21 +134,68 @@
     const diff = a.median === null || b.median === null ? '가격 비교 보류' :
       '중앙값 ' + change(b.median-a.median,price);
     $('interpretation').replaceChildren(comparison,make('span', diff), make('span','거래량 ' + change(b.count-a.count,n=>n+'건')));
-    const detail = make('p','자료 확인일 ' + dates(d) + ' · ' + d.area + '㎡ 이상 ' + (d.area+1) + '㎡ 미만');
-    $('evidence').replaceChildren(detail);
-    $('notice').textContent = d.dated ? '자료 확인 '+dates(d)+' · 일부 월 갱신 대기' : '';
   }
 
-  function tile(row) {
+  function report(row, trend) {
+    const panel = make('div',undefined,'report');
+    panel.id = 'report-'+row.id;
+    panel.hidden = true;
+    const title = make('div',undefined,'reportTitle');
+    title.append(make('strong','전용 '+trend.area+'㎡형 실거래'),make('span',period(trend),'muted'));
+    const summary = row.count < 3 ? row.count+'건만 거래돼 가격을 비교하기 어려워요.' :
+      '거래 범위 '+price(row.low)+' ~ '+price(row.high);
+    panel.append(title,make('p',summary));
+    const months = make('div',undefined,'reportMonths');
+    for (const m of row.monthly || []) {
+      const cell = make('div');
+      cell.append(make('span',Number(m.month.slice(4))+'월 · '+m.count+'건','muted'),
+        make('strong',m.count ? price(m.median) : '거래 없음'));
+      months.append(cell);
+    }
+    panel.append(months,make('p','최근 계약 '+row.last_date.replaceAll('-','.')+' · 전용 '+size(row),'muted'));
+    if (row.median !== null && trend.total?.median != null) {
+      const diff = row.median-trend.total.median;
+      panel.append(make('p',trend.region.name+' 같은 면적대의 중앙값('+price(trend.total.median)+')과 '+
+        (diff ? '비교해 '+price(Math.abs(diff))+(diff>0?' 높아요.':' 낮아요.') : '같아요.')));
+    }
+    const hint = row.count < 5 ? '거래가 적어 한두 건의 영향이 커요. 더 긴 기간의 거래도 확인하세요.' :
+      '가격 차이를 해석할 때는 거래된 집의 층과 평면을 확인하세요.';
+    panel.append(make('p','월별 중앙값은 3건부터 표시해요. '+hint,'muted'));
+    return panel;
+  }
+  function tile(row, trend) {
+    const entry = make('div',undefined,'entry');
+    const open = make('button',undefined,'overview');
+    open.type = 'button';
+    open.setAttribute('aria-expanded','false');
     const button = make('button',undefined,'row');
     button.type = 'button';
+    button.setAttribute('aria-label',row.dong+' '+row.name+' 비교 선택');
     button.dataset.id = row.id;
     const label = make('span',undefined,'name');
     const areaLabel = row.area_min === row.area_max ? size(row) : Math.floor(row.area_min) + '㎡형';
     label.append(make('strong',row.name),make('span',row.dong + ' · ' + areaLabel,'muted'));
     const indicator = make('span',undefined,'indicator');
     indicator.setAttribute('aria-hidden','true');
-    button.append(label, make('span',row.count + '건','count'),make('strong',price(row.median),'amount'),indicator);
+    open.append(label,make('span',row.count+'건','count'),make('strong',price(row.median),'amount'));
+    let panel;
+    open.onclick = () => {
+      if (!panel) {
+        panel = report(row,trend);
+        open.setAttribute('aria-controls',panel.id);
+        entry.append(panel);
+      }
+      const showing = panel.hidden;
+      const other = $('results').querySelector('.overview[aria-expanded=true]');
+      if (other && other !== open) {
+        other.setAttribute('aria-expanded','false');
+        $(other.getAttribute('aria-controls')).hidden = true;
+      }
+      panel.hidden = !showing;
+      open.setAttribute('aria-expanded',String(showing));
+      if (showing) open.scrollIntoView({block:'nearest'});
+    };
+    button.append(indicator);
     button.onclick = () => {
       if (selected(row.id)) selection = selection.filter(r => r.id !== row.id);
       else if (selection.length < 2) {
@@ -150,7 +208,8 @@
       }
       renderTray();
     };
-    return button;
+    entry.append(open,button);
+    return entry;
   }
   function renderTray() {
     for (const btn of $('results').querySelectorAll('button[data-id]')) {
@@ -195,29 +254,40 @@
     $('results').inert = true;
     $('more').disabled = true;
     try {
-      const d = await read('complexes',{code,area,page,query},controller.signal);
+      const args = {code,area,page,query,order:$('order').value};
+      if ($('cap').value) args.max_price = $('cap').value;
+      const d = await read('complexes',args,controller.signal);
       if (controller !== request || controller.signal.aborted) return;
       if (storedMonths && storedMonths !== d.months.join()) {
         selection = [];
         if (page > 1) return load();
       }
+      if (page>1 && current?.revision !== d.revision) return load();
       storedMonths = d.months.join();
       current = d;
       lastQuery = query;
+      lastCap = args.max_price || '';
+      lastOrder = args.order;
+      $('limitNote').hidden = !args.max_price;
       chart(d);
       $('matches').textContent = number(d.matches)+'곳';
       $('explorer').hidden = false;
       $('loading').hidden = true;
       const list = $('results');
       if (page === 1) list.replaceChildren();
-      const first = d.items.map(tile);
+      const first = d.items.map(r=>tile(r,d));
       list.append(...first);
       if (!d.matches) {
         const empty = make('div', undefined,'empty');
-        empty.append(make('p',query ? '이 지역과 면적에서 일치하는 단지를 찾지 못했어요.' :
+        empty.append(make('p',args.max_price ? '선택한 상한 안에서 중앙값을 확인할 수 있는 단지가 없어요.' :
+          query ? '이 지역과 면적에서 일치하는 단지를 찾지 못했어요.' :
           '이 면적에서 단지별로 확인할 수 있는 거래가 없어요.'));
-        const reset = make('button',query ? '검색어 지우기' : '다른 면적 보기');
-        reset.onclick = () => query ? load(1,true) : document.querySelector('[data-area][aria-pressed="false"]').click();
+        const reset = make('button',args.max_price ? '전체 가격 보기' : query ? '검색어 지우기' : '다른 면적 보기');
+        reset.onclick = () => {
+          if (args.max_price) { $('cap').value=''; load(); }
+          else if (query) load(1,true);
+          else document.querySelector('[data-area][aria-pressed="false"]').click();
+        };
         empty.append(reset);
         list.replaceChildren(empty);
       }
@@ -225,7 +295,7 @@
       $('more').textContent = '단지 더 보기 (' + list.querySelectorAll('[data-id]').length + '/' + d.matches + ')';
       renderTray();
       list.inert = false;
-      if (page > 1) first[0]?.focus();
+      if (page > 1) first[0]?.querySelector('.overview').focus();
       say('거래 단지 '+d.matches+'곳');
     } catch (error) {
       if (controller === request && !controller.signal.aborted) fail(trouble(error));
@@ -265,14 +335,23 @@
     const summary = d.difference === null ? '3건 미만인 단지가 있어 가격 차이를 표시하지 않았어요.' :
       d.difference === 0 ? '두 단지의 매매 중앙값이 같아요.' :
       labelFor(d.difference > 0 ? b : a,d.items) + '의 매매 중앙값이 ' + price(Math.abs(d.difference)) + ' 더 높아요.';
+    const evidence = a.count === b.count ? '두 단지 모두 '+a.count+'건이 거래됐어요.' :
+      labelFor(a.count>b.count?a:b,d.items)+'의 거래가 '+Math.abs(a.count-b.count)+'건 더 많아요.';
+    const next = Math.min(a.count,b.count)<5 ? '표본이 적은 단지는 기간을 넓혀 추가 거래를 확인하세요.' :
+      a.high < b.low || b.high < a.low ? '두 단지의 거래 가격 범위는 겹치지 않아요.' :
+      '두 단지의 거래 가격 범위가 겹쳐요. 같은 층과 평면끼리 한 번 더 비교하세요.';
+    const brief = make('div',undefined,'summary');
+    brief.append(make('p',summary),make('p',evidence+' '+next,'summaryDetail'));
     $('comparisonBody').replaceChildren(make('p',period(d)+' · 전용 '+d.area+'㎡형 중개거래','muted'),
-      make('p',summary,'summary'),table,
+      brief,table,
       make('p','거래량은 이 기간에 계약한 중개거래 건수예요. 확인된 해제 거래는 제외했어요. 표본이 적거나 층·향·평면이 다르면 가격 차이가 달라질 수 있어요.','muted'));
     if (d.items.some(r=>r.dated)) $('comparisonBody').append(make('p','일부 월은 갱신 대기 중입니다. 자료 확인일을 확인해 주세요.','caution'));
   }
   function backToList() {
     comparisonRequest?.abort();
     $('query').value = lastQuery;
+    $('cap').value = lastCap;
+    $('order').value = lastOrder;
     $('comparison').hidden = true;
     $('explorer').hidden = false;
     document.querySelector('.toolbar').hidden = false;
@@ -308,6 +387,11 @@
   }
   $('sido').onchange = () => {setDistricts();load(1,true);};
   $('district').onchange = () => load(1,true);
+  $('jumpList').onclick = () => {
+    $('listTitle').focus({preventScroll:true});
+    $('listTitle').scrollIntoView({block:'start'});
+  };
+  $('cap').onchange = $('order').onchange = () => load();
   document.querySelectorAll('[data-area]').forEach(btn => {
     btn.onclick = () => {
       if (area === Number(btn.dataset.area)) return;

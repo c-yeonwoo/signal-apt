@@ -40,7 +40,7 @@
     <button id="retry" type="button">다시 조회</button></div>
   <div id="explorer" hidden>
     <section aria-labelledby="trendTitle" class="trend">
-      <h2 id="trendTitle"></h2>
+      <div class="heading"><h2 id="trendTitle"></h2><button type="button" id="jumpList">단지 보기 ↓</button></div>
       <p id="period" class="muted"></p>
       <div id="chart"></div>
       <p id="interpretation"></p>
@@ -51,12 +51,25 @@
       </details>
     </section>
     <section class="browse" aria-labelledby="listTitle">
-      <div class="heading"><h2 id="listTitle">거래 단지 <span id="matches"></span></h2><span class="muted">비교할 두 곳을 고르세요</span></div>
+      <div class="heading"><h2 id="listTitle" tabindex="-1">거래 단지 <span id="matches"></span></h2><span class="muted">두 곳을 체크해 비교하세요</span></div>
       <form role="search" id="searchForm">
         <input type="search" aria-label="단지명 또는 동 검색" id="query" maxlength="40" placeholder="단지명 또는 동 검색" autocomplete="off">
         <button type="submit">검색</button>
       </form>
-      <div class="columns"><span>단지 · 법정동</span><span aria-label="거래량 많은 순">거래량↓</span><span>매매 중앙값</span><span>비교</span></div>
+      <div class="filters">
+        <label>매매 중앙값
+          <select id="cap" aria-label="매매 중앙값 상한">
+            <option value="">전체 가격</option>
+          </select>
+        </label>
+        <select id="order" aria-label="단지 정렬">
+          <option value="volume">거래 많은 순</option>
+          <option value="price">중앙값 낮은 순</option>
+          <option value="recent">최근 거래순</option>
+        </select>
+      </div>
+      <p class="muted" id="limitNote" hidden>세 달간 3건 이상 거래된 단지의 중앙값 기준이에요. 현재 호가와는 차이가 날 수 있어요.</p>
+      <div class="columns"><span>단지 · 법정동</span><span>거래량</span><span>매매 중앙값</span><span>비교</span></div>
       <div id="results" aria-busy="false"></div>
       <button type="button" id="more" hidden>단지 더 보기</button>
     </section>

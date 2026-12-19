@@ -12,7 +12,7 @@ ROOT = "/api/public/v1/"
 _FIELDS = {
     "regions": set(),
     "trend": {"code", "area"},
-    "complexes": {"code", "area", "query", "page"},
+    "complexes": {"code", "area", "query", "page", "max_price", "order"},
     "compare": {"first", "second", "area"},
 }
 PATHS = frozenset(ROOT + action for action in _FIELDS)
@@ -64,7 +64,12 @@ def _read(request, action):
         page = params.get("page", "1")
         if not page.isascii() or not page.isdigit() or len(page) > 3:
             raise trades.InvalidQuery()
-        return trades.find_complexes(code, area, params.get("query", ""), int(page))
+        cap = params.get("max_price")
+        if cap is not None and (not cap.isascii() or not cap.isdigit() or len(cap) > 9):
+            raise trades.InvalidQuery()
+        return trades.find_complexes(code, area, params.get("query", ""), int(page),
+                                     max_price=int(cap) if cap is not None else None,
+                                     order=params.get("order", "volume"))
     except trades.InvalidQuery:
         raise HTTPException(422, "invalid_query") from None
     except trades.Unavailable:

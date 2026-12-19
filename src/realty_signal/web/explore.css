@@ -45,6 +45,8 @@ h2 {font-size:1.1875rem}
 #notice:not(:empty) {margin:-8px 0 24px;font-size:.875rem;color:var(--dim)}
 #explorer {display:grid;grid-template-columns:minmax(320px, 2fr) minmax(425px,3fr);gap:clamp(36px,5vw,76px);border-top:1px solid var(--line);padding-top:32px}
 .trend {align-self:start;position:sticky;top:24px}
+#jumpList {display:none}
+#listTitle {scroll-margin-top:18px}
 .muted,.labels,details,footer {color:var(--dim);font-size:.875rem}
 #period {margin:6px 0 22px}
 #chart {background:var(--bg);border-radius:16px;padding:20px 14px}
@@ -72,25 +74,50 @@ details p {margin-top:6px}
 input {flex:1;font-size:1rem;min-width:0}
 input::placeholder {opacity:1;color:var(--dim)}
 #searchForm button {padding-inline:20px;color:var(--accent)}
-.columns, .row {
+.filters,.filters label {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filters {justify-content:space-between;margin-bottom:6px;color:var(--dim);font-size:.875rem}
+.filters select {color:var(--txt);padding-inline:10px;border-color:var(--line)}
+#limitNote {margin:8px 0 12px}
+.columns,.entry {
   display:grid;grid-template-columns:minmax(0,1fr) 60px minmax(120px, 26%) 48px;
-  text-align:right;align-items:center;gap:10px; padding-inline:8px;
+  text-align:right;align-items:center;column-gap:10px;padding-inline:8px;
 }
+.entry {border-bottom:1px solid var(--line)}
+.overview {
+  display:grid;grid-column:1/4;grid-template-columns:subgrid;align-items:center;
+  text-align:right;font-weight:400;border:0;padding:15px 0;background:transparent;
+}
+.overview .name {text-align:left}
+.overview .name strong::after {
+  content:'';display:inline-block;width:6px;height:6px;margin:0 0 4px 9px;
+  border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);
+}
+.overview[aria-expanded=true] .name strong::after {transform:rotate(225deg);margin-bottom:1px}
+.overview[aria-expanded=true] .name strong {color:var(--accent)}
+.overview:focus-visible,.row:focus-visible {outline-offset:-2px}
+.report {grid-column:1/-1;text-align:left;border-radius:12px;padding:18px;background:var(--bg);margin-bottom:14px}
+.reportTitle {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.report p {margin-top:8px}
+.reportMonths {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;text-align:center;
+  border-block:1px solid var(--line);margin:14px 0;padding-block:13px}
+.reportMonths strong {display:block;margin-top:4px;color:var(--accent)}
+#chart p {margin-top:6px}
+#interpretation:empty {display:none}
 .columns {font-size:.8125rem;color:var(--dim);padding-block:10px;border-bottom:1px solid var(--line)}
 .columns span:nth-child(2) {white-space:nowrap}
-.columns span:first-child, .row .name {text-align:left}
+.columns span:first-child {text-align:left}
 .columns span:last-child {text-align:center}
-.row {border:0;width:100%;border-radius:0;border-bottom:1px solid var(--line);padding-block:16px;font-weight:400}
-.row strong {font-size:1rem;font-weight:650}
-.row .muted, th .muted {display:block;font-weight:400;margin-top:3px}
+.row {border:0;display:grid;place-items:center;align-self:stretch;background:transparent;padding:0}
+.overview strong {font-size:1rem;font-weight:650}
+.overview .muted, th .muted {display:block;font-weight:400;margin-top:3px}
 .row .indicator {justify-self:center;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;border:1px solid var(--control)}
-.indicator::after {content:'';width:5px;height:10px;border:solid white;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg) scale(0);transition:transform .17s ease-out}
-.row[aria-pressed=true] {background:var(--weak)}
+.indicator::after {content:'';width:5px;height:10px;border:solid white;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);opacity:0}
+.entry:has(.row[aria-pressed=true]) {background:var(--weak)}
 .row[aria-pressed=true] .indicator {background:var(--accent);border-color:var(--accent)}
-.row[aria-pressed=true] .indicator::after {transform:translateY(-1px) rotate(45deg)}
+.row[aria-pressed=true] .indicator::after {opacity:1}
 .row:disabled .indicator {background:var(--bg);border-color:var(--line)}
 .row:disabled {color:var(--dim)}
-.row .amount {font-weight:700}
+.overview .amount {font-weight:700}
 #more {width:100%;margin-top:18px;color:var(--accent);border-color:var(--line)}
 #more:disabled, [aria-busy=true] {opacity:.65}
 .loading,.empty,#failure {padding:32px 8px;text-align:center;color:var(--dim)}
@@ -108,6 +135,7 @@ input::placeholder {opacity:1;color:var(--dim)}
 #comparison {max-width:850px;margin:36px auto}
 #comparison h2 {font-size:1.5rem}
 .summary {margin:22px 0;padding:18px 20px;border-radius:12px;font-weight:650;font-size:1.0625rem;background:var(--weak);color:var(--hover)}
+.summaryDetail {margin-top:6px;font-size:.9375rem;font-weight:400;color:var(--txt)}
 table {width:100%;border-collapse:collapse;table-layout:fixed;text-align:left;margin:20px 0}
 th,td {padding:16px 12px;vertical-align:top;border-bottom:1px solid var(--line)}
 thead th[scope=col],td {text-align:right}
@@ -118,7 +146,7 @@ tbody tr:first-child td {font-size:1.125rem;color:var(--accent);font-weight:700}
 footer {border-top:1px solid var(--line);flex-wrap:wrap;margin-top:48px;padding-block:24px 38px}
 footer a {color:inherit}
 .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media (hover:hover) {
+@media (hover:hover) and (pointer:fine) {
   .row:not(:disabled):hover,.login:hover,button:not(.primary):not([aria-pressed=true]):not(:disabled):hover {background:var(--weak)}
   .primary:not(:disabled):hover {background:var(--hover)}
 }
@@ -126,6 +154,7 @@ footer a {color:inherit}
   .wrap {width:calc(100% - 40px)}
   #explorer {grid-template-columns:1fr;gap:28px}
   .trend {position:static}
+  #jumpList {display:block;flex:none;font-size:.875rem;color:var(--accent);padding:4px 6px;border:0}
   .toolbar {margin:24px 0}
   .controls,.location,#district {flex:1}
   .controls {flex-wrap:wrap;flex-basis:100%}
@@ -150,10 +179,12 @@ footer a {color:inherit}
   .legend {margin-bottom:10px}
   .amounts {font-size:.8125rem}
   #interpretation {padding:15px 0;font-size:.875rem;gap:2px 12px}
-  .row,.columns {padding-inline:2px;gap:7px;grid-template-columns:minmax(0,1fr) 42px 30% 30px}
-  .row strong,.row .count {font-size:.875rem}
-  .row .muted, th .muted {font-size:.8125rem}
-  .row .amount {text-wrap:balance}
+  .entry,.columns {padding-inline:0;column-gap:6px;grid-template-columns:minmax(0,1fr) 42px 29% 44px}
+  .overview strong,.overview .count {font-size:.875rem}
+  .overview .muted, th .muted,.reportMonths .muted {font-size:.8125rem}
+  .overview .amount {text-wrap:balance}
+  .report {padding:14px;font-size:.875rem}
+  .filters select {font-size:1rem;padding-inline:6px}
   #chosen {width:100%}
   #chosen button {font-size:.875rem;gap:6px;padding:6px 10px;flex:1;max-width:100%}
   .tray {gap:9px;flex-direction:column;padding-block:10px}
@@ -171,7 +202,10 @@ footer a {color:inherit}
   #sido {width:80px}
   .location select {padding-left:8px;background-position:right 8px center;padding-right:25px}
   .areas button {padding-inline:4px;flex-shrink:1}
-  .row,.columns {grid-template-columns:minmax(0,1fr) 45px 29% 25px;gap:4px}
+  .entry,.columns {grid-template-columns:minmax(0,1fr) 42px 29% 44px;column-gap:4px}
+  .filters,.filters label {gap:4px;font-size:.8125rem}
+  .filters select {font-size:.875rem;padding-inline:3px}
+  .report {padding:12px 9px}
   .browse .heading {gap:6px}
   .browse .heading .muted {font-size:.8125rem}
 }
