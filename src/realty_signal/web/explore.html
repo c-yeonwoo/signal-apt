@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2211%22%20fill%3D%22%23006859%22/%3E%0A%20%20%20%20%20%20%3Cpath%20d%3D%22M8%2019%2020%209l8%206.7M10%2023v7m7-11v11m7-8v8m7-11v11%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2231%22%20cy%3D%2214%22%20r%3D%223.1%22%20fill%3D%22%23a7f0ce%22/%3E%3C/svg%3E" />
+<title>아파트 실거래 비교 · Signal APT</title>
+<link rel="stylesheet" href="/assets/explore.css?v=__SIGNAL_APT_CLIENT_VERSION__">
+<script src="/assets/explore.js?v=__SIGNAL_APT_CLIENT_VERSION__" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="/explore" aria-label="Signal APT 실거래 홈">
+    <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true">
+      <rect width="40" height="40" rx="11" fill="#006859"/>
+      <path d="M8 19 20 9l8 6.7M10 23v7m7-11v11m7-8v8m7-11v11" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="31" cy="14" r="3.1" fill="#a7f0ce"/>
+    </svg>Signal APT
+  </a>
+  <a href="/login" class="login">로그인</a>
+</div></header>
+<main class="wrap">
+  <div class="toolbar">
+    <h1>아파트 실거래 비교</h1>
+    <div class="controls">
+      <div class="location">
+        <select id="sido" aria-label="시도" disabled><option>시도</option></select>
+        <select id="district" aria-label="시군구" disabled><option>시군구</option></select>
+      </div>
+      <div class="areas" role="group" aria-label="전용면적">
+        <button type="button" data-area="59" aria-pressed="false">전용 59㎡형</button>
+        <button type="button" data-area="84" aria-pressed="true">전용 84㎡형</button>
+      </div>
+    </div>
+  </div>
+  <div id="notice" role="status"></div>
+  <div id="loading" class="loading" role="status">국토부 실거래를 확인하고 있어요…</div>
+  <div id="failure" role="alert" hidden><h2 id="failureTitle"></h2><p id="failureMessage"></p>
+    <button id="retry" type="button">다시 조회</button></div>
+  <div id="explorer" hidden>
+    <section aria-labelledby="trendTitle" class="trend">
+      <h2 id="trendTitle"></h2>
+      <p id="period" class="muted"></p>
+      <div id="chart"></div>
+      <p id="interpretation"></p>
+      <details><summary>집계 기준과 자료 확인일</summary>
+        <div id="evidence"></div>
+        <p>월말에서 35일이 지난 최근 세 달의 중개거래를 모았어요. 직거래와 확인된 해제 거래는 뺐어요. 늦은 신고나 해제에 따라 값이 달라질 수 있어요.</p>
+        <p>중앙값은 가격순으로 놓았을 때 가운데 값이에요. 지역은 10건, 단지는 3건부터 가격을 표시해요. 거래된 집의 층·향·평면에 따라 중앙값이 달라질 수 있어요.</p>
+      </details>
+    </section>
+    <section class="browse" aria-labelledby="listTitle">
+      <div class="heading"><h2 id="listTitle">거래 단지 <span id="matches"></span></h2><span class="muted">비교할 두 곳을 고르세요</span></div>
+      <form role="search" id="searchForm">
+        <input type="search" aria-label="단지명 또는 동 검색" id="query" maxlength="40" placeholder="단지명 또는 동 검색" autocomplete="off">
+        <button type="submit">검색</button>
+      </form>
+      <div class="columns"><span>단지 · 법정동</span><span aria-label="거래량 많은 순">거래량↓</span><span>매매 중앙값</span><span>비교</span></div>
+      <div id="results" aria-busy="false"></div>
+      <button type="button" id="more" hidden>단지 더 보기</button>
+    </section>
+  </div>
+  <section id="comparison" hidden aria-labelledby="compareTitle">
+    <div class="heading"><h2 id="compareTitle" tabindex="-1">두 단지 비교</h2><button id="back" type="button">목록으로</button></div>
+    <div id="comparisonBody"></div>
+  </section>
+  <div class="dock" id="dock" hidden>
+    <div class="wrap tray"><div id="chosen"></div><button class="primary" id="compare" type="button" disabled>비교하기</button></div>
+  </div>
+  <p id="live" class="sr" aria-live="polite"></p>
+  <noscript>실거래 조회를 사용하려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
+</main>
+<footer class="wrap">
+  <a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener noreferrer">국토교통부 아파트 매매 실거래가 상세 자료</a>
+  <span><a href="/legal/terms">이용약관</a> · <a href="/legal/privacy">개인정보 처리방침</a></span>
+</footer>
+</body>
+</html>
