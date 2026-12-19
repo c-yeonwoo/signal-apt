@@ -3938,7 +3938,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                        published_at=None, spatial_grain="listing")
         if kind == "일반매물":
             import time
-            for field in ("_parcel_key", "_parcel_conflict", "_building_key"):
+            for field in ("_parcel_key", "_parcel_conflict", "_building_key", "_project_key"):
                 if identity_ok and raw.get(field):
                     row[field] = raw[field]
             if raw.get("location_conflict"):
@@ -4274,7 +4274,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                 property_analysis.snapshot(row), profile, confirmed_power=confirmed)
     # 원시 등급은 내부 감사용이다. 현재 보류 판정과 함께 브라우저로 내보내면
     # 다른 화면이 원시 BUY를 현재 추천으로 재사용할 수 있다.
-    public_rows = [{key: value for key, value in row.items() if key not in {"원시시그널", "_parcel_key", "_parcel_conflict", "_building_key", "_building_no", "_observed_sizes"}}
+    public_rows = [{key: value for key, value in row.items() if key not in {"원시시그널", "_parcel_key", "_parcel_conflict", "_building_key", "_building_no", "_observed_sizes", "_project_key"}}
                    for row in out]
     if view == "card":
         # Keep full evidence in detail reports. Never mutate cached shared rows.
@@ -4306,7 +4306,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         if general_refresh.get("empty_reason") == "no_favorite_complexes":
             general_scope = {"failed_regions": 0, "page_limited_regions": 0,
                              "no_favorite_complexes": True}
-        elif general_refresh.get("scope_version") in (4, 5, 6, 7, 8, 9, _HANBANG_SCOPE_VER):
+        elif general_refresh.get("scope_version") in (4, 5, 6, 7, 8, 9, 10, _HANBANG_SCOPE_VER):
             general_scope = {"failed_regions": failed, "page_limited_regions": limited,
                              "successful_regions": general_refresh.get("successful_requests"),
                              "complete_regions": len(general_refresh.get("complete_regions") or []),
@@ -4382,6 +4382,7 @@ def hanbang():
         out["listings"] = _hanbang_map_rows(out.get("listings") or [])
         for item in out["listings"]:
             item.pop("_parcel_key", None)
+            item.pop("_project_key", None)
             item.pop("_parcel_conflict", None)
             item.pop("_building_key", None)
             item.pop("_building_no", None)
@@ -4466,7 +4467,7 @@ def _scan_region_current(region: str) -> bool:
 
 
 _HANBANG_FAVORITE_CAP = 16
-_HANBANG_SCOPE_VER = 10
+_HANBANG_SCOPE_VER = 11  # 분양 사업지 식별키를 다음 정상 수집에서 채운다.
 
 
 def _complex_name_key(name: str) -> str:

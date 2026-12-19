@@ -1706,7 +1706,13 @@ test('address checks and different floor plans stay explicit on cards, coverage 
   assert.match(ctx.listingPriceHeading(p),/단지 후보/);
   assert.match(ctx.listingPriceSummary(p),/지번이 달라요/);
   assert.doesNotMatch(ctx.listingPriceSummary(p),/범위 아래|범위 위/);
-  assert.match(ctx.listingPriceCoverage([{source:'hanbang',유형:'일반매물',price_comparison:p}]),/주소 재확인 1건/);
+  const row={source:'hanbang',유형:'일반매물',price_comparison:p};
+  assert.match(ctx.listingPriceCoverage([row]),/1건 중 0건\(0.00%\).*보류 1건.*주소 재확인 1건/);
+  const matched={상태:'관측비교',match_method:'project_history',호가차이율:-4,표본수:5};
+  assert.match(ctx.listingPriceLine(matched,true),/^단지 이력 대조 · 실거래/);
+  assert.match(ctx.listingPriceCoverage([row,{...row,price_comparison:matched},
+    {...row,price_comparison:{sparse:{missing_parcel:true}}}]),
+    /3건 중 1건\(33.33%\).*추정 범위만 0건 · 보류 2건.*이력 대조로 비교한 1건.*주소 재확인 1건 · 지번 미확인 1건/);
   p.sparse.prefix_differs=true;
   assert.match(ctx.listingPriceSummary(p),/앞부분이 달라요/);
   delete p.sparse.address_check;

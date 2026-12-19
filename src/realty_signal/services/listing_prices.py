@@ -8,7 +8,7 @@ from realty_signal import db
 from realty_signal.area import area_hundredths
 from realty_signal.ingest.complex import current_summary, listing_prices_key, _canon
 from realty_signal.services import quote_check, property_analysis, price_adjustment
-from realty_signal.services import complex_identity, listing_price_history, parcel_registry
+from realty_signal.services import complex_identity, listing_price_history, parcel_registry, project_history
 from realty_signal.services.listing_inventory import DIRECTIONS, SALE_KINDS, ad_identity, source_id
 
 
@@ -208,7 +208,8 @@ def _resolve_primary(row, previous, book):
             # Never substitute a name for a conflicting or explicit parcel.
             # With a missing lot, allow only a separate range, not a point estimate.
             if (not token and seq and home and _provider_id(row) and not row.get("location_conflict")
-                    and not row.get("_building_key") and row.get("동출처") != "직접 입력"
+                    and (not row.get("_building_key") or row.get("_project_key"))
+                    and row.get("동출처") != "직접 입력"
                     and row.get("동") and row["동"] == home.get("trade_dong")
                     and row.get("지역식별상태") == "matched" and home.get("apt_seq") == seq
                     and _canon(home["단지명"]) == canonical and home.get("parcel_key")
@@ -278,8 +279,8 @@ def _distinctive_suffix(name, dong, index):
             and label[-7:] == name[-7:] for seq in seqs}
 
 
-def _range_candidate(row, previous, book, primary, indexes):
-    """Alternative address evidence can justify a labelled range only, never an observed price."""
+def _additional_evidence(row, previous, book, primary, indexes):
+    """Only reviewed public history can resolve a former site. Otherwise keep the address warning."""
     if (not _provider_id(row) or not row.get("동") or row.get("동출처") == "직접 입력"
             or row.get("지역식별상태") != "matched" or quote_check.ambiguous_identity(previous)
             or any(row.get(k) for k in ("source_conflict", "_parcel_conflict", "location_conflict",
@@ -299,6 +300,29 @@ def _range_candidate(row, previous, book, primary, indexes):
     if "names" not in indexes:
         indexes["names"] = _range_index(book, registry)
     choices = indexes["names"].get((dong, name), ())
+    try:
+        checked = project_history.match(row, book, previous, registry, indexes.setdefault("towers", {}))
+        if checked:
+            home, year, proof, tower = checked
+            seq = home["apt_seq"]
+            samples = [(r["area100"], r["준공연도"]) for block in home["평형별"]
+                       for r in block["비교거래"]["층별표본"]]
+            samples.extend((t[4], t[3]) for t in home.get("older_sales", ()))
+            areas = {s for s, _ in samples}
+            overlap = _signature_match(areas, row["_observed_sizes"])
+            size = area_hundredths(row["ref"]["전용면적"])
+            target = any(abs(s-size) <= 1 and price_adjustment._close_area(size, s) for s in overlap)
+            repeated = tower and size in areas and sum(s == size for s, _ in samples) >= 3
+            if (not set(choices) - {seq} and {y for _, y in samples} == {year}
+                    and target and (len(overlap) >= 2 or repeated)):
+                return {**home, "schema_version": book["schema_version"], "through_month": book["through_month"],
+                        "district_code": book["code"], "available_months": book["available_months"],
+                        "history_months": book["history_months"], "price_only": True,
+                        "identity_status": "single_observed", "match_method": "project_history",
+                        "verified_seq": True, "exact_name": False, "registry": proof,
+                        "_target_tower": row.get("_building_key") if token == home["parcel_key"] else None}
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OSError):
+        pass  # Missing optional snapshot must preserve the existing range path.
     seq = book["parcels"].get(token)
     # An exact public parcel plus matching phase, registry and area signature
     # can resolve e.g. phase numbers repeated inside the transaction name.
@@ -379,7 +403,9 @@ def _resolve(row, previous, book, indexes=None):
             and (primary.get("range_only") or primary.get("status") == "no_exact_trade"
                  or quote_check.ambiguous_identity(primary))):
         try:
-            alternate = _range_candidate(row, previous, book, primary, indexes if indexes is not None else {})
+            alternate = _additional_evidence(row, previous, book, primary, indexes if indexes is not None else {})
+            if alternate and alternate.get("verified_seq"):
+                return alternate
             if alternate:
                 return {**primary, "_range_candidate": alternate}
         except (AttributeError, IndexError, KeyError, TypeError, ValueError, OSError):

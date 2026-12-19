@@ -16,7 +16,7 @@ from realty_signal.services import price_adjustment
 from realty_signal.services.price_adjustment import select_window
 from realty_signal.time_kst import today_kst
 
-VERSION = "same-area-brokered-v13"
+VERSION = "same-area-brokered-v14"
 MAX_SOURCE_AGE_DAYS = 7
 
 
@@ -82,7 +82,7 @@ def price_screen(price: dict, listing: dict) -> dict | None:
                                             "refresh_failed", "degraded", "preserved"))):
         return None
     ask = listing.get("asking_manwon")
-    if price.get("match_method") == "registry_alias":
+    if price.get("match_method") in ("registry_alias", "project_history"):
         return None
     if not ask or ask >= band["하단"] or ask * 100 > price["중앙값"] * 95:
         return None

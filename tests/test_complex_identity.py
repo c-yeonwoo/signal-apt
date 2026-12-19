@@ -563,3 +563,90 @@ def test_prefix_candidate_requires_unique_suffix_and_four_sizes_across_types(mon
     assert not assess({**row, "단지명": name+"1단지"})["price"].get("sparse")
     publish(sales + [trade(1, name="강변센트럴아름다운숲", seq="11350-73", lot="13")], 24)
     assert not assess(row)["price"].get("sparse")
+
+
+def test_reviewed_project_requires_source_site_and_consistent_current_evidence(monkeypatch):
+    from realty_signal.services import parcel_registry as pr, project_history as history
+
+    name, seq = "상계더센트럴", "11350-45"
+    row = ad(name, lot="88")
+    stamp = pr.today_kst()
+    proof = {"asof": stamp.isoformat(), "checked": stamp.isoformat()}
+    registry = {}
+    monkeypatch.setattr(pr, "index", lambda: (stamp, registry))
+    sales = [trade(i, area="59.97", name="센트럴") for i in (1, 2, 3, 4, 5)]
+    sales.append(trade(3, area="84.92", name="센트럴"))
+    book = publish(sales, 24)
+    lot, former = ad()["_parcel_key"], row["_parcel_key"]
+    site = ci.project_key(CODE, "상계동", "88번지 일대")
+    rec = dict(seq=seq, lot=lot, former=former, project=site, kid="A123", approval="20090102",
+               units=400, towers=["101", "102"], trade="센트럴")
+    index = {(CODE, "상계동", name): rec}
+    owners = {k: seq for k in (lot, former, site)}
+    monkeypatch.setattr(history, "_snapshot", lambda: (proof, index, owners))
+    row["_observed_sizes"] = (5997, 8492)
+    for candidate in [row, {**row, "_parcel_key": None, "_project_key": site,
+                            "_building_key": ci.building_key(site, "101")}]:
+        report = assess(candidate)
+        price = report["price"]
+        assert price["match_method"] == "project_history" and price["registry"] == proof
+        assert price["상태"] == "관측비교" and price["표본수"] == 5
+        assert not report["listing"]["price_screen"]
+        assert all(v not in json.dumps(report) for v in (lot, former, site, "A123"))
+        assert quote_check.price_screen(price, dict(region_identity_status="matched", collected_at=123,
+            complex_source_id="provider-908", asking_manwon=65000, source="hanbang",
+            asking_comparison={"상태": "관측비교", "표본수": 5, "공급사": "hanbang", "중앙값": 80000})) is None
+
+    def verified(changes=None, previous=None):
+        detail = listing_prices._resolve({**row, **(changes or {})}, previous, book)
+        return (detail or {}).get("match_method") == "project_history"
+
+    for changes in ({"_parcel_key": None}, {"_project_key": site}, {"_observed_sizes": (5997,)},
+                    {"_parcel_key": ad(lot="9")["_parcel_key"]}, {"_building_key": ci.building_key(former, "999")},
+                    {"_parcel_conflict": True}, {"source_conflict": True}, {"location_conflict": True},
+                    {"refresh_due": True}, {"동출처": "직접 입력"}, {"단지명": name+"2단지"},
+                    {"동": "월계동"}, {"ref": {**row["ref"], "전용면적": 66}}):
+        assert not verified(changes)
+    assert not verified(previous={"identity_status": "ambiguous"})
+    assert not verified(previous={"apt_seq": "11350-88"})
+    for other in (None, "11350-67"):
+        book["parcels"][former] = other
+        assert not verified()
+    del book["parcels"][former]
+    registry[former] = ["A999", name, "20090102", 400]
+    assert not verified()
+    registry.clear()
+    owners[former] = None
+    assert not verified()
+    owners[former] = seq
+    rec["approval"] = "20100102"
+    assert not verified()
+    rec["approval"] = "20090102"
+    proof["checked"] = "1999-01-01"
+    assert not verified()
+
+
+def test_project_index_only_combines_listed_attached_lots_and_validated_totals():
+    from scripts.data.project_index import validate
+
+    site = dict(seq="11350-45", lot="51", site="11-2", dong="상계동", name="상계센트럴",
+                kid="A123", local="10500", trade="센트럴", approval="20090102", units=210,
+                road="상계로 3", source="K-apt", aliases=[], attached=["52"])
+    kapt = [["서울특별시", "노원구", None, "상계동", "A123", "상계센트럴", "아파트",
+             "서울특별시 노원구 상계동 11-2 상계센트럴", None, "서울특별시 노원구 상계로 3",
+             None, "20090102", None, 2, "210"]]
+    title = dict(sigunguCd=CODE, bjdongCd="10500", bun="0051", ji="0000", platGbCd="0",
+                 mainPurpsCdNm="공동주택", hhldCnt="100", mgmBldrgstPk="a", useAprDay="20090102",
+                 newPlatPlc="서울특별시 노원구 상계로 3 (상계동)", bldNm="상계센트럴", dongNm="101동")
+    attached = dict(title, atchSigunguCd=CODE, atchBjdongCd="10500", atchPlatGbCd="0",
+                    atchBun="0052", atchJi="0000")
+    second = dict(title, bun="0052", mgmBldrgstPk="b", hhldCnt="110", dongNm="102동")
+    head = dict(title, hhldCnt="210", mgmBldrgstPk="c")
+    def check(parts, links):
+        return validate(site, kapt, [title], [head], attachments=links, extra={"52": parts})
+    assert check([second], [attached])["towers"] == ["101", "102"]
+    assert not check([second], []) and not check([second], [dict(attached, atchPlatGbCd="1")])
+    for change in ({"hhldCnt": "50"}, {"useAprDay": "20090201"}, {"mgmBldrgstPk": "a"},
+                   {"dongNm": "101동"}, {"bjdongCd": "00100"}, {"bun": "0053"}):
+        assert not check([dict(second, **change)], [attached])
+    assert not check([], [attached]) and not check([second, second], [attached])

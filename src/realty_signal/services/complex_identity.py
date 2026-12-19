@@ -38,6 +38,19 @@ def road_key(code, locality, street, number):
     return sha256(f"{code}|{locality}|{street}|{number}".encode()).hexdigest()[:32]
 
 
+def project_key(code, dong, value):
+    """Keep only a scoped equality key. Never turn an approximate site into a lot."""
+    if not code or not dong or not value:
+        return None
+    text = "".join(value.split())
+    m = re.fullmatch(r"([1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?)(?:번지)?(?:일대|일원)", text)
+    if m:
+        text = m[1]
+    elif not re.fullmatch(r"[가-힣]{2,30}[A-Z][0-9]+-[0-9]+블록", text):
+        return None
+    return sha256(f"site|{code}|{dong}|{text}".encode()).hexdigest()[:32]
+
+
 def building_key(token, value):
     """Only a published, literal building number scoped to this exact parcel."""
     building = re.fullmatch(r"([1-9][0-9]{0,3})(?:동)?", (value or "").strip())
@@ -100,12 +113,12 @@ def area_signatures(rows):
             area = area_hundredths(ref.get("전용면적"))
         except ValueError:
             continue
-        key = (row.get("지역코드"), cid, row["동"], row.get("단지명"), row.get("_parcel_key"))
+        key = (row.get("지역코드"), cid, row["동"], row.get("단지명"), row.get("_parcel_key"), row.get("_project_key"))
         signatures[key].add(area)
     signatures = {key: tuple(sorted(values)) for key, values in signatures.items()}
     for row in rows:
         cid = source_id((row.get("ref") or {}).get("hanbang_complex_id"))
-        key = (row.get("지역코드"), cid, row.get("동"), row.get("단지명"), row.get("_parcel_key"))
+        key = (row.get("지역코드"), cid, row.get("동"), row.get("단지명"), row.get("_parcel_key"), row.get("_project_key"))
         if row.get("source") == "hanbang" and signatures.get(key):
             row["_observed_sizes"] = signatures[key]
 
@@ -119,23 +132,34 @@ def mark_parcels(rows, code, parcels):
             continue
         if row.get("동"):
             labels[cid].add((row["동"], _label(row.get("단지명") or "")))
+        site = (row["hanbang_id"], "site")
+        if site in parcels:
+            hint = project_key(code, row.get("동"), parcels[site])
+            if hint:
+                row["_project_key"] = hint
+                observed[cid].add(hint)
+            elif parcels[site] is None:
+                observed[cid].add(None)
         key = parcel_key(code, row.get("동"), parcels.get(row["hanbang_id"]))
         if key:
             observed[cid].add(key)
             row["_parcel_key"] = key
         elif row["hanbang_id"] in parcels and parcels[row["hanbang_id"]] is None:
             observed[cid].add(None)
+    site_ids = {source_id(row.get("hanbang_complex_id")) for row in rows if row.get("_project_key")}
     for row in rows:
         cid = source_id(row.get("hanbang_complex_id"))
         values = observed.get(cid, set())
         if None in values or len(values) > 1 or len(labels[cid]) > 1:
             row.pop("_parcel_key", None)
+            row.pop("_project_key", None)
+            row.pop("_building_key", None)
             row["_parcel_conflict"] = True
-        elif (values and row.get("동") and not row.get("source_conflict")
-              and row["hanbang_id"] not in parcels):
+        elif (values and cid not in site_ids and row.get("동") and not row.get("source_conflict")
+              and row["hanbang_id"] not in parcels and (row["hanbang_id"], "site") not in parcels):
             # Missing lot, same verified district, supplier ID, name and locality.
             row["_parcel_key"] = next(iter(values))
-        building = building_key(row.get("_parcel_key"), row.pop("_building_no", None))
+        building = building_key(row.get("_parcel_key") or row.get("_project_key"), row.pop("_building_no", None))
         if building:
             row["_building_key"] = building
 
