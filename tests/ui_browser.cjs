@@ -4064,6 +4064,25 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(mapModes.sharedHint,/위치 확인 2개 · 지도 1곳 · 위치 미확인 1곳/);
     assert.match(mapModes.sharedLabel,/공통 주소/);
     assert.match(mapModes.sharedAddress,/부림동/);
+    const popupFit=await page.evaluate(()=>{
+      const map=document.getElementById('rdCandMap'), panel=document.getElementById('rdSplit');
+      panel.classList.remove('list-only');
+      const popup=document.createElement('div'),cta=document.createElement('div');
+      popup.className='leaflet-popup';
+      popup.style.position='absolute';
+      popup.innerHTML='<div class="leaflet-popup-content" style="width:301px;margin:14px 21px"><b>같은 주소의 후보</b>'+
+        '<button class="btn map-quote">두번째 단지</button>'.repeat(9)+'</div>';
+      cta.className='ms-map-cta';
+      map.append(popup,cta);
+      const el=popup.firstElementChild;
+      const result={dimensions:[map.clientWidth,map.clientHeight,el.clientWidth,el.clientHeight,el.scrollHeight],
+        fits:el.clientWidth>0&&el.clientWidth+70<=map.clientWidth,
+        scroll:el.clientHeight>0&&el.clientHeight+170<=map.clientHeight&&el.scrollHeight>el.clientHeight,
+        ctaHidden:getComputedStyle(cta).visibility==='hidden'};
+      popup.remove();cta.remove();panel.classList.add('list-only');
+      return result;
+    });
+    assert(popupFit.fits&&popupFit.scroll&&popupFit.ctaHidden,JSON.stringify(popupFit));
     await page.locator('[data-rtab=calc]').click();
     await page.locator('#rdCalc button').click();
     await page.locator('#rvResult').getByText('예상 차익 2억원').waitFor({timeout:3000});

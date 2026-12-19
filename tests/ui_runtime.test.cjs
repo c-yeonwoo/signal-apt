@@ -735,6 +735,29 @@ test('first listing map fit settles before viewport filtering', () => {
   assert.equal(events[1][1].animate,false);
 });
 
+test('a selected redevelopment pin survives revealing a hidden, clustered mobile map', async () => {
+  const calls=[], pt=[37.4358,126.99897];
+  const mk={getLatLng:()=>pt,getElement:()=>null,openPopup(){calls.push('open');}};
+  const canvas={offsetWidth:0};
+  const st={map:{getContainer:()=>canvas,getZoom:()=>9,invalidateSize(){},
+    fitBounds(){assert.fail('must not fit all listings before restoring the selection');},
+    setView:(p,z,options)=>calls.push([p,z,options.animate])},
+    clusterLayer:{hasLayer:()=>true,zoomToShowLayer:()=>assert.fail('cluster races popup')},
+    items:[{유형:'재건축'}],coords:{0:pt},markers:{0:mk},fitWhenVisible:true,_selectionGen:2};
+  const ctx=vm.createContext({_ms:{laMap:st},requestAnimationFrame:cb=>cb(),
+    document:{getElementById:id=>id==='laResults'?{classList:{toggle:()=>true,contains:()=>true}}:
+      {setAttribute(){}}}});
+  vm.runInContext(extract('function fitListingMap(', 'function applyViewportFilter('),ctx);
+  vm.runInContext(extract('async function _focusPinOnly(', 'async function focusPin('),ctx);
+  await ctx._focusPinOnly('laMap',0,2);
+  assert.equal(st.sel,0);
+  assert.deepEqual(calls,[]);
+  canvas.offsetWidth=340;
+  ctx.toggleSaleMap();
+  assert.equal(st.fitWhenVisible,false);
+  assert.deepEqual(calls,[[pt,16,false],'open']);
+});
+
 test('dense listing maps cluster nearby pins without breaking viewport filtering or row focus', async () => {
   const layers=new Set(), clusters=[];
   const map={addLayer:m=>layers.add(m),removeLayer:m=>layers.delete(m),hasLayer:m=>layers.has(m),
