@@ -627,7 +627,10 @@ def test_reviewed_project_requires_source_site_and_consistent_current_evidence(m
 
 
 def test_project_index_only_combines_listed_attached_lots_and_validated_totals():
-    from scripts.data.project_index import validate
+    from pathlib import Path
+    from runpy import run_path
+
+    validate = run_path(str(Path(__file__).resolve().parents[1] / "scripts/data/project_index.py"))["validate"]
 
     site = dict(seq="11350-45", lot="51", site="11-2", dong="상계동", name="상계센트럴",
                 kid="A123", local="10500", trade="센트럴", approval="20090102", units=210,
