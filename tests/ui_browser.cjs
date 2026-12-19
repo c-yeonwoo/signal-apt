@@ -683,6 +683,29 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.evaluate(()=>weeklyObservationCurrent({as_of:'2026-12-07',stale_days:11,
       kb_window:{asof:'2026-12-07',current:false}})),false);
     assert.equal(await page.evaluate(()=>_moverRow({region:null,label:'수급'})),'');
+    // The first paint must keep every navigation label and SVG intact without journey.css.
+    for(const disabled of [true,false]){
+      await page.evaluate(value=>{document.querySelector('link[href="/assets/journey.css"]').disabled=value;},disabled);
+      for(const width of [320,390,760,768]){
+        await page.setViewportSize({width,height:800});
+        const tabs=await page.evaluate(()=>[...document.querySelectorAll('body > header nav [data-group]')].map(button=>{
+          const svg=button.querySelector('svg'), icon=svg.getBoundingClientRect();
+          const range=document.createRange();
+          range.selectNodeContents(button.lastChild);
+          const text=range.getBoundingClientRect(), rect=button.getBoundingClientRect();
+          const style=getComputedStyle(svg);
+          return {
+            label:range.toString(), visible:text.width>0 && text.left>=rect.left-1 && text.right<=rect.right+1 &&
+              text.bottom<=rect.bottom+1 && rect.left>=0 && rect.right<=innerWidth+1 && range.getClientRects().length===1,
+            icon:innerWidth>760 ? style.display==='none' :
+              icon.width===22 && icon.height===22 && style.stroke!=='none' && icon.bottom+1<=text.top &&
+              icon.top>=rect.top && Math.abs(icon.left+icon.width/2-text.left-text.width/2)<1.5,
+          };
+        }));
+        assert.deepEqual(tabs.map(t=>t.label),['홈','지역 흐름','매물 찾기','비교함']);
+        assert(tabs.every(t=>t.visible && t.icon),`navigation at ${width}px, disabled=${disabled}: ${JSON.stringify(tabs)}`);
+      }
+    }
     // Catch accidental hiding of nested controls and overflow with long account names.
     for(const viewport of [180,320,360,760,768,1280]){
       await page.setViewportSize({width:viewport,height:800});

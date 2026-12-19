@@ -1,7 +1,4 @@
 /* Purchase journey. Reuse the app palette, spacing scale and focus treatment. */
-body > header { padding-block:6px; gap:8px 22px; }
-body > header .tabs { gap:12px; }
-body > header .tab svg { display:none; }
 dialog .btn.dialog-close { min-width:var(--touch); min-height:var(--touch); flex:none; }
 #_toast { position:fixed; bottom:calc(16px + var(--bottom-nav)); left:50%; transform:translateX(-50%);
   z-index:10000; pointer-events:none; background:var(--txt); color:var(--panel); padding:12px 16px;
@@ -12,9 +9,6 @@ dialog .btn.dialog-close { min-width:var(--touch); min-height:var(--touch); flex
   background:linear-gradient(var(--line),var(--line)) 0 0 / 62% 16px no-repeat,
     linear-gradient(var(--line),var(--line)) 0 32px / 88% 12px no-repeat,
     linear-gradient(var(--line),var(--line)) 0 56px / 75% 8px no-repeat; opacity:.65; }
-body > header .tab { padding-inline:14px; font-size:15px; letter-spacing:-.025em; }
-body > header .tabs .tab.on::after { inset:auto 12px -7px; }
-body > header .tab:not(.on):hover { color:var(--accent); }
 :is(#marketBrief,#view-all,#homeCompare,#view-signal,#v2ReportBody) {
   --gutter:clamp(16px,2.2vw,28px);
   font-variant-numeric:tabular-nums;
@@ -339,20 +333,6 @@ body > header .tab:not(.on):hover { color:var(--accent); }
   .district-explorer:has(#districtAtlas:not([hidden])) { grid-template-columns:minmax(0,1fr); gap:12px; }
 }
 @media(max-width:760px) {
-  :root { --bottom-nav:calc(64px + env(safe-area-inset-bottom,0px)); scroll-padding-bottom:var(--bottom-nav); }
-  body { padding-bottom:var(--bottom-nav); }
-  body > header { gap:0 4px; min-height:56px; padding-block:4px; }
-  body > header .tabs { position:fixed; inset:auto 0 0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
-    padding:4px 8px env(safe-area-inset-bottom,0px); gap:4px; height:var(--bottom-nav); background:var(--panel);
-    border-top:1px solid var(--line); overflow:visible; }
-  body > header .tab { display:flex; flex-direction:column; align-items:center; justify-content:center;
-    gap:4px; min-width:0; padding:0 0 4px; font-size:13px; line-height:1.35; white-space:nowrap; }
-  body > header .tab svg { display:block; stroke:currentColor; fill:none; stroke-linecap:round;
-    stroke-linejoin:round; stroke-width:1.7; }
-  body > header .tab.on svg { stroke-width:2.2; fill:var(--accent-weak); }
-  body > header .tabs .tab.on::after { inset:-5px 30% auto; height:3px; border-radius:0 0 3px 3px; }
-  body > header .tab:focus-visible { outline-offset:-2px; }
-  body:has(#v2ReportDlg[open]) > header .tabs { visibility:hidden; }
   body:has(#v2ReportDlg[open]) #_toast { bottom:auto; top:16px; }
   #view-redev .tabs,#view-quicksale .tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; overflow:visible; }
   #view-redev .tab,#view-quicksale .tab { padding:8px; white-space:normal; background:var(--panel); border-radius:var(--r-md); }
@@ -403,14 +383,7 @@ body > header .tab:not(.on):hover { color:var(--accent); }
 @media(max-width:700px) {
   #v2ReportBody { --report-inset:18px; scrollbar-gutter:auto; }
 }
-@media(max-width:270px) {
-  body > header .tabs { gap:0; padding-inline:0; }
-  body > header .tab { font-size:12px; white-space:normal; }
-  body > header .tab svg { display:none; }
-}
 @media(max-width:340px) {
-  body > header .brand-word { font-size:15px; }
-  body > header .right .navlink { padding-inline:4px; }
   #homeCompare #hcHomes:has(.hc-row + .hc-row) { grid-template-columns:minmax(0,1fr); }
   #v2ReportBody .lr-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

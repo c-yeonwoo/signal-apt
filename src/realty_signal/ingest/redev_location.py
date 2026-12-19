@@ -71,6 +71,17 @@ def reference():
     return dict(groups)
 
 
+@lru_cache(maxsize=1)
+def verified_sites():
+    """Additional offline evidence requires a current site ID and full road key."""
+    try:
+        with gzip.open(Path(__file__).with_name("redev_verified.json.gz"), "rt", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except (OSError, EOFError, ValueError):
+        return {}
+
+
 def locate(rows, code):
     """Use the one-to-one legacy bridge only for snapshots that predate site keys."""
     from realty_signal.ingest.redev_roads import current
@@ -90,13 +101,22 @@ def locate(rows, code):
             raw = row.get("_parcel")
             if isinstance(road, str) and isinstance(raw, list) and len(raw) == 3:
                 seq, pnu, dong = raw
+                if not (isinstance(pnu, str) and re.fullmatch(r"[0-9]{10}1[0-9]{8}", pnu)
+                        and pnu.startswith(code) and site_key(code, seq, pnu[5:10], pnu[11:15], pnu[15:]) == key):
+                    yield None, None, None
+                    continue
+                verified = verified_sites().get(key)
+                if (isinstance(verified, list) and len(verified) == 8
+                        and verified[:5] == [code, name, year, dong, road]
+                        and all(type(v) in (float, int) for v in verified[5:7])
+                        and 36 < verified[5] < 39 and 124 < verified[6] < 129):
+                    yield dong, tuple(verified[5:7]), verified[7]
+                    continue
                 if road_index is None:
                     snapshot = current()
                     road_index = snapshot["roads"] if snapshot else roads()
                 point = road_index.get(road)
-                if (isinstance(pnu, str) and re.fullmatch(r"[0-9]{10}1[0-9]{8}", pnu) and pnu.startswith(code)
-                        and site_key(code, seq, pnu[5:10], pnu[11:15], pnu[15:]) == key
-                        and isinstance(point, list) and len(point) == 4 and point[:2] == [code, dong]
+                if (isinstance(point, list) and len(point) == 4 and point[:2] == [code, dong]
                         and all(type(v) in (float, int) for v in point[2:])
                         and 36 < point[2] < 39 and 124 < point[3] < 129):
                     yield point[1], tuple(point[2:]), "building_road"

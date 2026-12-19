@@ -32,7 +32,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"realty_signal.ingest" = ["kapt_index.json.gz", "project_index.json", "redev_index.json.gz", "redev_parcels.json.gz", "redev_roads.json.gz"]
+"realty_signal.ingest" = ["kapt_index.json.gz", "project_index.json", "redev_index.json.gz", "redev_parcels.json.gz", "redev_roads.json.gz", "redev_verified.json.gz"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
