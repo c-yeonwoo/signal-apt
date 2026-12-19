@@ -867,6 +867,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#alertsDlg #tgBox').getByRole('button',{name:'텔레그램 연결'}).waitFor();
     assert.equal(await page.locator('#alertsDlg').evaluate(el=>el.open),true);
     assert.equal(await page.locator('#alertSettings input').count(),11);
+    assert.equal(await page.locator('#tgBox .tg-status').textContent(),'연결 안 됨');
     await page.locator('#apPresaleWeek').check();
     await page.locator('#alertView').click();
     await page.locator('#alertFeed .alerts-empty').waitFor();
@@ -920,6 +921,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await inbox.locator('.alert-date:visible').count(),1);
     assert.equal(await inbox.locator('[data-alert-region]:visible').count(),5);
     assert.equal(await inbox.locator('[data-alert-region] .alert-new').count(),2);
+    assert.match(await inbox.locator('[data-alert-region] .alert-change').first().textContent(),/판정 재개 · 매수/);
+    assert.match(await page.evaluate(()=>regionAlert({payload:{old_grade:'매수',new_grade:'관망'}})),/매수 → .*관망/);
     const notes=inbox.locator('[data-alert-region] .alert-note');
     assert.deepEqual(await notes.first().locator('.metric-long').allTextContents(),
       ['전세수급지수 하락','매수우위지수 하락','4주 평균 가격 변동률 상승']);
@@ -1157,6 +1160,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#mpExtra > summary').focus();
     await page.keyboard.press('Enter');
     assert.equal(await page.locator('#mp_work').isVisible(),true);
+    assert.equal(await page.locator('#mp_chungyak').isVisible(),false);
+    assert.equal(await page.locator('.mine-fields #mp_debt').isVisible(),true);
+    await page.locator('#mpPresale > summary').click();
     assert.equal(await page.locator('#mp_chungyak').isVisible(),true);
     for(const width of [180,360,390]){
       await page.setViewportSize({width,height:800});
@@ -3627,16 +3633,19 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       document.getElementById('calcDlg').close();
       _mtBuyOnly=false; _mtGradeSet=new Set(['A','B','C','D','E']); _focusRegion=null;
       _laData=[{유형:'경매',key:'경매:hank:1479397',source:'hank',단지명:'목록단지',지역:'수지구',
-        시그널:'HELD',총액:6400,기회도:0,사건번호:'2026타경12',lat:37.3,lng:127.1,
+        시그널:'HELD',총액:6400,기회도:0,사건번호:'2026타경12',유찰횟수:0,입찰기일:'2026-11-11',감정가:7900,lat:37.3,lng:127.1,
         ref:{id:'hank:1479397',건물면적:79.5}}];
       renderAllListings();
       selectMsRow('laMap',0);
     });
     const hankButton=page.locator('#laList .ms-detail button[data-auction-id="hank:1479397"]');
     assert.equal(await hankButton.count(),1,'통합 매물의 경매 상세에 계산 진입점이 있어야 한다');
+    assert.match(await page.locator('#laList .ms-row').textContent(),/2026-11-11 · 유찰 0회/);
+    assert.match(await page.locator('#laList .ms-detail').textContent(),/사건번호.*2026타경12.*감정가.*7,900만원/s);
     await hankButton.evaluate(el=>el.click());
     await page.locator('#aucContext').getByText('목록 최저매각가').waitFor();
     assert.match(await page.locator('#aucContext').textContent(),/2026타경12/);
+    assert.equal(await page.locator('#aucBidText').textContent(),'6,400만원');
     assert.match(await page.locator('#aucTermsNote').textContent(),/지난 기일/);
     assert.equal(await page.locator('#aucMissingFacts').isVisible(),true);
     assert.equal(await page.locator('#aucArea').inputValue(),'');
@@ -3687,6 +3696,20 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       `auction simulator overflows at 180px: ${JSON.stringify(auctionLayout)}`);
     await page.evaluate(()=>document.getElementById('calcDlg').close());
     await page.setViewportSize({width:360,height:800});
+    const detailCheck=await page.evaluate(()=>{
+      const row={유형:'재건축',지역:'과천시',단지명:'점검',지표값:80,ref:{연식년:39,용적률:123,세대수:1000}};
+      const opt=_ms.laMap.opt;
+      return {sub:opt.summary(row).sub,detail:opt.detail(row),pin:opt.pinAction(row),missing:listingExtra({유형:'경매'}),
+        dates:presaleDates({일정:[{date:'2026-12-22',label:'1순위 · 해당지역'},{date:'2026-12-22',label:'1순위 · 기타지역'}]}),
+        move:[presaleMoveIn('203005'),presaleMoveIn('203013')]};
+    });
+    assert.match(detailCheck.sub,/용적률 123% · 1,000세대/);
+    assert.match(detailCheck.detail,/과천시 정비사업 보기/);
+    assert.match(detailCheck.pin,/과천시 정비사업 보기/);
+    assert.doesNotMatch(detailCheck.detail,/공고|자격|리포트/);
+    assert.equal(detailCheck.missing,'기일 미확인');
+    assert.match(detailCheck.dates,/2026-12-22.*해당지역<br>1순위 · 기타지역/);
+    assert.deepEqual(detailCheck.move,['2030년 5월','공고 확인']);
     await page.evaluate(()=>{
       document.querySelectorAll('dialog[open]').forEach(d=>d.close());
       _mtBuyOnly=false;_mtGradeSet=new Set(['A','B','C','D','E']);_focusRegion=null;
@@ -3696,7 +3719,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       window.fetch=(u,...args)=>String(u)==='/api/presale/calendar'
         ?Promise.resolve({ok:true,json:async()=>({today:'2026-12-30',source:'ready',items:[
           {단지명:'새해아파트',시도:'서울',지역:'노원구',관리번호:'77',공고번호:'11',key:'청약:77:11',
-           상태:'접수예정',url:'https://www.applyhome.co.kr/notice',일정:[
+           상태:'접수예정',입주예정:'203005',url:'https://www.applyhome.co.kr/notice',일정:[
              {date:'2026-12-31',label:'특별공급 당일'},{date:'2027-01-04',label:'1순위 · 해당지역'}]},
           {단지명:'진행단지',시도:'서울',지역:'노원구',상태:'접수중',관리번호:'78',공고번호:'21',key:'청약:78:21',
            url:'javascript:alert(1)',일정:[{date:'2026-12-31',label:'일반공급 마감'}]}]})})
@@ -3743,6 +3766,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     await page.getByRole('button',{name:'지도·분양가 보기'}).first().click();
     await page.locator('#psList .ps-location').getByText(/테스트동 21/).waitFor({timeout:4000});
+    assert.match(await page.locator('#psList .ms-detail:visible').textContent(),/입주 예정 2030년 5월/);
+    assert.equal(await page.locator('#psList .ps-state').first().evaluate(el=>el.scrollWidth<=el.clientWidth&&el.clientHeight<34),true);
     assert.deepEqual(await page.evaluate(()=>window.__noticeFocus),[[37.61,127.03],16]);
     assert.match(await page.evaluate(()=>window.__noticePopup),/새해아파트.*공고 주소 기준/);
     await page.locator('#psList .pf-open').click();
@@ -3957,6 +3982,59 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.getByRole('button',{name:'새 화면으로 갱신'}).isVisible(),true);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,
       'the deployment warning must not overflow a 180px reflow');
+    await page.setViewportSize({width:390,height:844});
+    const initialProfile=await page.evaluate(()=>JSON.stringify(_profile));
+    const writesBefore=calls.filter(url=>url==='/api/profile').length;
+    await page.evaluate(()=>openGajeom());
+    await page.locator('#gj_family').fill('-1');
+    assert(await page.locator('#gjTransfer').isDisabled());
+    await page.locator('#gj_family').fill('3');
+    await page.locator('#gj_nohouse').fill('9');
+    await page.locator('#gj_account').fill('48');
+    assert.match(await page.locator('#gajeomOut').textContent(),/예상 가점 46/);
+    await page.locator('#gjTransfer').click();
+    assert.equal(await page.locator('#mp_family').inputValue(),'3');
+    assert.equal(await page.evaluate(()=>JSON.stringify(_profile)),initialProfile);
+    assert.equal(calls.filter(url=>url==='/api/profile').length,writesBefore);
+    await page.evaluate(()=>{
+      window._signalAppReady=false;
+      const previous=window.fetch;
+      window.fetch=async (url,...args)=>{
+        const source=decodeURIComponent(String(url));
+        if(source.startsWith('/api/redev/candidates/')){
+          const region=source.split('/').pop();
+          if(region==='이전구')await new Promise(resolve=>window.finishOldDistrict=resolve);
+          return new Response(JSON.stringify({region,candidates:[
+            {단지명:region+' 주공',잠재력:82,연식년:35,용적률:160,세대수:1200,평단가:2500}]}));
+        }
+        if(source.startsWith('/api/redev/value-calc?'))
+          return new Response(JSON.stringify({신축추정가치:150000,총투입:130000,예상차익:20000,ROI:15.4,연환산ROI:3.1}));
+        if(source.startsWith('/api/redev/zones?'))
+          return new Response(JSON.stringify({total:1,zones:[{구역명:'첫 정비구역',구분:'재개발',위치:'서울 점검동 123',면적:52000}]}));
+        return previous(url,...args);
+      };
+      _laData=[{유형:'재건축',지역:'이전구'},{유형:'재건축',지역:'과천시'}];
+      openRedev('이전구');
+    });
+    await page.locator('#rdRegion').selectOption('과천시');
+    await page.locator('#rdCandList .ms-row').getByText(/과천시 주공/).waitFor({timeout:3000});
+    await page.evaluate(()=>window.finishOldDistrict());
+    assert.equal(await page.locator('#rdRegion').inputValue(),'과천시');
+    assert.match(await page.locator('#rdCandList').textContent(),/과천시 주공.*용적률 160%/s);
+    await page.locator('[data-rtab=calc]').click();
+    await page.locator('#rdCalc button').click();
+    await page.locator('#rvResult').getByText('예상 차익 2억원').waitFor({timeout:3000});
+    await page.locator('#rv_cur').fill('123456');
+    assert.equal(await page.locator('#rvResult').textContent(),'');
+    await page.locator('[data-rtab=zones]').click();
+    await page.locator('#rdZoneRows').getByText('첫 정비구역').waitFor({timeout:3000});
+    for(const width of [390,1366]){
+      await page.setViewportSize({width,height:844});
+      for(const tab of ['zones','calc','screener','stages']){
+        await page.locator('[data-rtab='+tab+']').click();
+        assert(await page.locator('#view-redev').evaluate(v=>v.scrollWidth<=v.clientWidth+1),tab+' overflow at '+width);
+      }
+    }
     assert.equal(nickPayloads.length,0);
     assert.deepEqual(errors,[]);
     console.log('PASS: Chromium 360/390/620/1280px and 180px reflow, candidate clarity, lazy fetch, history, loan rendering, keyboard toggle, A→B stale race, paged decision notes, quicksale evidence, listing reports and no Nick entry');
