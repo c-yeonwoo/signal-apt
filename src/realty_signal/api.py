@@ -20,6 +20,7 @@ from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from realty_signal import jsonx
+from realty_signal.district_geometry import _pip, _sigungu_identity_at as _district_identity, _sigungu_polys
 from realty_signal import auction, auth, buying_power, config, db, store
 from realty_signal.signals.engine import SignalConfig
 from realty_signal.time_kst import KST, today_kst
@@ -2515,19 +2516,23 @@ def _redev_map_points(groups: dict) -> dict:
     return {key: point for key, point in points.items() if occurrences[point] == 1}
 
 
+def _sigungu_identity_at(lat, lng):
+    return _district_identity(lat, lng, polygons=_sigungu_polys())
+
+
 def _redev_district_at(lat, lng):
     return (_sigungu_identity_at(lat, lng) or ("", "", ""))[2]
 
 
 def _located_redev(groups: dict) -> dict:
     """Both maps share one read model. Never write derived coordinates into the cache."""
-    from realty_signal.ingest import redev_addresses, redev_parcels
+    from realty_signal.ingest import redev_addresses, redev_parcels, redev_sync
     from realty_signal.ingest.redev_location import locate
     from realty_signal.services.tier_rotation import districts
 
     source = _kb()
     codes = districts(source) if getattr(source, "codes", None) else {}
-    result, pending, parcels, addresses = {}, {}, {}, {}
+    result, pending, parcels, addresses, evidence = {}, {}, {}, {}, {}
     for region, candidates in groups.items():
         if not isinstance(candidates, list):
             continue
@@ -2543,6 +2548,9 @@ def _located_redev(groups: dict) -> dict:
                 ident = redev_parcels.identity(c, codes.get(region), dong)
                 if ident:
                     parcels.setdefault(ident, []).append(row)
+                    job = redev_sync.task(c, ident)
+                    if job:
+                        evidence.setdefault(job, []).append(row)
                     address = redev_addresses.identity(ident, c.get("_road"))
                     if address:
                         addresses.setdefault(address, []).append(row)
@@ -2562,6 +2570,13 @@ def _located_redev(groups: dict) -> dict:
         for row in addresses[address]:
             if not row["map_point"]:
                 row.update(동=address[1], map_point=point, map_source="public_address")
+    missing_jobs = {job for job, group in evidence.items() if any(not row["map_point"] for row in group)}
+    for job, (point, method) in redev_sync.lookup(missing_jobs, _redev_district_at).items():
+        if method == "parcel" and len(parcels[job[3], job[4]]) > 1:
+            method = "parcel_shared"
+        for row in evidence[job]:
+            if not row["map_point"]:
+                row.update(동=job[4], map_point=point, map_source=method)
     pending = {r: [row for row in rows if not row["map_point"]] for r, rows in pending.items()}
     cached = _redev_map_points(pending)
     for region, rows in pending.items():
@@ -3727,54 +3742,6 @@ def region_centroids(regions: str):
                                    "region_id": identity["region_id"]}
     return {"centroids": out, "identities": identities}
 
-
-
-@lru_cache(maxsize=1)
-def _sigungu_polys():
-    """2026-07 수도권 시군구 경계 → [(name, sido, code, outer_rings, bbox)]."""
-    try:
-        g = json.loads((WEB_DIR / "sudo_gu.geojson").read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return []
-    out = []
-    for f in g.get("features", []):
-        props = f.get("properties") or {}
-        nm = props.get("name")
-        sido = {"11": "서울", "28": "인천", "41": "경기"}.get(str(props.get("sido") or ""))
-        code = str(props.get("code") or "")
-        geom = f.get("geometry") or {}
-        polys = geom.get("coordinates") or []
-        if geom.get("type") == "Polygon":
-            polys = [polys]
-        rings = [poly[0] for poly in polys if poly]          # 외곽 링만(홀 무시 — 시군구엔 사실상 없음)
-        pts = [pt for r in rings for pt in r]
-        if not pts:
-            continue
-        xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
-        out.append((nm, sido, code, rings, (min(xs), min(ys), max(xs), max(ys))))
-    return out
-
-
-def _pip(lng: float, lat: float, ring: list) -> bool:
-    """ray-casting point-in-polygon. ring=[[lng,lat],...]."""
-    inside, n, j = False, len(ring), len(ring) - 1
-    for i in range(n):
-        xi, yi = ring[i][0], ring[i][1]
-        xj, yj = ring[j][0], ring[j][1]
-        if ((yi > lat) != (yj > lat)) and (lng < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-12) + xi):
-            inside = not inside
-        j = i
-    return inside
-
-
-def _sigungu_identity_at(lat, lng) -> tuple[str, str, str] | None:
-    """좌표 → 현재 시군구명·시도·코드. 동명이 구는 이름만으로 매칭하지 않는다."""
-    if not lat or not lng:
-        return None
-    for nm, sido, code, rings, (x0, y0, x1, y1) in _sigungu_polys():
-        if nm and sido and len(code) == 5 and x0 <= lng <= x1 and y0 <= lat <= y1 and any(_pip(lng, lat, r) for r in rings):
-            return nm, sido, code
-    return None
 
 
 @lru_cache(maxsize=1)

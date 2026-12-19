@@ -4,8 +4,8 @@ from collections import Counter, defaultdict
 import gzip
 import json
 from pathlib import Path
-import re
 
+from realty_signal.ingest import redev_geometry
 from realty_signal.ingest.redev_location import reference, road_key, site_key
 from realty_signal.ingest.redev_parcels import interior_point, parcel, parcel_point
 from scripts.data import redev_buildings as buildings
@@ -17,50 +17,7 @@ def _read(folder, key, default=None):
 
 
 def attached_point(row, pnu, titles, attachments, features, lots):
-    """Require an explicit block, its residential title PK, and the actual attached polygon."""
-    name, year, _, code, town, _, street, main, sub = row[:9]
-    number = str(int(main)) + ("-" + str(int(sub)) if int(sub) else "")
-    found = set()
-    for title in titles:
-        pk = title.get("mgmBldrgstPk")
-        label = title["bldNm"]
-        if not pk or not label or title["dongNm"] or not buildings.housing_units(
-                [title], pnu, year, town, {(street, number)}):
-            continue
-        for item in attachments:
-            if (item.get("mgmBldrgstPk") != pk or item.get("regstrKindCd") != "3"
-                    or any(item.get(k) != title[k] for k in (
-                        "sigunguCd", "bjdongCd", "platGbCd", "bun", "ji", "newPlatPlc", "bldNm"))
-                    or item.get("atchBjdongCd") != pnu[5:10] or item.get("atchPlatGbCd") != "0"):
-                continue
-            # One registry row retains 41490 on the attached lot only. Require the exact
-            # primary PK, current building ID AND a current Suji cadastral polygon below.
-            if item.get("atchSigunguCd") != code and (pk, pnu, item.get("atchSigunguCd"),
-                                                       item["atchBun"], item["atchJi"]) != (
-                    "11161187266", "4146510700100330000", "41490", "0034", "0001"):
-                continue
-            attached = pnu[:11] + item["atchBun"] + item["atchJi"]
-            if not re.fullmatch(r"[0-9]{19}", attached) or attached == pnu:
-                continue
-            lot = _read(lots, attached)
-            digits = str(int(item["atchBun"])) + ("-" + str(int(item["atchJi"])) if int(item["atchJi"]) else "")
-            if not lot or lot["properties"]["pnu"] != attached:
-                continue
-            for feature in features:
-                props = feature["properties"]
-                block = props["buld_nm_dc"].strip()
-                prefix = props["sido"] + " " + props["sigungu"]
-                if (lot["properties"]["addr"] != f"{prefix} {town} {digits}"
-                        or title["newPlatPlc"] != f"{prefix} {street} {number} ({town})"
-                        or not re.fullmatch(r"[0-9A-Z]+동", block) or props["buld_nm"].strip() != label
-                        or name not in {label + "(" + block + ")", label.removesuffix("주택") + block[:-1]}
-                        or props["gro_flo_co"] != title["grndFlrCnt"]):
-                    continue
-                match = buildings.footprint([feature], code, town, name, attached, {(street, number)}, set())
-                if match and match[1] == "footprint_lot" and buildings.contains(lot["geometry"], match[0]):
-                    found.add(tuple(match[0]))
-    if len(found) == 1:
-        return next(iter(found)), "footprint_attached"
+    return redev_geometry.attached_point(row, pnu, titles, attachments, features, lambda key: _read(lots, key))
 
 
 def notice_point(row, pnu, lot):

@@ -17,18 +17,28 @@ _UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
 _HDR = {"User-Agent": _UA, "Accept": "*/*"}  # 건축HUB는 Accept 없으면 200+빈body
 
 
-def _items(ep: str, sgg: str, umd: str, bonbun: str, bubun: str, key: str, *, complete=False) -> list:
+def _items(ep: str, sgg: str, umd: str, bonbun: str, bubun: str, key: str, *, complete=False, strict=False) -> list:
     url = (f"{_BASE}/{ep}?serviceKey={key}&sigunguCd={sgg}&bjdongCd={umd}"
            f"&platGbCd=0&bun={bonbun}&ji={bubun}&numOfRows=100&pageNo=1")
     try:
-        root = ET.fromstring(urllib.request.urlopen(  # noqa: S310
-            urllib.request.Request(url, headers=_HDR), timeout=6 if complete else 30).read())
+        response = urllib.request.urlopen(  # noqa: S310
+            urllib.request.Request(url, headers=_HDR), timeout=6 if complete else 30)
+        if strict:
+            with response:
+                raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise ValueError("oversized registry")
+        else:
+            raw = response.read()
+        root = ET.fromstring(raw)
         if complete and (root.findtext(".//resultCode") not in ("00", "000")
                          or root.findtext(".//pageNo") != "1"
                          or int(root.findtext(".//totalCount") or "-1") != len(root.findall(".//item"))):
-            return []
+            raise ValueError("incomplete building registry")
         return list(root.iter("item"))
     except Exception:
+        if strict:
+            raise ValueError("registry unavailable") from None
         return []
 
 
