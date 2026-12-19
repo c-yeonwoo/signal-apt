@@ -12,6 +12,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
 (async()=>{
   const browser = await chromium.launch({headless:true});
   try {
+    await require('./ui_explore.cjs')(browser);
     const page = await browser.newPage({viewport:{width:360,height:800}});
     const homeInputs=[],errors=[], calls=[], quotePayloads=[], nickPayloads=[], eventPayloads=[], discoveryPayloads=[], explanationPayloads=[], targetPayloads=[], auctionScenarioPayloads=[];
     const watched=new Set(['급매:synthetic-1']);

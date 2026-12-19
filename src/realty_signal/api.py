@@ -598,7 +598,7 @@ async def _auth_gate(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
     if p.startswith("/api/") and p != "/api/client-version":
         response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -681,7 +681,8 @@ def myfeed(request: Request):
 
 
 WEB_DIR = Path(__file__).parent / "web"
-CLIENT_ASSETS = ("index.html", "signal-v2.js", "presale-funding.js", "journey.css")
+CLIENT_ASSETS = ("index.html", "signal-v2.js", "presale-funding.js", "journey.css",
+                 "explore.html", "explore.css", "explore.js")
 _CLIENT_VERSION_MARKER = "__SIGNAL_APT_CLIENT_VERSION__"
 
 
@@ -724,17 +725,35 @@ def _signals_df():
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/explore", response_class=HTMLResponse)
+@app.get("/login", response_class=HTMLResponse)
 def index(request: Request):
     """Revalidate the HTML by content and expose its matching JS revision."""
     from fastapi.responses import Response
 
     version = _client_version()
-    etag = f'W/"{version}"'
-    headers = {"ETag": etag, "Cache-Control": "no-cache, must-revalidate"}
+    guest = request.url.path == "/explore" or (
+        request.url.path == "/" and not {"invite", "listing"} & request.query_params.keys()
+        and not _uid(request))
+    etag = f'W/"{version}"' if guest else f'W/"member-{version}"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache, must-revalidate", "Vary": "Cookie"}
+    if guest:
+        headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'self'")
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
-    body = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    body = (WEB_DIR / ("explore.html" if guest else "index.html")).read_text(encoding="utf-8")
     return HTMLResponse(body.replace(_CLIENT_VERSION_MARKER, version), headers=headers)
+
+
+@app.get("/assets/explore.js")
+@app.get("/assets/explore.css")
+def explore_asset(request: Request):
+    script = request.url.path.endswith(".js")
+    return Response((WEB_DIR / ("explore.js" if script else "explore.css")).read_bytes(),
+                    media_type="text/javascript" if script else "text/css",
+                    headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/api/client-version")

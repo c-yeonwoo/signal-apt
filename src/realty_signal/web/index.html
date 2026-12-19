@@ -2452,6 +2452,7 @@
     <button class="btn primary" id="authBtn" onclick="authSubmit()">로그인</button>
     <div id="authErr" role="alert"></div>
     <div class="auth-options">
+      <a href="/explore" class="auth-action">로그인 없이 실거래 비교</a>
       <button type="button" class="auth-action" id="authForgot" onclick="openForgot()" style="cursor:pointer;color:var(--accent)">비밀번호를 잊으셨나요?</button>
       <button type="button" class="auth-action" id="authToggle" onclick="toggleAuthMode()" style="cursor:pointer;color:var(--accent);font-weight:600">수강생 초대 코드로 가입</button>
       <span id="authCohortHint" style="display:none;font-size:14px;line-height:1.5;color:var(--dim)">강의 수강생 전용입니다. 공개 가입은 받지 않습니다.</span>
@@ -11201,6 +11202,7 @@ async function authSubmit(){
     if(!response.ok)throw Error();
     me=await response.json();
   }catch{document.getElementById('startupUnavailable').showModal();return;}
+  if(location.pathname==="/login")history.replaceState(null,"","/"+location.search+location.hash);
   _bindSession(me);
   _sessionNotice();
   document.getElementById('authPw').value='';
@@ -12347,6 +12349,7 @@ async function startApp(needOnboard){
     }
     if(!r.ok)throw Error('session read unavailable');
     const me = await r.json();
+    if(location.pathname==="/login")history.replaceState(null,"","/"+location.search+location.hash);
     _bindSession(me);
     _userEmail = me.email; _profile = me.profile||{}; _isAdmin = !!me.admin;
     window._featureFlags = me.features||{};
