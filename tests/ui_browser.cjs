@@ -738,6 +738,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     });
     await page.locator('#briefCycle svg').waitFor();
     assert.equal(await page.locator('#briefCycle rect').count(),12);
+    assert(await page.locator('#marketBrief').evaluate(el=>{
+      const [overview,districts]=el.children;
+      return getComputedStyle(overview).backgroundColor!==getComputedStyle(districts).backgroundColor &&
+        districts.getBoundingClientRect().top-overview.getBoundingClientRect().bottom>=15;
+    }));
     const scrub=page.locator('#briefCycle .week-scrub');
     const currentLabel=await scrub.getAttribute('aria-valuetext');
     await scrub.press('ArrowLeft');
@@ -1495,9 +1500,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     await page.locator('#hcResult table').first().waitFor();
     assert.match(await page.locator('#hcHomes').textContent(),/5억원.*전용 59㎡ · 12층/);
     assert.equal(homeInputs.at(-1).homes[0].price,50000);
-    assert.match(await page.locator('#hcHomes').textContent(),/보정 참고가.*9.1% 낮음.*5건/);
+    assert.match(await page.locator('#hcHomes').textContent(),/실거래 기반 추정가.*9.1% 낮음.*5건/);
     assert.deepEqual(await page.locator('#hcHomes .hc-evidence span').allTextContents(),
-      ['보정 참고가 5억 5,000만원','호가가 9.1% 낮음','5건','2026-05 ~ 2026-09']);
+      ['실거래 기반 추정가 5억 5,000만원','호가가 9.1% 낮음','5건','2026-05 ~ 2026-09']);
     assert.equal(await page.evaluate(()=>window.scrollY),0);
     assert(!await page.locator('#laMap').isVisible());
     await page.locator('#hcSale').click();
@@ -1521,7 +1526,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.deepEqual(homeInputs.at(-1).homes.map(h=>h.price),[50000,50000]);
     assert.match(await page.locator('#hcHomes').textContent(),/같은 이름의 단지 구분 필요/);
     assert.equal(quotePayloads.length,quotesBeforeReport,'report evidence must survive without name-only matching');
-    assert(!/token-|reportEvidence|보정 참고가/.test(JSON.stringify(homeInputs.at(-1))));
+    assert(!/token-|reportEvidence|실거래 기반 추정가/.test(JSON.stringify(homeInputs.at(-1))));
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#hcSale').click();
     await page.locator('#listingFocus').getByRole('button',{name:'매매 면적 필터 해제'}).click();
@@ -2647,6 +2652,8 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
       assert(layout.scroll<=layout.width,`report overflow at ${width}: ${JSON.stringify(layout)}`);
       assert.equal(layout.headingDisplay,'block','report header must not inherit app navigation layout');
       assert(layout.textSize>=14);
+      assert(await page.locator('#lrBudget,#lrLocation,#lrChecklist').evaluateAll(sections=>
+        sections.length===3 && sections.every(el=>parseFloat(getComputedStyle(el).borderTopWidth)>=8)));
       for (const section of ['lrPrice','lrBudget','lrLocation','lrChecklist']) {
         await page.locator(`[data-report-section="${section}"]`).focus();
         await page.keyboard.press('Enter');
@@ -2712,8 +2719,9 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#lrPrice').innerText(),/2026-09-28[\s\S]*위아래 12%/);
     assert.equal(await page.locator('#lrPrice').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     await page.evaluate(()=>SignalV2.openListing('일반매물:adjusted'));
-    assert.match(await page.locator('#lrPrice').innerText(),/보정 참고가보다 9.1% 낮아요/);
-    assert.doesNotMatch(await page.locator('#lrPrice').innerText(),/실거래 중앙값|거래가 부족해요/);
+    assert.match(await page.locator('#lrPrice').innerText(),/실거래 기반 추정가보다 9.1% 낮아요/);
+    assert.match(await page.locator('#lrPrice').innerText(),/층 차이와 지역 가격 변화/);
+    assert.doesNotMatch(await page.locator('#lrPrice').innerText(),/실거래 중앙값|거래가 부족해요|보정 참고가/);
     await page.locator('#lrPrice .lr-adjustment summary').click();
     assert.match(await page.locator('#lrPrice').innerText(),/4층 기준[\s\S]*2026-09-28[\s\S]*급매 판정과 가격 차이 순위에서 제외/);
     assert.equal(await page.locator('#lrPrice').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
@@ -3929,6 +3937,11 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.deepEqual(await page.locator('.ps-modes [aria-pressed=true]').allTextContents(),['월간 달력']);
     await page.locator('#psShowPast').check();
     assert.equal(await page.locator('#psAgenda article').count(),2);
+    assert(await page.locator('#psAgenda').evaluate(el=>{
+      const rows=el.querySelectorAll('article');
+      return el.scrollWidth<=el.clientWidth+1 && parseFloat(getComputedStyle(rows[0]).borderBottomWidth)>0 &&
+        parseFloat(getComputedStyle(rows[1]).paddingTop)>=12;
+    }));
     assert.equal(await page.locator('#psAgenda article').filter({hasText:'진행단지'}).locator('a').getAttribute('href'),'https://www.applyhome.co.kr/');
     await page.locator('#psSavedOnly').check();
     assert.equal(await page.locator('#psAgenda article').count(),1);

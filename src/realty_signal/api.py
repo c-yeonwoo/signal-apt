@@ -1089,7 +1089,7 @@ def _advisor_tool(name: str, args: dict, *, uid: int | None = None,
             return {"error": "region 이 필요합니다."}
         if not db_has_redev_cache(region):
             return {"result": f"{region} 재건축 데이터가 아직 준비되지 않았습니다(관리자 워밍 후 조회 가능)."}
-        cands = [{k: v for k, v in row.items() if k != "_site"}
+        cands = [{k: v for k, v in row.items() if k not in {"_site", "_parcel"}}
                  for row in (_redev_candidates(region) or [])[:10]]
         return {"region": region, "시그널": _display_signal_map().get(region, "HELD"), "candidates": cands}
     if name == "get_listings":
@@ -2447,6 +2447,16 @@ def _refresh_redev_job():
     failed = sum(reasons.values())
     state = {"ok": not failed, "targets": len(targets), "pending": len(pending) - completed,
              "failed": failed, "completed": completed, "reasons": dict(reasons)}
+    # The transaction batch and the map enrichment have independent health and retries.
+    from realty_signal.ingest import redev_parcels
+    from realty_signal.services.tier_rotation import districts
+    try:
+        state["locations"] = redev_parcels.refresh(
+            districts(_kb()), config.vworld_key(), config.vworld_domain(),
+            lambda lat, lng: (_sigungu_identity_at(lat, lng) or ("", "", ""))[2])
+    except Exception:
+        state["locations"] = {"status": "retry"}
+        log.warning("재건축 필지 대조 지연")
     db.kv_set("health:redev_candidates", state)
     return state
 
@@ -2480,12 +2490,13 @@ def _redev_map_points(groups: dict) -> dict:
 
 def _located_redev(groups: dict) -> dict:
     """Both maps share one read model. Never write derived coordinates into the cache."""
+    from realty_signal.ingest import redev_parcels
     from realty_signal.ingest.redev_location import locate
     from realty_signal.services.tier_rotation import districts
 
     source = _kb()
     codes = districts(source) if getattr(source, "codes", None) else {}
-    result, pending = {}, {}
+    result, pending, parcels = {}, {}, {}
     for region, candidates in groups.items():
         if not isinstance(candidates, list):
             continue
@@ -2494,14 +2505,25 @@ def _located_redev(groups: dict) -> dict:
         result[region] = []
         unique = Counter(c["단지명"] for c in rows)
         for c, (dong, point, method) in zip(rows, locate(rows, codes.get(region))):
-            row = {k: v for k, v in c.items() if k != "_site"}
+            row = {k: v for k, v in c.items() if k not in {"_site", "_parcel"}}
             row.update(동=dong, map_point=point, map_source=method if point else None)
             result[region].append(row)
+            if not point and not method:
+                ident = redev_parcels.identity(c, codes.get(region), dong)
+                if ident:
+                    parcels.setdefault(ident, []).append(row)
             # A name search must not override conflicting addresses, an invalid
             # key, or an unresolved collision in the public reference.
             if (not method and "_site" not in c and unique[c["단지명"]] == 1
                     and (dong or not c.get("연식"))):
                 pending.setdefault(region, []).append(row)
+    for ident, point in redev_parcels.lookup(parcels).items():
+        if (_sigungu_identity_at(*point) or ("", "", ""))[2] != ident[0][:5]:
+            continue
+        rows = parcels[ident]
+        for row in rows:
+            row.update(동=ident[1], map_point=point, map_source="parcel_shared" if len(rows) > 1 else "parcel")
+    pending = {r: [row for row in rows if not row["map_point"]] for r, rows in pending.items()}
     cached = _redev_map_points(pending)
     for region, rows in pending.items():
         for row in rows:

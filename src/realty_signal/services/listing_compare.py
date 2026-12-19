@@ -58,7 +58,7 @@ def build(rows: list[dict], detail_get, profile: dict | None = None) -> dict:
     elif any(b.get("similar") for b in bands):
         basis += " 유사 면적 추정 범위는 면적 차이 1% 이내(최대 0.8㎡) 거래를 환산합니다."
     if any(p.get("adjusted") for p in prices):
-        basis += " 보정 참고가는 세부 면적이 같은 거래에 층 차이와 KB 지역 가격 변동을 반영한 추정값입니다."
+        basis += " 같은 전용면적의 실거래에 층 차이와 KB 지역 가격 변동을 반영한 추정값입니다."
     if any(p.get("mixed_area") and not p.get("adjusted") and p.get("상태") == "관측비교" for p in prices):
         basis += " 유사 면적은 전용면적을 0.1㎡로 반올림할 때 같은 거래입니다."
     if any(x["budget_fit"] == "unknown" for x in items):

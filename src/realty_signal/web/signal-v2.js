@@ -116,9 +116,9 @@
     const adjusted = listingAdjusted(price);
     if (adjusted) {
       const gap = adjusted.gap_pct;
-      const verdict = gap === 0 ? '보정 참고가와 비슷해요' :
-        `보정 참고가보다 ${Math.abs(gap)}% ${gap < 0 ? '낮아요' : '높아요'}`;
-      return `<b>호가가 ${esc(verdict)}</b><p class="v2-muted">전용 ${esc(adjusted.area_m2)}㎡ · 중개거래 ${esc(adjusted.count)}건 · ${esc(adjusted.first)} ~ ${esc(adjusted.last)}</p>`;
+      const verdict = gap === 0 ? '실거래 기반 추정가와 비슷해요' :
+        `실거래 기반 추정가보다 ${Math.abs(gap)}% ${gap < 0 ? '낮아요' : '높아요'}`;
+      return `<b>호가가 ${esc(verdict)}</b><p class="v2-muted">전용 ${esc(adjusted.area_m2)}㎡ 실거래 ${esc(adjusted.count)}건에 층 차이와 지역 가격 변화를 반영했어요.</p><p class="v2-muted">거래 기간 ${esc(adjusted.first)} ~ ${esc(adjusted.last)}</p>`;
     }
     const band = listingSparse(price);
     if (band) {
@@ -224,19 +224,19 @@
     }
     const a = listingAdjusted(price);
     if (!a || item.stale || item.source_conflict) return '';
-    return `<details class="lr-adjustment"><summary>참고가 계산 과정</summary>
+    return `<details class="lr-adjustment"><summary>추정가는 어떻게 계산했나요?</summary>
       <dl><div><dt>같은 세부 면적 거래 중앙값</dt><dd>${money(a.raw_median)}</dd></div>
         <div><dt>${esc(price.입력층)}층 기준으로 환산</dt><dd>${money(a.floor_median)}</dd></div>
         <div><dt>${esc(item.region)} 가격 변동 반영</dt><dd>${money(a.index_price ?? a.price)}</dd></div>
         ${a.nearby_count ? `<div><dt>인근 층 실거래 ${esc(a.nearby_count)}건 중앙값</dt><dd>${money(a.nearby_price)}</dd></div>
-          <div><dt>최종 참고가</dt><dd>${money(a.price)}</dd></div>` : ''}</dl>
+          <div><dt>최종 추정가</dt><dd>${money(a.price)}</dd></div>` : ''}</dl>
       ${a.nearby_count ? `<p>지역 지수가 내릴 때는 이 단지의 실제 거래에 더 무게를 둬요. 같은 면적의 위아래 2층 거래(${esc(a.nearby_first)} ~ ${esc(a.nearby_last)})에 ⅔, 층·시점 보정값에 ⅓을 반영했어요.</p>` : ''}
       <p class="v2-muted">수도권 층별 가격 차이와 거래월 중순부터 KB 기준일(${esc(a.index_date)})까지의 지역 변동률을 거래별로 반영했어요. 전용면적은 0.01㎡ 단위로 대조하며 평면·향·수리 상태는 반영하지 못해요.</p>
       <p class="v2-muted">추정값은 급매 판정과 가격 차이 순위에서 제외해요.</p></details>`;
   }
 
   function listingPriceHeading(price) {
-    if (listingAdjusted(price)) return '층과 거래 시점을 반영한 참고가';
+    if (listingAdjusted(price)) return '호가가 적정한가요?';
     if (listingSparse(price) && price.sparse.address_check) return '주소 재확인 · 단지 후보의 가격 범위';
     if (listingSparse(price) && ['pooled','adjacent_size','corroborated'].includes(price.sparse.support))
       return '다른 평형을 참고한 가격 범위';
@@ -263,7 +263,7 @@
       '호가가 ' + Math.abs(pct) + '% ' + (pct < 0 ? '낮음' : '높음');
     const note = (...parts) => parts.filter(Boolean);
     const a = listingAdjusted(price);
-    if (a) return note('보정 참고가 ' + money(a.price), gap(a.gap_pct), a.count + '건', period(a));
+    if (a) return note('실거래 기반 추정가 ' + money(a.price), gap(a.gap_pct), a.count + '건', period(a));
     const band = listingSparse(price);
     if (band) {
       if (band.address_check || band.missing_parcel) return ['같은 단지인지 주소 확인 필요'];
@@ -291,8 +291,8 @@
     const max = Math.max(asking, median);
     const bar = (label, value, kind) => `<div class="lr-price-row"><div><span>${label}</span><b>${money(value)}</b></div>
       <div class="lr-bar-track" aria-hidden="true"><span class="${kind}" style="width:${value / max * 100}%"></span></div></div>`;
-    return `<div class="lr-price-chart" aria-label="${a?'호가와 보정 참고가 비교':price.mixed_area?'호가와 유사 면적 실거래 중앙값 비교':'호가와 동일 조건 실거래 중앙값 비교'}">
-      ${bar('이 매물 호가', asking, 'lr-bar-asking')}${bar(a?'보정 참고가':'실거래 중앙값', median, 'lr-bar-trade')}
+    return `<div class="lr-price-chart" aria-label="${a?'호가와 실거래 기반 추정가 비교':price.mixed_area?'호가와 유사 면적 실거래 중앙값 비교':'호가와 동일 조건 실거래 중앙값 비교'}">
+      ${bar('이 매물 호가', asking, 'lr-bar-asking')}${bar(a?'실거래 기반 추정가':'실거래 중앙값', median, 'lr-bar-trade')}
       ${a ? '' : '<p class="v2-muted">중앙값은 비교 거래를 가격순으로 놓았을 때 가운데 값입니다. 적정 매수가를 뜻하지 않습니다.</p>'}</div>`;
   }
 
