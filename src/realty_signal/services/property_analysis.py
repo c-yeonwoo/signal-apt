@@ -6,6 +6,7 @@ from datetime import datetime
 from math import isfinite
 import re
 
+from realty_signal import config
 from realty_signal.area import area_group
 from realty_signal.time_kst import KST
 from realty_signal.services import quote_check
@@ -22,7 +23,7 @@ def resolve(key: str, *, private_allowed: bool) -> dict:
     kind = key.split(":", 1)[0]
     if kind not in ANALYZABLE:
         raise ValueError("unsupported_listing_kind")
-    if kind in PRIVATE and not private_allowed:
+    if kind in config.restricted_listing_kinds() and not private_allowed:
         raise PermissionError("personal_listing")
     from realty_signal import api
     if kind in PRIVATE:
@@ -161,6 +162,13 @@ def complex_asks(rows: list[dict], district: str, name: str, max_age: int) -> li
     return sorted(result, key=lambda item: (item["exclusive_m2"], item["asking"]))
 
 
+def budget_input(row: dict) -> dict:
+    """The same price and location guards for map cards and the full report."""
+    return {"kind": row.get("유형"), "asking_manwon": _number(row.get("총액")),
+            "source_conflict": bool(row.get("source_conflict")), "stale": bool(row.get("stale")),
+            "region": row.get("지역"), "region_sido": row.get("시도"), "region_code": row.get("지역코드")}
+
+
 def snapshot(row: dict) -> dict:
     """LLM/브라우저에 전달할 검증된 최소 매물 정보."""
     ref = row.get("ref") or {}
@@ -171,7 +179,6 @@ def snapshot(row: dict) -> dict:
     from realty_signal.services.listing_inventory import DIRECTIONS
 
     kind = row.get("유형")
-    price = _number(row.get("총액"))
     area = _number(ref.get("전용면적"))
     floor = ref.get("층")
     coords = None
@@ -179,13 +186,13 @@ def snapshot(row: dict) -> dict:
     if lat is not None and lng is not None and 33 <= lat <= 39 and 124 <= lng <= 132:
         coords = [lat, lng]
     return {
-        "key": row.get("key"), "kind": kind, "name": row.get("단지명"),
+        **budget_input(row),
+        "key": row.get("key"), "name": row.get("단지명"),
         "listing_aliases": row.get("listing_aliases") or [row.get("key")],
         "source_labels": row.get("source_labels") or [kind],
         "ad_token": row.get("ad_token"), "ad_label": row.get("ad_label"),
         "source_record_count": row.get("source_record_count", 1),
         "supplier_flags": row.get("supplier_flags") or [],
-        "source_conflict": bool(row.get("source_conflict")),
         **({"location_conflict": True} if row.get("location_conflict") else {}),
         "region_identity_status": row.get("지역식별상태"),
         **({"region_signal": row["region_signal"]}
@@ -193,14 +200,13 @@ def snapshot(row: dict) -> dict:
         "price_comparison": row.get("price_comparison"),
         "asking_comparison": row.get("asking_comparison"),
         "price_reduction": row.get("price_reduction"),
-        "region": row.get("지역"), "region_sido": row.get("시도"),
-        "region_code": row.get("지역코드"), "dong": row.get("동"), "asking_manwon": price,
+        "dong": row.get("동"),
         "direction": ref.get("방향") if ref.get("방향") in DIRECTIONS else None,
         "supply_m2": _number(ref.get("공급면적")),
         "exclusive_m2": area, "rooms": _rooms(ref.get("방수")), "floor": floor,
         "source": row.get("source") or kind,
         "published_at": row.get("published_at") or ref.get("등록일"),
-        "collected_at": _date(row.get("fetched_at")), "stale": bool(row.get("stale")),
+        "collected_at": _date(row.get("fetched_at")),
         "preserved": bool(row.get("preserved")),
         "refresh_due": bool(row.get("refresh_due")),
         "refresh_failed": bool(row.get("refresh_failed")),

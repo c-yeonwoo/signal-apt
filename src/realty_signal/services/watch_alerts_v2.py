@@ -12,7 +12,7 @@ import json
 import time
 from hashlib import sha256
 
-from realty_signal import db
+from realty_signal import config, db
 from realty_signal.services import listing_watch
 
 PAGE_SIZE = 50
@@ -35,12 +35,13 @@ def materialize(uid: int, saved: list[dict], current: list[dict], *,
                 private_allowed: bool, prefs: dict | None = None) -> int:
     """Record changes in already collected, fresh rows for one owner only."""
     prefs = prefs or {}
+    restricted = config.restricted_listing_kinds()
     permitted = [row for row in saved
-                 if private_allowed or row.get("kind") not in listing_watch.PRIVATE]
+                 if private_allowed or row.get("kind") not in restricted]
     if not permitted:
         return 0
     visible_current = (current if private_allowed else
-                       [row for row in current if row.get("유형") not in listing_watch.PRIVATE])
+                       [row for row in current if row.get("유형") not in restricted])
     from realty_signal.services.listing_inventory import index_by_key
     current_by_key = index_by_key(visible_current)
     built = listing_watch.build(permitted, visible_current)
@@ -118,7 +119,7 @@ def _insert(c, uid: int, key: str, kind: str, revision: int, payload: dict, now:
 
 def scan_cached_sources() -> int:
     """Run after source refresh or on the due clock; never starts a crawler."""
-    from realty_signal import api, config
+    from realty_signal import api
 
     c = db.conn()
     try:
@@ -157,9 +158,11 @@ def list_events(uid: int, *, private_allowed: bool, limit: int = PAGE_SIZE) -> d
              "SELECT 1 FROM listing_watch w WHERE w.uid=e.uid AND w.key=e.subject_key)")
     args: list = [uid]
     if not private_allowed:
+        hidden = sorted(config.restricted_listing_kinds())
+        args.extend(hidden)
         where += (" AND NOT EXISTS ("
                   "SELECT 1 FROM listing_watch w WHERE w.uid=e.uid AND w.key=e.subject_key "
-                  "AND w.kind IN ('급매','찐매물','일반매물'))")
+                  "AND w.kind IN (" + ",".join("?" for _ in hidden) + "))")
     c = db.conn()
     try:
         rows = c.execute("SELECT e.id,e.subject_type,e.subject_key,e.kind,e.payload,e.created_at,e.seen_at "
@@ -176,18 +179,21 @@ def list_events(uid: int, *, private_allowed: bool, limit: int = PAGE_SIZE) -> d
 
 
 def mark_seen(uid: int, *, private_allowed: bool) -> int:
+    args = [int(time.time()), uid]
     where = ("uid=? AND seen_at IS NULL AND subject_type='listing' AND EXISTS ("
              "SELECT 1 FROM listing_watch w WHERE w.uid=alert_outbox_v2.uid "
              "AND w.key=alert_outbox_v2.subject_key)")
     if not private_allowed:
+        hidden = sorted(config.restricted_listing_kinds())
+        args.extend(hidden)
         where += (" AND NOT EXISTS ("
                   "SELECT 1 FROM listing_watch w WHERE w.uid=alert_outbox_v2.uid "
                   "AND w.key=alert_outbox_v2.subject_key "
-                  "AND w.kind IN ('급매','찐매물','일반매물'))")
+                  "AND w.kind IN (" + ",".join("?" for _ in hidden) + "))")
     c = db.conn()
     try:
         cur = c.execute(f"UPDATE alert_outbox_v2 SET seen_at=? WHERE {where}",
-                        (int(time.time()), uid))
+                        args)
         c.commit()
         return cur.rowcount
     finally:

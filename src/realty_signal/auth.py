@@ -113,6 +113,11 @@ def _new_session(uid: int, *, expected_hash=None) -> str | None:
     return token if db.session_create(token, uid, expected_hash=expected_hash) else None
 
 
+def session_scope(token: str | None) -> str:
+    """Non-credential tab binding. It can never grant or replace cookie authentication."""
+    return hashlib.sha256(("signal-tab-v1:" + token).encode()).hexdigest()[:32] if token else ""
+
+
 def current_user(token: str | None):
     return db.session_user(token) if token else None
 

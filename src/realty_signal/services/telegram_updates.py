@@ -35,6 +35,7 @@ def _events(uid: int, email: str, linked_at: int) -> list[dict]:
         c.close()
     prefs = db.alert_prefs_get(uid)
     allowed_private = config.personal_listing_allowed(email)
+    restricted = config.restricted_listing_kinds()
     source = db.kv_get("presale_fetch_status") or {}
     # A refresh can supersede the scheduler's baseline before Telegram runs.
     snapshots = None
@@ -48,7 +49,7 @@ def _events(uid: int, email: str, linked_at: int) -> list[dict]:
     for event_id, kind, raw, created_at, watch_kind, dates, notice, revision, evidence, subject_key in rows:
         if kind != "presale_deadline" and prefs.get(EVENT_PREF[kind], kind != "presale_change") is not True:
             continue
-        if watch_kind in {"일반매물", "급매", "찐매물"} and not allowed_private:
+        if watch_kind in restricted and not allowed_private:
             continue
         try:
             payload = json.loads(raw)

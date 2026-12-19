@@ -28,7 +28,7 @@ log = logging.getLogger("realty_signal")
 
 # 인증 게이트: /api/* 는 세션 필수(아래 prefix·정확경로만 예외). 그 외(/, 정적)는 허용.
 _OPEN_PREFIXES = ("/api/auth/",)
-# 가입 전 공개 경로는 연구용 집계와 UI 버전뿐이다. 지역별·개인별 데이터는 절대 여기 넣지 않는다.
+# 운영에서는 연구 집계도 인증 후에만 제공한다.
 _OPEN_PATHS = ("/api/backtest", "/api/client-version")
 
 
@@ -289,6 +289,8 @@ async def _auto_refresh_loop():
     import asyncio
     import time
 
+    from realty_signal.services import storage_health
+
     def locality_job():
         if (config.public_data_key() and config.odsay_analysis_approved()
                 and config.odsay_cache_approved() and store.load_localities().empty):
@@ -338,6 +340,7 @@ async def _auto_refresh_loop():
         ("school_zones", school_zone_job, 7*86400),
         ("backup", _scheduled_backup, 86400),
         ("credential_expiry", db.expire_credentials, 3600),
+        ("storage_health", storage_health.maintain, 3600),
         ("watch_alerts", watch_alert_job, 900),
         ("region_alerts", region_alert_job, 900),
         ("presale_documents", presale_documents.refresh, 900),
@@ -488,7 +491,12 @@ async def _explanation_loop():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     import asyncio
+    from realty_signal.routes.market import startup
     config.load_env()
+    # Railway may probe "/" instead of "/startup". Do not accept either route
+    # or run background writers until the same local prerequisites pass.
+    if await asyncio.to_thread(startup) != {"started": True}:
+        raise RuntimeError("web assets or session storage unavailable")
     task = asyncio.create_task(_startup_bg())  # 수집·갱신은 백그라운드, 서버는 즉시 서빙
     inventory = asyncio.create_task(_deployment_checks())
     warm = asyncio.create_task(asyncio.to_thread(_warm_sale_model))
@@ -571,16 +579,24 @@ async def _auth_gate(request: Request, call_next):
     if (p.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}
             and not access_guard.same_origin(request)):
         response = JSONResponse({"error": "다른 사이트에서 요청할 수 없습니다."}, status_code=403)
-    elif (p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES) and p not in _OPEN_PATHS
+    elif (p.startswith("/api/") and "x-signal-session" in request.headers
+          and request.headers["x-signal-session"] != auth.session_scope(request.cookies.get(auth.COOKIE))):
+        # A still-open tab must never read or save as the next account on a shared browser.
+        response = JSONResponse({"auth": False, "reason": "session_changed"}, status_code=401)
+    elif (p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES)
+          and (p not in _OPEN_PATHS or (p == "/api/backtest" and config.is_prod()))
           and not await run_in_threadpool(_uid, request)):
         response = JSONResponse({"error": "인증이 필요합니다.", "auth": False}, status_code=401)
+    elif (p.startswith("/api/auction/") and p != "/api/auction/buy-regions" and config.is_prod()
+          and not await run_in_threadpool(deps.personal_listings_allowed, request)):
+        response = JSONResponse({"error": "경매 원천은 지정된 계정에서만 확인할 수 있습니다."}, status_code=403)
     else:
         response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-    if p.startswith("/api/") and p not in _OPEN_PATHS:
+    if p.startswith("/api/") and p != "/api/client-version":
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -1095,7 +1111,7 @@ def _advisor_tool(name: str, args: dict, *, uid: int | None = None,
                             "호가": m.get("호가"), "시세갭": None,
                           "시그널": safe_signals.get(m.get("지역"), "HELD")
                           if _listing_region_matches_kb(m.get("지역"), m.get("시도"), m.get("지역코드")) else "HELD"} for m in cs]
-        if kind in ("경매", "전체"):
+        if kind in ("경매", "전체") and (private_allowed or not config.is_prod()):
             from realty_signal.auction import AUCTION_FILE
             try:
                 au = json.loads(AUCTION_FILE.read_text(encoding="utf-8")) if AUCTION_FILE.exists() else []
@@ -3831,7 +3847,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
     from realty_signal.services.signal_assessment import listing_reference
 
     if not include_private:
-        want = want - {"급매", "찐매물", "일반매물"}
+        want = want - config.restricted_listing_kinds()
     grade = {r: (v or {}).get("급지") for r, v in _regime().get("regions", {}).items()}
     try:
         assessed = md.assessed_signal_labels(today_kst().isoformat())
@@ -4231,8 +4247,14 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     from realty_signal.brain import ranking as eng_rank
     from realty_signal.signals.timing import VERSION as TIMING_VERSION
 
+    from realty_signal.services import listing_cards
+    params = getattr(request, "query_params", {})
+    compact = view == "card" and params.get("compact") == "1"
+    scope = listing_cards.parse(params) if compact else None
     private_access = _personal_listings_allowed(request=request)
     requested_types = set(t for t in types.split(",") if t)
+    if not private_access:
+        requested_types -= config.restricted_listing_kinds()
     from realty_signal.services import listing_refresh
     listing_refresh.schedule(requested_types, private_allowed=private_access)
     if "경매" in requested_types:
@@ -4244,6 +4266,10 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     sale_expires_at = _listing_expiry(out, time.time()) if sale_version else None
     if sale_expires_at is not None and not math.isfinite(sale_expires_at):
         sale_expires_at = None
+    inventory_count, extra_meta = len(out), {}
+    if scope:
+        out.sort(key=_listing_type_timing_key)
+        out, extra_meta = scope.select(out, sale_version)
     uid = _uid(request)
     if uid and private_access:
         locality = db.listing_localities(uid, [key for row in out if row.get("유형") in {"일반매물", "급매", "찐매물"}
@@ -4255,10 +4281,11 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
                 if value:
                     row["동"] = value
                     row["동출처"] = "직접 입력"
-    scores = eng_rank.engagement_scores(uid=uid)
+    scores = {} if compact else eng_rank.engagement_scores(uid=uid)
     if scores:
         out = eng_rank.apply_engagement_bonus(out, scores)
-    out.sort(key=_listing_type_timing_key)
+    if not compact:
+        out.sort(key=_listing_type_timing_key)
     # 통합 목록은 가격·예산·지도 필드만 사용한다. 상세 판단/근거 문서는 리포트에서
     # 계산하므로 목록마다 생성·전송하지 않아도 된다. 기존 API 기본 응답은 유지한다.
     if view != "card":
@@ -4271,12 +4298,14 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
     for row in out:
         if row.get("유형") in {"일반매물", "급매", "찐매물"}:
             row["budget_fit"] = property_analysis.buyer_fit(
-                property_analysis.snapshot(row), profile, confirmed_power=confirmed)
+                property_analysis.budget_input(row) if compact else property_analysis.snapshot(row),
+                profile, confirmed_power=confirmed)
     # 원시 등급은 내부 감사용이다. 현재 보류 판정과 함께 브라우저로 내보내면
     # 다른 화면이 원시 BUY를 현재 추천으로 재사용할 수 있다.
-    public_rows = [{key: value for key, value in row.items() if key not in {"원시시그널", "_parcel_key", "_parcel_conflict", "_building_key", "_building_no", "_observed_sizes", "_project_key"}}
+    public_rows = [listing_cards.project(row) if compact and row.get("유형") in property_analysis.PRIVATE
+                   else {key: value for key, value in row.items() if key not in {"원시시그널", "_parcel_key", "_parcel_conflict", "_building_key", "_building_no", "_observed_sizes", "_project_key"}}
                    for row in out]
-    if view == "card":
+    if view == "card" and not compact:
         # Keep full evidence in detail reports. Never mutate cached shared rows.
         for row in public_rows:
             for field in ("price_comparison", "asking_comparison", "price_reduction", "budget_fit"):
@@ -4337,6 +4366,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
         "listings": public_rows,
         "asof": asof,
         "meta": {
+            **extra_meta,
             "source": "kb_weekly",
             "timing_version": TIMING_VERSION,
             "data_age_days": round(age, 1) if age is not None else None,
@@ -4350,7 +4380,7 @@ def listings_all(request: Request, types: str = "경매,급매,청약", view: st
             "sale_version": sale_version,
             "sale_expires_at": sale_expires_at,
             "source_record_count": source_record_count,
-            "duplicate_records_collapsed": source_record_count - len(out),
+            "duplicate_records_collapsed": source_record_count - inventory_count,
             "signal_hold_reasons": hold_reasons,
             "confirmed_budget": has_confirmed_budget,
             "budget_manwon": confirmed[0] if has_confirmed_budget else None,

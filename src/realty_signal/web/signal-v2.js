@@ -33,7 +33,8 @@
   const tradeEnrichmentAttempted = new Set();
 
   async function json(url, options) {
-    const response = await fetch(url, options);
+    const response = !options && typeof readDuringDeploy === 'function'
+      ? await readDuringDeploy(url) : await fetch(url, options);
     if (!response.ok) {
       const inputError = response.status === 422 && url.startsWith('/api/v2/decision-notes')
         ? (await response.json().catch(() => ({}))).detail : null;

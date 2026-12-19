@@ -522,6 +522,59 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         '월한도비교':{budget:115,excess_won:0,plus_one_excess_won:50000},'잔여현금':5000,'비상자금':3000};
       return route.fulfill({json:data});
     });
+    // Real initialization, shared browser storage, synthetic cookies and API responses.
+    let account='first', seenScope='';
+    const sessionRoutes=async route=>{
+      const endpoint=new URL(route.request().url()).pathname;
+      if(endpoint==='/api/auth/me')return route.fulfill(account?{json:{
+        email:account+'@synthetic.test',session_scope:account,profile:{cohort:'student'},
+        admin:false,private_access:false,auction_access:false,features:{}}}:{status:401,json:{auth:false,signup:'closed',public_history:false,recovery:false}});
+      if(endpoint==='/api/meta')return route.fulfill({json:{last_date:'2026-12-14',zones:{jeonse_supply:[]}}});
+      if(endpoint==='/api/signals')return route.fulfill({json:[]});
+      if(endpoint==='/api/auth/logout'||endpoint==='/api/account/logout-all'){
+        seenScope=route.request().headers()['x-signal-session'];
+        account=account==='first'?'second':'';
+        return route.fulfill({json:{ok:true}});
+      }
+      return route.fallback();
+    };
+    await page.route('**/api/**',sessionRoutes);
+    await page.goto('http://buyer.test/');
+    const waitForAccount=scope=>page.waitForFunction(value=>window._signalAppReady&&_tabScope===value,scope);
+    await waitForAccount('first');
+    await page.evaluate(()=>{
+      localStorage.setItem('_cmp',JSON.stringify([{name:'이전 목록',region:'가상구'}]));
+      sessionStorage.setItem('listing-compare:other@synthetic.test','["old"]');
+      addToCompare('첫 계정 단지','가상구');
+      _listingCompareSave(['급매:one']);
+    });
+    await page.reload();
+    await waitForAccount('first');
+    assert.deepEqual(await page.evaluate(()=>[cmpList().length,_listingCompareKeys(),localStorage.getItem('_cmp'),
+      JSON.stringify(sessionStorage).includes('@synthetic.test')]),[1,['급매:one'],null,false]);
+    await Promise.all([page.waitForEvent('load'),page.evaluate(()=>logout())]);
+    await waitForAccount('second');
+    const priorMaps=calls.filter(path=>path==='/api/listings/all').length;
+    await page.evaluate(()=>switchTab('all'));
+    await page.locator('#laComplexStart').getByRole('button',{name:'단지 검색'}).click();
+    await page.locator('#cxFindDlg[open]').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#laTypeChips').isVisible(),false);
+    assert.equal(calls.filter(path=>path==='/api/listings/all').length,priorMaps);
+    assert.equal(seenScope,'first');
+    assert.deepEqual(await page.evaluate(()=>[cmpList(),_listingCompareKeys(),document.getElementById('mmTray').textContent.includes('첫 계정')]),
+      [[],[],false]);
+    await page.evaluate(()=>{addToCompare('두 번째 단지','가상구');_listingCompareSave(['급매:two']);});
+    page.once('dialog',dialog=>dialog.accept());
+    await Promise.all([page.waitForEvent('load'),page.evaluate(()=>logout(true))]);
+    await page.waitForSelector('body[data-auth="1"]');
+    assert.equal(seenScope,'second');
+    assert.equal(await page.locator('#authToggle').isVisible(),false);
+    assert.equal(await page.locator('#authForgot').isVisible(),false);
+    assert.equal(await page.locator('.auth-history').isVisible(),false);
+    assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('apt-compare:'))),false);
+    await page.unroute('**/api/**',sessionRoutes);
+    calls.length=0; homeInputs.length=0; eventPayloads.length=0;
     let authAttempts=0;
     await page.route('**/api/auth/me',route=>{
       if(++authAttempts===1)return route.fulfill({status:502,body:'deploying'});
@@ -1168,6 +1221,26 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.match(await page.locator('#laStatus').textContent(),/필터 결과 0건/);
     assert.doesNotMatch(await page.locator('#laEmpty').textContent(),/불러오지 못했어요/);
     await page.unroute('**/api/listings/all?*');
+    const mapRequests=[];
+    await page.route('**/api/listings/all?*',route=>{
+      const params=new URL(route.request().url()).searchParams;
+      mapRequests.push([params.get('compact'),params.getAll('region').map(v=>JSON.parse(v)),params.get('area')]);
+      return route.fulfill({json:{listings:[],meta:{private_access:true,scoped:params.has('region'),
+        available_regions:[{sido:'서울',region:'중구'},{sido:'인천',region:'중구'}]}}});
+    });
+    await page.evaluate(async()=>{
+      _laCache.clear(); _laSel=new Set(_SALE_TYPES);
+      setDistrictSearch({region:'중구',group:'서울',region_id:'kb:1114000000'},59);
+      await loadAllListings();
+      saleArea=saleDistrict=null;
+      _mtRegionChoice.laMtFilter=[JSON.stringify(['인천','중구'])];
+      await loadAllListings();
+      _mtRegionChoice.laMtFilter=[];
+      await loadAllListings();
+      _laCache.clear();
+    });
+    assert.deepEqual(mapRequests,[['1',[['서울','중구'],['','중구']],'59'],['1',[['인천','중구']],null],['1',[],null]]);
+    await page.unroute('**/api/listings/all?*');
     await page.evaluate(()=>_laApplyResponse('일반매물',{
       listings:[],asof:'2026-09-28',meta:{private_access:true,general_refresh_failed:true}}));
     assert.equal(await page.locator('#laSourceWarning').isVisible(),true);
@@ -1240,6 +1313,7 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
     assert.equal(await page.locator('#laMtFilter .mt-region-summary').textContent(),'서울 테스트구');
     assert.match(await page.locator('#listingFocus').textContent(),/59㎡ ±5㎡/);
     assert.equal(await page.locator('#laUrgentQuick').getAttribute('aria-pressed'),'false');
+    assert.equal(await page.locator('#laList .ms-group-body .ms-row').count(),0);
     await page.locator('#laList .ms-group-head').click();
     const offers=page.locator('#laList .ms-row:visible');
     assert.equal(await offers.count(),3);

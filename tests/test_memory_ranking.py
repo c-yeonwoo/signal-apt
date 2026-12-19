@@ -53,6 +53,8 @@ def test_engagement_bonus(tmp_path, monkeypatch):
     db.event_log(1, "listing_detail_open", {"region": "강남구", "kind": "급매"})
     db.event_log(1, "listing_click", {"region": "마포구", "kind": "경매"})
     scores = ranking.engagement_scores(uid=1)
+    assert ranking.engagement_scores(uid=2) == {}
+    assert ranking.engagement_scores() == {}
     assert "강남구" in scores
     listings = [
         {"지역": "강남구", "유형": "급매", "타이밍점수": 70, "기회도": 70, "타이밍근거": "급매갭"},

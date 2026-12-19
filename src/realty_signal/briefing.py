@@ -64,6 +64,12 @@ AUCTION_WINDOW = 7      # 입찰기일 며칠 전부터 브리핑에 올릴지
 ALERT_DDAYS = (7, 3, 1, 0)   # 이 날짜에만 '새 소식'으로 센다(매일 카운트되지 않게)
 
 
+def _personal_auction_alerts(uid: int) -> list[dict]:
+    if config.is_prod() and not config.personal_listing_allowed(db.user_email(uid)):
+        return []
+    return _auction_alerts()
+
+
 def _auction_alerts() -> list[dict]:
     """입찰기일이 임박한 매물 + 낙찰 후 다가온 단계. 등록 매물은 내가 고른 것이라 전부 본다."""
     from realty_signal import auction
@@ -283,7 +289,7 @@ def plan(uid: int) -> dict:
     wk = weekly.for_user(watch)
     prev = db.kv_get(SNAP_KEY.format(uid=uid)) or {}
     diff = _diff_candidates(cands, prev.get("candidates") or {}) if prev else {"new": [], "dropped": [], "moved": []}
-    acts = actions(diff, _safe_weekly_changes(wk), qs, cands, None, _auction_alerts(),
+    acts = actions(diff, _safe_weekly_changes(wk), qs, cands, None, _personal_auction_alerts(uid),
                    profile=profile, confirmed=confirmed, budget=float(budget or 0), asks=asks)
     return {"actions": acts, "budget": round(float(budget)) if budget else 0,
             "confirmed": confirmed, "candidates": len(cands), "asks": len(asks),
@@ -313,7 +319,7 @@ def build(uid: int, *, force: bool = False) -> dict:
     qs = _quicksales(watch, float(budget), uid=uid)
     asks = asks_within(uid, profile, float(budget))
     qs_new = len(qs) - int(prev.get("quicksale") or 0)
-    auctions = _auction_alerts()
+    auctions = _personal_auction_alerts(uid)
 
     snapshot = {
         "date": today_kst().isoformat(),

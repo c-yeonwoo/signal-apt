@@ -298,3 +298,72 @@ def test_card_compression_negotiation_and_nonfinite_fallback(monkeypatch):
     assert compressed.headers["cache-control"] == "private, no-store"
     assert gzip.decompress(compressed.body) == raw.body
     assert len(compressed.body) < len(raw.body) / 10
+
+
+def test_map_scope_before_personalization_and_revision_checked_pages(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import pytest
+    from starlette.datastructures import QueryParams
+    from realty_signal.services import listing_refresh, property_analysis
+
+    _quiet(monkeypatch, lambda *a: [])
+    monkeypatch.setattr(api, "_personal_listings_allowed", lambda **kw: True)
+    monkeypatch.setattr(listing_refresh, "schedule", lambda *a, **kw: None)
+    monkeypatch.setattr(api, "_radar_refresh_status", lambda *a: {})
+    version = ["v1"]
+    monkeypatch.setattr(api, "sale_source_version", lambda: version[0])
+    sample = {**_row(), "유형": "일반매물", "시도": "서울", "지역": "중구", "총액": 80000,
+              "ref": {"전용면적": 59, "hanbang_complex_id": "A", "원문": "private"},
+              "price_comparison": {"상태": "보류", "sparse": {"low": 70000, "high": 90000, "count": 2, "내부": 2}},
+              "region_signal": {"previous": True, "region_id": "kb:1114000000", "grade": "BUY", "asof": "2026-10-05"}}
+    rows = [dict(sample, key=str(i), **v) for i,v in enumerate([
+        {}, {"시도": "인천"}, {"ref": {"전용면적": 64}}, {"ref": {"전용면적": 65}},
+        {"총액": 82000}, {"총액": None}, {"source_conflict": True}])]
+    monkeypatch.setattr(api, "_assembled_listings", lambda *a: ([dict(x) for x in rows], len(rows)+3))
+    calls = []
+    fit = property_analysis.buyer_fit
+    def capture(row, *args, **kwargs):
+        calls.append(row)
+        return fit(row, *args, **kwargs)
+    monkeypatch.setattr(property_analysis, "buyer_fit", capture)
+
+    def read(**kwargs):
+        req = SimpleNamespace(query_params=QueryParams(dict(compact="1", **kwargs)))
+        return api.listings_all(req, "일반매물", view="card")
+    opts = dict(region=json.dumps(["서울","중구"]), area=59, min_price=80000, max_price=80000, limit=2)
+    first = read(**opts)
+    assert [x["key"] for x in first["listings"]] == ["0","2"] and len(calls) == 2
+    card = first["listings"][0]
+    assert card["region_signal"]["previous"] and card["ref"]["hanbang_complex_id"] == "A"
+    assert "원문" not in card["ref"] and "원시시그널" not in card
+    assert card["price_comparison"]["sparse"] == {"count": 2, "low": 70000, "high": 90000}
+    assert all(property_analysis.snapshot(sample)[k] == v for k,v in calls[0].items())
+    meta = first["meta"]
+    assert meta["page"]["total"] == 3 and meta["page"]["next_offset"] == 2
+    assert len(meta["available_regions"]) == 2 and meta["duplicate_records_collapsed"] == 3
+    rev = meta["page"]["revision"]
+    last = read(**opts, offset=2, revision=rev)
+    assert last["meta"]["page"]["next_offset"] is None and "region_signal" not in last["listings"][0]
+    assert len(read()["listings"]) == len(rows)
+    version[0] = "v2"
+    for bad, code in [({**opts, "offset": 2, "revision": rev}, 409), ({"region": "null"}, 422),
+                      ({"area": "NaN"}, 422), ({"limit": 51}, 422), ({"min_price": 2, "max_price": 1}, 422)]:
+        with pytest.raises(api.HTTPException) as e:
+            read(**bad)
+        assert e.value.status_code == code
+
+
+def test_map_scope_never_discovers_personal_districts(monkeypatch):
+    from types import SimpleNamespace
+    from starlette.datastructures import QueryParams
+    from realty_signal.services import listing_refresh
+    _quiet(monkeypatch, lambda *a: [])
+    monkeypatch.setattr(listing_refresh, "schedule", lambda *a, **kw: None)
+    def build(requested, allowed):
+        assert not allowed
+        return [], 0
+    monkeypatch.setattr(api, "_assembled_listings", build)
+    data = api.listings_all(SimpleNamespace(query_params=QueryParams("compact=1&limit=30")), "일반매물", "card")
+    assert data["listings"] == [] and data["meta"]["available_regions"] == []
+    assert data["meta"]["sale_version"] is None and data["meta"]["page"]["total"] == 0

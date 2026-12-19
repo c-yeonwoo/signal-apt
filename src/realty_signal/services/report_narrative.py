@@ -13,7 +13,7 @@ import time
 from hashlib import sha256
 from uuid import uuid4
 
-from realty_signal import db, llm
+from realty_signal import config, db, llm
 
 PROMPT_VERSION = "report-explanation-v2"
 MODEL = "claude-sonnet-4-6"
@@ -242,9 +242,9 @@ def get(uid: int, job_id: str, *, private_allowed: bool) -> dict | None:
         return None
     c = db.conn()
     try:
-        row = c.execute("SELECT status,result,private_source FROM report_explanation_jobs_v2 "
+        row = c.execute("SELECT status,result,private_source,report_kind FROM report_explanation_jobs_v2 "
                         "WHERE id=? AND uid=?", (job_id, uid)).fetchone()
-        if not row or (row[2] and not private_allowed):
+        if not row or (not private_allowed and (row[2] or (config.is_prod() and row[3] in {"listing", "comparison"}))):
             return None
         return _public(job_id, row[0], row[1])
     finally:
@@ -321,6 +321,8 @@ def run_once(*, private_user_allowed=None) -> bool:
         return False
     job_id, uid, mode, question, payload, private_source = row
     report = json.loads(payload)
+    if config.is_prod() and report.get("type") in {"listing", "comparison"}:
+        private_source = True
     result = _fallback(report, mode)
     status = "failed"
     try:

@@ -110,3 +110,12 @@ def test_startup_gate_checks_session_schema_and_web_but_not_kb(monkeypatch, tmp_
         (tmp_path / name).write_text("ok")
     monkeypatch.setattr(db, "conn", lambda: (_ for _ in ()).throw(RuntimeError("unavailable")))
     assert client.get("/startup").status_code == 503
+
+
+def test_root_probe_cannot_pass_before_session_storage(monkeypatch):
+    import pytest
+    monkeypatch.setattr(api.config, "load_env", lambda: None)
+    monkeypatch.setattr(db, "conn", lambda: (_ for _ in ()).throw(RuntimeError("unavailable")))
+    with pytest.raises(RuntimeError, match="session storage unavailable"):
+        with TestClient(api.app) as client:
+            client.get("/")
