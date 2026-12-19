@@ -355,7 +355,7 @@ def build(row: dict, detail: dict | None, building: dict | None = None,
                          "asof": None, "grain": "건물·대지", "status": "조회 결과"})
     pros, cautions = [], []
     if price.get("adjusted"):
-        evidence.append({"id": "adjusted", "label": "층·시점 보정 참고가",
+        evidence.append({"id": "adjusted", "label": "실거래 기반 추정가",
                          "source": "국토교통부 중개거래 · KB 주간 매매가격 변동률",
                          "asof": price["adjusted"]["index_date"], "grain": "단지·세부 면적·시군구", "status": "추정"})
     if price.get("registry"):

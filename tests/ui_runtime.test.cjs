@@ -28,8 +28,8 @@ test('model reference is explicit, separate from the raw median, and hidden on s
   const ctx=reportFunctions();
   const price={상태:'보류',입력층:4,중앙값:null,호가차이율:null,adjusted:{price:50000,count:8,area_m2:59.97,
     raw_median:48000,floor_median:46500,gap_pct:-10,first:'2026-08',last:'2026-10',index_date:'2026-12-14'}};
-  assert.match(ctx.listingPriceSummary(price,[],false),/보정 참고가보다 10% 낮아요/);
-  assert.match(ctx.listingPriceChart({asking_manwon:45000},price),/보정 참고가/);
+  assert.match(ctx.listingPriceSummary(price,[],false),/실거래 기반 추정가보다 10% 낮아요/);
+  assert.match(ctx.listingPriceChart({asking_manwon:45000},price),/실거래 기반 추정가/);
   assert.doesNotMatch(ctx.listingPriceChart({asking_manwon:45000},price),/실거래 중앙값/);
   assert.match(ctx.adjustmentDetails(price,{region:'테스트구'}),/4층 기준[\s\S]*테스트구 가격 변동[\s\S]*2026-12-14/);
   assert.equal(ctx.adjustmentDetails(price,{stale:true}),'');
@@ -485,6 +485,10 @@ test('redevelopment pins share an exact address only with explicit public eviden
   assert.deepEqual(Array.from(ctx._pinGroups(items,[point,point,point,[37.43001,126.99]]),
     g=>Array.from(g)),[[0,1],[2],[3]]);
   assert.match(ctx.redevLocationLabel(items[1]),/공통 주소/);
+  const sameLot=items.slice(0,2).map(i=>({...i,map_source:'parcel_shared'}));
+  assert.deepEqual(Array.from(ctx._pinGroups(sameLot,[point,point]),g=>Array.from(g)),[[0,1]]);
+  assert.match(ctx.redevLocationLabel(sameLot[0]),/공통 지번/);
+  assert.match(ctx.redevLocationLabel({ref:{map_source:'parcel'}}),/국토부 지번 기준/);
   assert.match(ctx.redevLocationLabel({map_source:'building_pair'}),/건물 주소/);
   assert.match(ctx.redevLocationLabel({map_source:'name_search'}),/단지명 검색/);
   assert.match(decodeURIComponent(ctx.redevMapLink('과천시','주공8','부림동')),/과천시 부림동 주공8/);
@@ -1539,7 +1543,7 @@ test('listing price line shows comparable conditions but never turns missing dat
   assert.match(ctx.listingPriceLine(price),/같은 전용면적·인근 층.*10% 낮음.*3건.*할인율 아님/);
   assert.match(ctx.listingPriceLine({...price,호가차이율:0}),/차이 없음/);
   assert.equal(ctx.listingPriceLine(price,true),'실거래 중앙값보다 10% 낮음');
-  assert.match(ctx.listingPriceLine({...price,adjusted:{price:40000,count:6,gap_pct:3.7}}),/보정 참고가보다 3.7% 높음/);
+  assert.match(ctx.listingPriceLine({...price,adjusted:{price:40000,count:6,gap_pct:3.7}}),/실거래 기반 추정가보다 3.7% 높음/);
   assert.match(ctx.listingPriceLine({...price,mixed_area:true},true),/유사 면적/);
   assert.match(ctx.listingPriceLine({...price,비교개월:9},true),/^9개월 참고/);
   assert.equal(ctx.listingPriceLine({...price,상태:'보류'},true),'');
@@ -1754,11 +1758,11 @@ test('thin trades give a range only and stay out of ordinary comparison and scre
   const rows=[{상태:'관측비교',adjusted:{}},{상태:'보류',adjusted:{}},p,{}]
     .map(price_comparison=>({source:'hanbang',유형:'일반매물',price_comparison}));
   assert.match(ctx.listingPriceCoverage([...rows,{source:'baroezip',유형:'급매'}]),
-    /4건 중 3건\(75.00%\).*실거래 비교 1건 · 보정 참고가만 1건 · 추정 범위만 1건 · 보류 1건/);
+    /4건 중 3건\(75.00%\).*실거래 비교 1건 · 추정가만 1건 · 추정 범위만 1건 · 보류 1건/);
   assert.equal(ctx.listingPriceCoverage([]),'');
   const adjusted={price:49000,gap_pct:2,count:6,area_m2:59.97,index_price:47000,nearby_price:50000,
     nearby_count:3,nearby_first:'2026-04',nearby_last:'2026-10'};
-  assert.match(ctx.adjustmentDetails({adjusted},{region:'구리시'}),/인근 층 실거래 3건[\s\S]*최종 참고가[\s\S]*⅔/);
+  assert.match(ctx.adjustmentDetails({adjusted},{region:'구리시'}),/인근 층 실거래 3건[\s\S]*최종 추정가[\s\S]*⅔/);
 });
 
 test('long history shows size conversion, age, band width and separate registry counts', () => {
