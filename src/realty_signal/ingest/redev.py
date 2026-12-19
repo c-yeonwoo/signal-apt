@@ -105,6 +105,8 @@ def _trade_complexes(lawd5: str, key: str, months: int = 6, *, background=False)
     window = transaction_months(months)
     for ym in window:
         for it in _items(_RTMS, lawd5, key, ym, background=background):
+            if (it.findtext("sggCd") or lawd5).strip() != lawd5:
+                raise SourceUnavailable("inconsistent_district")
             nm = (it.findtext("aptNm") or "").strip()
             nn = _norm(nm)
             try:

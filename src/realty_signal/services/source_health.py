@@ -50,6 +50,8 @@ def summary(refresh, now):
         "last_attempt_at": _timestamp(refresh.get("attempted_at")),
         "last_refresh_ok": refresh.get("ok") if type(refresh.get("ok")) is bool else None,
         "failed_region_count": _count(refresh.get("failed_requests")),
+        "summary_only_count": min(_count(refresh.get("summary_only_regions")),
+                                  _count(refresh.get("failed_requests"))),
         "page_limited_region_count": _length(refresh.get("limited_regions")),
         "interrupted_region_count": _length(refresh.get("interrupted_regions")),
         "skipped_region_count": _count(refresh.get("skipped_regions")),
@@ -57,3 +59,36 @@ def summary(refresh, now):
         "attempts_7d": len(states),
         "incomplete_7d": sum(state in ("failed", "partial") for state in states),
     }
+
+
+def candidate_delay(error):
+    """Only retain fixed categories. Source errors can contain addresses or keys."""
+    if error in {"prefetch_quota", "quota_exhausted"}:
+        return "quota"
+    if error in {"prefetch_storage", "archive_storage"}:
+        return "storage"
+    if error == "no_usable_trades":
+        return "no_sample"
+    if error in {"inconsistent_district", "inconsistent_contract_date", "incomplete_pages",
+                 "inconsistent_pages", "repeated_page", "month_changed"}:
+        return "incomplete"
+    return "unavailable"
+
+
+def candidate_summary(state):
+    """Pending includes both unattempted districts and unsuccessful attempts."""
+    if not isinstance(state, dict):
+        state = {}
+    pending = _count(state.get("pending"))
+    failed = min(pending, _count(state.get("failed")))
+    reasons = state.get("reasons")
+    descriptions = {"quota": "자동 수집 한도 도달", "storage": "저장 공간 부족",
+                    "no_sample": "거래 표본 부족", "incomplete": "거래 내역 검증 필요",
+                    "unavailable": "자료 확인 지연"}
+    notes = [f"갱신 대기 {pending}곳"] if pending else []
+    if failed and isinstance(reasons, dict):
+        notes.extend(f"{label} {n}곳" for key, label in descriptions.items()
+                     if 0 < (n := _count(reasons.get(key))) <= failed)
+    return {"last_refresh_ok": state.get("ok") if type(state.get("ok")) is bool else None,
+            "pending_count": pending, "failed_count": failed,
+            "note": " · ".join(notes + ["최근 계산한 지역 기준이며 사업 확정 여부와는 다릅니다."])}

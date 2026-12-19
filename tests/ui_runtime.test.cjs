@@ -259,6 +259,23 @@ test('private listing freshness separates scan failure, limited scope and quote 
   assert.match(box.innerHTML,/갱신 실패 · 마지막 수집 7일 초과/);
   assert.match(box.innerHTML,/마지막 갱신 시도/);
   assert.doesNotMatch(box.innerHTML,/현재 호가 확인|가격 우위 확인/);
+  data.sources=[
+    {key:'quicksale',label:'급매',ts:now-86400,last_refresh_ok:false,
+      summary_only_count:3,failed_region_count:3,retry_at:now+1200},
+    {key:'redev_candidates',label:'재건축 후보',ts:now-86400,max_age_seconds:30*86400,
+      pending_count:7,failed_count:2,last_refresh_ok:false},
+  ];
+  await ctx.loadFreshness();
+  assert.match(box.innerHTML,/개별 광고 미확인 · 이전 자료 유지/);
+  assert.match(box.innerHTML,/3곳은 단지 요약만 제공/);
+  assert.match(box.innerHTML,/20분 뒤부터 자동 재시도/);
+  assert.match(box.innerHTML,/2곳 갱신 지연 · 최근 계산 어제/);
+  assert.doesNotMatch(box.innerHTML,/갱신 실패/);
+  data.sources[0].failed_region_count=4;
+  data.sources[1].ts=now-31*86400;
+  await ctx.loadFreshness();
+  assert.match(box.innerHTML,/최근 갱신 실패 · 이전 수집분일 수 있음/);
+  assert.match(box.innerHTML,/2곳 갱신 지연 · 30일 초과로 미표시/);
 });
 
 test('unverified regulation is not drawn or labeled as a current designation', () => {

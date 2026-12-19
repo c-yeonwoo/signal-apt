@@ -2376,8 +2376,13 @@ def _redev_candidates(region: str, *, background=False):
             return None
         try:
             cands = rd.rebuild_candidates(code[:5], key, background=background)
-        except SourceUnavailable:
-            db.kv_set("retry:" + cache, True)
+        except SourceUnavailable as exc:
+            # A background reservation must not block a foreground lookup that
+            # can still use the user quota or the remaining storage allowance.
+            if str(exc) not in {"prefetch_quota", "prefetch_storage"}:
+                db.kv_set("retry:" + cache, True)
+            if background:
+                raise
             return None
         db.kv_set(cache, cands)
         return cands
@@ -2385,7 +2390,8 @@ def _redev_candidates(region: str, *, background=False):
 
 def _refresh_redev_job():
     """Rotate failed districts behind unattempted districts. Never publish partial months."""
-    from realty_signal.services import complex_prefetch
+    from realty_signal.ingest.complex import SourceUnavailable
+    from realty_signal.services import complex_prefetch, source_health
     targets = {ident["name"]: code for code, (ident, _) in complex_prefetch._targets().items()}
     for k in db.kv_keys("redev_cand:"):
         region = k.split(":", 1)[1]
@@ -2396,20 +2402,26 @@ def _refresh_redev_job():
     pending = [r for r, code in targets.items() if (_code_of(r) or "")[:5] == code
                and (db.kv_ts("redev_cand:" + r) or 0) < cutoff]
     pending.sort(key=lambda r: db.kv_ts("attempt:redev:" + r) or 0)
-    completed = failed = 0
+    completed = 0
+    reasons = Counter()
     for region in pending[:3]:
         db.kv_set("attempt:redev:" + region, True)
+        reason = "unavailable"
         try:
             result = _redev_candidates(region, background=True)
+        except SourceUnavailable as exc:
+            reason = source_health.candidate_delay(str(exc))
+            result = None
         except Exception:
             log.warning("재건축 후보 갱신 실패")
             result = None
         if result is None:
-            failed += 1
+            reasons[reason] += 1
         else:
             completed += 1
+    failed = sum(reasons.values())
     state = {"ok": not failed, "targets": len(targets), "pending": len(pending) - completed,
-             "failed": failed, "completed": completed}
+             "failed": failed, "completed": completed, "reasons": dict(reasons)}
     db.kv_set("health:redev_candidates", state)
     return state
 
@@ -4033,10 +4045,14 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                  "다음일정": None if d.get("stale") else d.get("다음일정"), "주소": d.get("주소")})
     if "재건축" in want:
         sig = _signal_map()
+        snapshots = db.kv_get_many([f"redev_cand:{region}" for region in sig], max_age=30 * 86400)
         for region, s in sig.items():                     # 캐시된 지역만 — 라이브 재계산 없이(opt-in)
-            if not db_has_redev_cache(region):
+            rows = snapshots.get(f"redev_cand:{region}")
+            if not isinstance(rows, list):
                 continue
-            for c in _redev_candidates(region):
+            for c in rows:
+                if not isinstance(c, dict):
+                    continue
                 add("재건축", c.get("단지명"), region, s,
                     "재건축잠재력", c.get("잠재력"), "점", c, None, None,
                     {"연식년": c.get("연식년"), "평단가": c.get("평단가")})

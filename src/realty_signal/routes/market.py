@@ -199,6 +199,7 @@ def meta():
 @router.get("/api/freshness")
 def freshness(request: Request):
     from realty_signal import api as app_api
+    from realty_signal.services.source_health import candidate_summary
     kb_data = md.kb()
     news_state = db.kv_get("news_refresh_v2") or {}
     presale = db.kv_get("presale_fetch_status") or {}
@@ -245,9 +246,7 @@ def freshness(request: Request):
          "note": (f"중복 제외 {zones['count']:,}건 · " if zones.get("count") else "") + "서울시 정비구역의 명칭·위치·면적입니다. 추진 단계는 서울시 정비사업 정보몽땅에서 확인하세요."},
         {"key": "redev_candidates", "label": "재건축 후보", "ts": db.kv_max_ts("redev_cand:"),
          "max_age_seconds": 30 * 86400, "cycle": "3주마다 자동 계산 · 최대 30일 보관",
-         "last_refresh_ok": candidates.get("ok"),
-         "note": (f"갱신 대기 {candidates['pending']}곳 · " if candidates.get("pending") else "")
-                 + "가장 최근에 계산한 지역의 시각입니다. 사업 확정 여부와는 다릅니다."},
+         **candidate_summary(candidates)},
         {"key": "gongsi", "label": "공동주택 공시가격 조회", "ts": db.kv_max_ts("gongsi:"),
          "max_age_seconds": 90 * 86400, "cycle": "조회 시 · 90일 캐시",
          "note": "최근 조회 시각입니다. 공시 기준일과 다를 수 있습니다."},
