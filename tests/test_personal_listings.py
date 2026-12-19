@@ -83,11 +83,18 @@ def test_private_freshness_exposes_scan_outcome_without_raw_failure_or_path(tmp_
         "attempted_at": 1_800_000_000.5, "ok": False, "failed_requests": 2,
         "limited_regions": ["A"], "error": "private source error",
     })
+    api._record_radar_refresh(paths["certified"], {
+        "attempted_at": 1_800_000_000.5, "ok": False, "failed_requests": 3,
+        "summary_only_regions": 3, "attempted_regions": ["private district"],
+    })
     owner, _ = _client("freshness-owner@example.com")
     guest, _ = _client("freshness-guest@example.com")
     owner_source = {item["key"]: item for item in owner.get("/api/freshness").json()["sources"]}
     guest_source = {item["key"]: item for item in guest.get("/api/freshness").json()["sources"]}
     assert not set(paths) & set(guest_source)
+    assert owner_source["certified"]["summary_only_count"] == 3
+    assert owner_source["certified"]["last_refresh_ok"] is False
+    assert "private district" not in str(owner_source)
     assert owner_source["hanbang"]["last_attempt_at"] == 1_800_000_000
     assert owner_source["hanbang"]["last_refresh_ok"] is False
     assert owner_source["hanbang"]["failed_region_count"] == 2
@@ -105,6 +112,8 @@ def test_freshness_does_not_substitute_manual_or_another_datasets_timestamp(tmp_
     monkeypatch.setattr(auction, "AUCTION_FILE", path)
     monkeypatch.setattr(external, "cache_path", lambda: tmp_path / "missing.json")
     db.kv_set("redev_cand:서울", [])
+    db.kv_set("health:redev_candidates", {"ok": False, "pending": 7, "failed": 2,
+              "reasons": {"quota": 1, "no_sample": 1, "private district": 1}})
     client, _ = _client("separate-dates@example.com")
     sources = {row["key"]: row for row in client.get("/api/freshness").json()["sources"]}
     assert sources["auction"]["ts"] is None
@@ -113,3 +122,7 @@ def test_freshness_does_not_substitute_manual_or_another_datasets_timestamp(tmp_
     assert sources["redev_candidates"]["ts"]
     assert sources["redev"]["max_age_seconds"] == 90 * 86400
     assert sources["redev_candidates"]["max_age_seconds"] == 30 * 86400
+    assert sources["redev_candidates"]["failed_count"] == 2
+    note = sources["redev_candidates"]["note"]
+    assert "갱신 대기 7곳" in note and "자동 수집 한도 도달 1곳" in note and "거래 표본 부족 1곳" in note
+    assert "private district" not in note

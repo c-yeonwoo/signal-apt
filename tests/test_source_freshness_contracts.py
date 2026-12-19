@@ -143,8 +143,50 @@ def test_redev_job_keeps_previous_snapshot_and_bounds_attempts(monkeypatch):
     monkeypatch.setattr(redev, "rebuild_candidates", collect)
     result = api._refresh_redev_job()
     assert not result["ok"] and result["pending"] == 2 and result["completed"] == 2
+    assert result["reasons"] == {"unavailable": 1}
     assert db.kv_ts("redev_cand:지역0") == 1
     assert db.kv_get("redev_cand:지역0") == [{"이전": True}]
     assert db.kv_get("redev_cand:지역3") is None
     api._refresh_redev_job()
     assert db.kv_get("redev_cand:지역3") == []
+
+
+@pytest.mark.parametrize("failure,category", [("prefetch_quota", "quota"), ("prefetch_storage", "storage")])
+def test_background_pause_does_not_block_foreground_candidates(monkeypatch, failure, category):
+    from realty_signal.services import complex_prefetch
+    from realty_signal.ingest.complex import SourceUnavailable
+    monkeypatch.setattr(complex_prefetch, "_targets", lambda: {"11110": ({"name": "종로구"}, [])})
+    monkeypatch.setattr(api, "_code_of", lambda _: "11110")
+    monkeypatch.setattr(api.config, "public_data_key", lambda: "test")
+
+    def collect(code, key, *, background):
+        if background:
+            raise SourceUnavailable(failure)
+        return [{"단지명": "정상"}]
+
+    monkeypatch.setattr(redev, "rebuild_candidates", collect)
+    assert api._refresh_redev_job()["reasons"] == {category: 1}
+    assert db.kv_get("redev_cand:종로구") is None
+    assert api._redev_candidates("종로구") == [{"단지명": "정상"}]
+
+
+def test_redevelopment_rejects_other_district_in_same_month(monkeypatch):
+    import xml.etree.ElementTree as ET
+    from realty_signal.ingest import complex as cx
+    row = ET.fromstring("<item><sggCd>11350</sggCd></item>")
+    monkeypatch.setattr(cx, "_items", lambda *args, **kwargs: [row])
+    with pytest.raises(cx.SourceUnavailable, match="inconsistent_district"):
+        redev._trade_complexes("11110", "test", months=1)
+
+
+def test_redevelopment_inventory_does_not_refresh_expired_rows(monkeypatch):
+    monkeypatch.setattr(api, "_signal_map", lambda: {"종로구": "WATCH", "노원구": "WATCH"})
+    monkeypatch.setattr(api, "_regime", lambda: {})
+    monkeypatch.setattr(api, "_timing_asof", lambda: "2026-12-14")
+    monkeypatch.setattr(api.md, "assessed_signal_labels", lambda _: {})
+    monkeypatch.setattr(api, "_redev_candidates", lambda *a: pytest.fail("live request"))
+    db.kv_set("redev_cand:종로구", [{"단지명": "유효", "잠재력": 42}])
+    db.kv_set("redev_cand:노원구", [{"단지명": "만료", "잠재력": 80}])
+    with db.conn() as con:
+        con.execute("UPDATE kv SET ts=1 WHERE k='redev_cand:노원구'")
+    assert [r["단지명"] for r in api._build_listings({"재건축"})] == ["유효"]

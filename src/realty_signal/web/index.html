@@ -10251,6 +10251,10 @@ async function loadFreshness(){
     const age=listingAge(s);
     if(age!==null && age>7) return s.last_refresh_ok===false?
       '갱신 실패 · 마지막 수집 7일 초과':'마지막 수집 7일 초과 · 호가 재확인';
+    if(s.summary_only_count>0 && s.summary_only_count===s.failed_region_count && !s.interrupted_region_count){
+      if(s.last_refresh_ok===false) return age===null?'개별 광고 미확인':'개별 광고 미확인 · 이전 자료 유지';
+      return '일부 지역은 단지 요약만 제공';
+    }
     if(s.last_refresh_ok===false) return '최근 갱신 실패 · 이전 수집분일 수 있음';
     if(age===null) return '수집 기록 없음';
     if(s.failed_region_count||s.interrupted_region_count) return '일부 지역 수집 중단';
@@ -10263,7 +10267,7 @@ async function loadFreshness(){
   };
   const dot=s=>{ const ts=s.key==='signal' ? kbAsOfTs : s.ts;
     if(s.max_age_seconds){
-      if(s.last_refresh_ok===false||s.truncated)return '#ca8a04';
+      if(s.last_refresh_ok===false||s.truncated||s.pending_count)return '#ca8a04';
       if(!ts||ts>now)return '#94a3b8';
       return now-ts>s.max_age_seconds?'#ca8a04':'#16a34a';
     }
@@ -10286,6 +10290,10 @@ async function loadFreshness(){
     if(s.max_age_seconds){
       const elapsed=s.ts && s.ts<=now?_relTime(s.ts,now):null;
       if(s.unavailable)return '<b>수집 미연결'+(elapsed?' · 마지막 수집 '+elapsed:'')+'</b>';
+      if(s.key==='redev_candidates' && s.pending_count){
+        const last=!elapsed?' · 계산 기록 없음':now-s.ts>s.max_age_seconds?' · 30일 초과로 미표시':' · 최근 계산 '+elapsed;
+        return '<b>'+(s.failed_count?Number(s.failed_count)+'곳 갱신 지연':'순차 갱신 중')+last+'</b>';
+      }
       if(s.last_refresh_ok===false)return '<b>갱신 실패 · '+(elapsed?'마지막 수집 '+elapsed:'수집 시각 미확인')+'</b>';
       if(!elapsed)return '<b>수집 시각 미확인</b>';
       const flags=[];
@@ -10306,8 +10314,12 @@ async function loadFreshness(){
   function scanNote(s){
     if(!listingSource(s)&&s.key!=='presale') return '';
     const parts=['마지막 수집 '+(_relTime(s.ts,now)||'없음')];
+    if(s.summary_only_count>0) parts.push(Number(s.summary_only_count)+'곳은 단지 요약만 제공');
     if(s.last_refresh_ok===false || s.retry_at) parts.push('마지막 갱신 시도 '+(_relTime(s.last_attempt_at,now)||'기록 없음'));
-    if(s.retry_at) parts.push(s.retry_at>now?Math.ceil((s.retry_at-now)/60)+'분 뒤부터 자동 재시도':'재시도 대기');
+    if(s.retry_at){
+      const minutes=Math.ceil((s.retry_at-now)/60);
+      parts.push(minutes<=0?'재시도 대기':(minutes<60?minutes+'분':Math.ceil(minutes/60)+'시간')+' 뒤부터 자동 재시도');
+    }
     if(s.attempts_7d>0) parts.push('최근 7일 '+Number(s.attempts_7d)+'회 중 미완료 '+Number(s.incomplete_7d)+'회');
     return parts.join(' · ')+' · ';
   }
