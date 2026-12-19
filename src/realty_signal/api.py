@@ -332,6 +332,7 @@ async def _auto_refresh_loop():
         ("tier_rotation", tier_rotation.refresh, 3600),
         ("redev_zones", _refresh_zones_job, 86400),
         ("redev_candidates", _refresh_redev_job, 3600),
+        ("redev_roads", _refresh_redev_roads, 7 * 86400),
         ("kb", _refresh_kb_if_due, 6*3600),
         ("quicksale", lambda: quicksale_refresh({}) if _quicksale_stale() else None, 3600),
         ("certified", lambda: certified_refresh({}) if _certified_stale() else None, 3600),
@@ -359,7 +360,7 @@ async def _auto_refresh_loop():
                     or (name == "certified" and _certified_stale())
                     or (name == "hank" and hank_due()))
         jobs.run(name, fn, interval=interval, expedite=expedite,
-                 retry={"public_trade_refresh": public_trade_refresh.INTERVAL, "presale_documents": 900,
+                 retry={"redev_roads": 86400, "public_trade_refresh": public_trade_refresh.INTERVAL, "presale_documents": 900,
                         "tier_rotation": 180, "kb": KB_RETRY}.get(name, 3600))
 
     async def serve(name, fn, interval):
@@ -2414,6 +2415,19 @@ def _redev_candidates(region: str, *, background=False):
         return cands
 
 
+def _refresh_redev_roads():
+    from realty_signal.ingest import redev_roads
+    try:
+        state = redev_roads.refresh(_sigungu_identity_at)
+    except Exception as exc:
+        # Source URLs and response bodies do not belong in public diagnostics.
+        snapshot = redev_roads.current()
+        state = {"ok": False, "status": "retry", "reason": type(exc).__name__,
+                 "as_of": snapshot["version"][0] if snapshot else None}
+    db.kv_set("health:redev_roads", state)
+    return state
+
+
 def _refresh_redev_job():
     """Rotate failed districts behind unattempted districts. Never publish partial months."""
     from realty_signal.ingest.complex import SourceUnavailable
@@ -2466,7 +2480,7 @@ def _refresh_redev_job():
     try:
         state["locations"] = redev_parcels.refresh(
             verified, config.vworld_key(), config.vworld_domain(),
-            lambda lat, lng: (_sigungu_identity_at(lat, lng) or ("", "", ""))[2])
+            _redev_district_at, public_key=config.public_data_key())
     except Exception:
         state["locations"] = {"status": "retry"}
         log.warning("재건축 필지 대조 지연")
@@ -2501,15 +2515,19 @@ def _redev_map_points(groups: dict) -> dict:
     return {key: point for key, point in points.items() if occurrences[point] == 1}
 
 
+def _redev_district_at(lat, lng):
+    return (_sigungu_identity_at(lat, lng) or ("", "", ""))[2]
+
+
 def _located_redev(groups: dict) -> dict:
     """Both maps share one read model. Never write derived coordinates into the cache."""
-    from realty_signal.ingest import redev_parcels
+    from realty_signal.ingest import redev_addresses, redev_parcels
     from realty_signal.ingest.redev_location import locate
     from realty_signal.services.tier_rotation import districts
 
     source = _kb()
     codes = districts(source) if getattr(source, "codes", None) else {}
-    result, pending, parcels = {}, {}, {}
+    result, pending, parcels, addresses = {}, {}, {}, {}
     for region, candidates in groups.items():
         if not isinstance(candidates, list):
             continue
@@ -2525,17 +2543,25 @@ def _located_redev(groups: dict) -> dict:
                 ident = redev_parcels.identity(c, codes.get(region), dong)
                 if ident:
                     parcels.setdefault(ident, []).append(row)
+                    address = redev_addresses.identity(ident, c.get("_road"))
+                    if address:
+                        addresses.setdefault(address, []).append(row)
             # A name search must not override conflicting addresses, an invalid
             # key, or an unresolved collision in the public reference.
             if (not method and "_site" not in c and unique[c["단지명"]] == 1
                     and (dong or not c.get("연식"))):
                 pending.setdefault(region, []).append(row)
     for ident, point in redev_parcels.lookup(parcels).items():
-        if (_sigungu_identity_at(*point) or ("", "", ""))[2] != ident[0][:5]:
+        if _redev_district_at(*point) != ident[0][:5]:
             continue
         rows = parcels[ident]
         for row in rows:
             row.update(동=ident[1], map_point=point, map_source="parcel_shared" if len(rows) > 1 else "parcel")
+    missing = {a for a, rows in addresses.items() if any(not row["map_point"] for row in rows)}
+    for address, point in redev_addresses.lookup(missing, _redev_district_at).items():
+        for row in addresses[address]:
+            if not row["map_point"]:
+                row.update(동=address[1], map_point=point, map_source="public_address")
     pending = {r: [row for row in rows if not row["map_point"]] for r, rows in pending.items()}
     cached = _redev_map_points(pending)
     for region, rows in pending.items():

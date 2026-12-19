@@ -490,6 +490,8 @@ test('redevelopment pins share an exact address only with explicit public eviden
   assert.match(ctx.redevLocationLabel(sameLot[0]),/공통 지번/);
   assert.match(ctx.redevLocationLabel({ref:{map_source:'parcel'}}),/국토부 지번 기준/);
   assert.match(ctx.redevLocationLabel({map_source:'building_pair'}),/건물 주소/);
+  assert.match(ctx.redevLocationLabel({map_source:'building_road'}),/도로명주소/);
+  assert.match(ctx.redevLocationLabel({ref:{map_source:'public_address'}}),/공공 주소와 지번/);
   assert.match(ctx.redevLocationLabel({map_source:'road_boundary'}),/도로명주소/);
   assert.match(ctx.redevLocationLabel({map_source:'parcel_boundary'}),/지번 기준/);
   assert.match(ctx.redevLocationLabel({ref:{map_source:'footprint_register'}}),/건축물대장/);

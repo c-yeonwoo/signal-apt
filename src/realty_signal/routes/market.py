@@ -246,7 +246,7 @@ def freshness(request: Request):
          "last_refresh_ok": False if db.kv_get("redev_zones_retry", max_age=300) else zones.get("ok"),
          "note": (f"중복 제외 {zones['count']:,}건 · " if zones.get("count") else "") + "서울시 정비구역의 명칭·위치·면적입니다. 추진 단계는 서울시 정비사업 정보몽땅에서 확인하세요."},
         {"key": "redev_candidates", "label": "재건축 후보", "ts": db.kv_max_ts("redev_cand:"),
-         "max_age_seconds": 30 * 86400, "cycle": "3주마다 자동 계산 · 최대 30일 보관",
+         "max_age_seconds": 30 * 86400, "cycle": "7일마다 재계산 · 새 주소는 매시간 확인",
          **candidate_summary(candidates)},
         {"key": "gongsi", "label": "공동주택 공시가격 조회", "ts": db.kv_max_ts("gongsi:"),
          "max_age_seconds": 90 * 86400, "cycle": "조회 시 · 90일 캐시",

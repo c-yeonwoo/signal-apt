@@ -9,37 +9,14 @@ from pathlib import Path
 import re
 
 from realty_signal.api import _pip, _sigungu_identity_at
-from realty_signal.ingest.redev_location import road_key, site_key
+from realty_signal.ingest.redev_location import site_key
 from realty_signal.ingest.redev_parcels import interior_point, parcel_point
-
-PROVINCE = {"서울특별시": "11", "인천광역시": "28", "경기도": "41"}
+from realty_signal.ingest.redev_roads import PROVINCE, road_index
 
 
 @lru_cache(maxsize=4096)
 def district(lat, lng):
     return (_sigungu_identity_at(lat, lng) or ("", "", ""))[2]
-
-
-def road_index(rows):
-    """Keep one independently located apartment per full address, never an address average."""
-    addresses = defaultdict(set)
-    for label, address, x, y in rows:
-        parts = address.split()
-        if not parts or parts[0] not in PROVINCE or not x or not y or not label.endswith("아파트"):
-            continue
-        m = re.search(r' ([^ ]+(?:로|길)) (\d+)(?:-(\d+))?\s*\(\s*([가-힣0-9]+동)\s*[,)]', address)
-        if not m:
-            continue
-        street, main, sub, town = m.groups()
-        lat, lng = round(float(y), 6), round(float(x), 6)
-        region, _, code = _sigungu_identity_at(lat, lng) or ("", "", "")
-        if not code.startswith(PROVINCE[parts[0]]) or not address.startswith(parts[0] + " " + region + " "):
-            continue
-        key = road_key(code, town, street, main, sub or "0", label)
-        if key:
-            addresses[code, town, street, main, sub].add((key, lat, lng))
-    return {key: [code, town, lat, lng] for (code, town, *_), entries in addresses.items()
-            if len(entries) == 1 for key, lat, lng in entries}
 
 
 def _title(name):
@@ -224,7 +201,7 @@ if __name__ == "__main__":
         args.error("provide --elevators or --base, --trades and --footprints")
     if opts.elevators:
         with opts.elevators.open(encoding="utf-8-sig") as src:
-            roads = road_index(csv.reader(src))
+            roads = road_index(csv.reader(src), _sigungu_identity_at)
         print("verified addresses", len(roads))
         save(opts.output, roads)
     else:

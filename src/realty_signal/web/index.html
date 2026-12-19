@@ -6065,9 +6065,10 @@ function _laAuctionSize(x){
 }
 function redevLocationLabel(c){
   const source=c?.map_source??c?.ref?.map_source;
-  if(source==='road_boundary'||source==='footprint_road')return '도로명주소 기준 · 단지 내 위치는 다를 수 있어요';
+  if(source==='road_boundary'||source==='footprint_road'||source==='building_road')return '도로명주소 기준 · 단지 내 위치는 다를 수 있어요';
   if(source==='footprint_register')return '건축물대장과 대조한 단지 내 건물 위치';
   if(source==='footprint_lot'||source==='footprint_boundary')return '지번과 대조한 단지 내 건물 위치';
+  if(source==='public_address')return '공공 주소와 지번이 일치한 건물 기준 · 출입구는 따로 확인하세요';
   if(source==='parcel'||source==='parcel_boundary')return '국토부 지번 기준 · 건물과 출입구는 따로 확인하세요';
   if(source==='parcel_shared')return '여러 단지가 쓰는 공통 지번 · 건물 위치는 다를 수 있어요';
   if(source==='shared_address')return '여러 단지가 쓰는 공통 주소';

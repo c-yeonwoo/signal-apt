@@ -73,6 +73,8 @@ def reference():
 
 def locate(rows, code):
     """Use the one-to-one legacy bridge only for snapshots that predate site keys."""
+    from realty_signal.ingest.redev_roads import current
+    road_index = None
     index = reference()
     counts = Counter((r["단지명"], r.get("연식")) for r in rows)
     for row in rows:
@@ -88,7 +90,10 @@ def locate(rows, code):
             raw = row.get("_parcel")
             if isinstance(road, str) and isinstance(raw, list) and len(raw) == 3:
                 seq, pnu, dong = raw
-                point = roads().get(road)
+                if road_index is None:
+                    snapshot = current()
+                    road_index = snapshot["roads"] if snapshot else roads()
+                point = road_index.get(road)
                 if (isinstance(pnu, str) and re.fullmatch(r"[0-9]{10}1[0-9]{8}", pnu) and pnu.startswith(code)
                         and site_key(code, seq, pnu[5:10], pnu[11:15], pnu[15:]) == key
                         and isinstance(point, list) and len(point) == 4 and point[:2] == [code, dong]
