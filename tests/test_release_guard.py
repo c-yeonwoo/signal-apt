@@ -12,6 +12,46 @@ from realty_signal import api, auth, config, db, jobs, mailer
 from realty_signal.services import access_guard
 
 
+def test_stale_tab_cannot_access_or_change_replacement_account():
+    first = db.user_create("first@example.test", "hash")
+    second = db.user_create("second@example.test", "hash")
+    db.session_create("first-cookie", first)
+    db.session_create("second-cookie", second)
+    client = TestClient(api.app)
+    client.cookies.set(auth.COOKIE, "first-cookie")
+    scope = client.get("/api/auth/me").json()["session_scope"]
+    assert scope and "cookie" not in scope
+    headers = {"X-Signal-Session": scope}
+    assert client.put("/api/profile", json={"거주지": "A"}, headers=headers).status_code == 200
+    client.cookies.set(auth.COOKIE, "second-cookie")
+    assert client.get("/api/auth/me").json()["session_scope"] != scope
+    assert client.get("/api/profile", headers=headers).status_code == 401
+    assert client.put("/api/profile", json={"거주지": "B"}, headers=headers).status_code == 401
+    assert client.post("/api/auth/logout", headers=headers).status_code == 401
+    assert client.get("/api/profile").json() == {}
+    assert db.profile_get(first)["거주지"] == "A"
+    client.cookies.clear()
+    assert client.get("/api/profile", headers=headers).status_code == 401
+
+
+def test_public_gate_matches_configuration_without_disclosing_identities(monkeypatch):
+    client = TestClient(api.app)
+    monkeypatch.setenv("APP_ENV", "prod")
+    for key in ("SIGNUP_OPEN", "STUDENT_ALLOWLIST", "INVITE_CODES"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.test")
+    assert not config.personal_listing_allowed("admin@example.test")
+    response = client.get("/api/auth/me")
+    assert response.status_code == 401
+    assert response.json() == {"auth": False, "signup": "closed", "recovery": False}
+    monkeypatch.setenv("INVITE_CODES", "invite-one")
+    monkeypatch.setenv("SMTP_HOST", "smtp.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    assert client.get("/api/auth/me").json() == {"auth": False, "signup": "invite", "recovery": True}
+    monkeypatch.setenv("SIGNUP_OPEN", "1")
+    assert client.get("/api/auth/me").json()["signup"] == "open"
+
+
 def test_browser_origin_and_rejection_headers(monkeypatch):
     monkeypatch.setattr(config, "is_prod", lambda: True)
     client = TestClient(api.app, base_url="http://service.test")

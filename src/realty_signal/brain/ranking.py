@@ -1,7 +1,7 @@
 """이벤트 기반 매물 랭킹 보조 (Phase 4) — ML 없이 클릭/상세 빈도 가중.
 
 listing_detail_open · listing_click 의 region/kind 집계 → 타이밍점수에 소폭 가점.
-개인화는 로그인 유저 events, 전역은 전체 유저 집계(콜드스타트).
+이력이 없는 계정은 가점 없이 시작한다.
 """
 
 from __future__ import annotations
@@ -31,22 +31,18 @@ def engagement_scores(
     uid: int | None = None,
     days: int = 30,
 ) -> dict[str, dict[str, float]]:
-    """{region: {kind: score}} — 개인 이벤트 우선, 없으면 전역."""
+    """{region: {kind: score}} — 본인의 최근 활동만 반영한다."""
+    if not uid:
+        return {}
     since = int(time.time()) - max(1, days) * 86400
     c = db.conn()
-    if uid:
+    try:
         rows = c.execute(
             "SELECT name, props FROM events WHERE uid=? AND ts>=? AND name IN (?,?,?)",
             (uid, since, *_RANK_EVENTS),
         ).fetchall()
-    else:
-        rows = []
-    if not rows:
-        rows = c.execute(
-            "SELECT name, props FROM events WHERE ts>=? AND name IN (?,?,?)",
-            (since, *_RANK_EVENTS),
-        ).fetchall()
-    c.close()
+    finally:
+        c.close()
 
     counts: dict[tuple[str, str], int] = defaultdict(int)
     for name, props_s in rows:

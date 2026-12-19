@@ -2422,7 +2422,7 @@
     </div>
     <div class="auth-intro">
       <h2>언제, 어디에, 어떤 집을 살까?</h2>
-      <p>이번 주 시장 흐름과 지역별 신호를 살펴보고 <br>단지별 실거래가와 호가를 비교해 보세요.</p>
+      <p>이번 주 지역 흐름을 살펴보고 <br>같은 면적의 단지별 실거래가를 비교해 보세요.</p>
     </div>
     <div class="auth-field"><label for="authEmail">이메일</label>
       <input id="authEmail" type="email" placeholder="you@example.com" autocomplete="username"></div>
@@ -6421,7 +6421,7 @@ function _mapTile(){
     return L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${_mapCfg.vworld}/Base/{z}/{y}/{x}.png`,
       {maxZoom:19,attribution:'© <a href="https://www.vworld.kr/" target="_blank" rel="noopener">VWorld</a>'});
   return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    {maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'});
+    {maxZoom:19,referrerPolicy:'strict-origin',attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'});
 }
 // ===== 지도 오버레이(급지색 · 검증된 규제지역) — 모든 지도 공용 =====
 // 서버 규칙이 미검증이거나 API가 실패하면 정적 과거 목록을 현재 지정처럼 칠하지 않는다.
@@ -7035,7 +7035,7 @@ function renderAiReport(d, eok){
       급매:c['급매건수']||0,청약:c['청약건수']||0,매물수:c['매물수']||0})),
     추천지역청약건수:danghae, 추천지역급매건수:quick };
   el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <div style="font-weight:700;font-size:15px">${_userEmail||'회원'}님을 위한 매수 전략 리포트</div>
+      <div style="font-weight:700;font-size:15px">${esc(_userEmail||'회원')}님을 위한 매수 전략 리포트</div>
       <button class="btn" onclick="genAiReport()" style="background:var(--accent);color:#fff;font-size:12px;padding:5px 11px;white-space:nowrap">AI 심층 분석</button>
     </div><div id="aiReportBody">`
     + lines.map(l=>`<div style="margin:5px 0">• ${l}</div>`).join('') + `</div>`;
@@ -9474,8 +9474,8 @@ async function cxFind(){
 }
 // ===== 단지 비교 =====
 let _cxCur={name:'',region:''};
-function cmpList(){ try{ return JSON.parse(localStorage.getItem('_cmp')||'[]'); }catch(e){ return []; } }
-function cmpSave(a){ localStorage.setItem('_cmp',JSON.stringify(a.slice(0,6))); updateCmpChip(); }
+function cmpList(){ return _comparisonRead('complex').filter(x=>typeof x?.name==='string' && typeof x?.region==='string').slice(0,6); }
+function cmpSave(a){ _comparisonWrite('complex',a.slice(0,6)); updateCmpChip(); }
 function updateCmpChip(){
   const b=document.getElementById('mmCmpBtn');
   if(b){ const n=cmpList().length; b.textContent=`비교 ${n}`; b.classList.toggle('on', n>0); }
@@ -10890,7 +10890,86 @@ async function openPlan(id,name){
 
 // ===== 인증 게이트 =====
 let _authMode='login', _profile={}, _userEmail='', _isAdmin=false, _resetToken='';
+let _tabScope='', _leavingSession=false, _signupMode='invite', _recoveryEnabled=true;
+const _comparisonMemory=new Map();
+function _comparisonRead(kind){
+  if(_leavingSession)return [];
+  if(_comparisonMemory.has(kind))return _comparisonMemory.get(kind);
+  if(_tabScope)try{
+    const rows=JSON.parse(sessionStorage.getItem('apt-compare:'+_tabScope+':'+kind)||'[]');
+    if(Array.isArray(rows))return rows;
+  }catch{}
+  return _comparisonMemory.get(kind)||[];
+}
+function _comparisonWrite(kind,rows){
+  if(_leavingSession)return;
+  _comparisonMemory.set(kind,rows);
+  if(_tabScope)try{sessionStorage.setItem('apt-compare:'+_tabScope+':'+kind,JSON.stringify(rows));}catch{}
+}
+function _pruneComparisons(scope){
+  // Old lists have no verifiable owner. Never assign them to whoever signs in next.
+  try{localStorage.removeItem('_cmp');}catch{}
+  try{
+    for(const key of Object.keys(sessionStorage)){
+      if(key.startsWith('listing-compare:') ||
+          (key.startsWith('apt-compare:') && (!scope||!key.startsWith('apt-compare:'+scope+':'))))
+        sessionStorage.removeItem(key);
+    }
+  }catch{}
+}
+function _endTabSession(){
+  if(_leavingSession)return;
+  _leavingSession=true;
+  _pruneComparisons('');
+  _comparisonMemory.clear();
+  document.documentElement.style.visibility='hidden';
+  document.querySelectorAll('dialog[open]').forEach(el=>el.close());
+  manualHomes.length=0;
+  _laInvalidateCache();
+  _cmpData={};
+  location.reload();
+}
+function _sessionNotice(){
+  try{localStorage.setItem('apt-session-change',Date.now()+'-'+Math.random());}catch{}
+}
+function _bindSession(me){
+  _tabScope=me.session_scope||'';
+  _pruneComparisons(_tabScope);
+}
+const _nativeFetch=window.fetch.bind(window);
+window.fetch=async function(input,init){
+  const url=new URL(input instanceof Request?input.url:input,location.href);
+  if(!_tabScope||url.origin!==location.origin||!url.pathname.startsWith('/api/'))
+    return _nativeFetch(input,init);
+  if(_leavingSession)throw new DOMException('Session changed','AbortError');
+  const headers=new Headers(init?.headers??(input instanceof Request?input.headers:undefined));
+  headers.set('X-Signal-Session',_tabScope);
+  const response=await _nativeFetch(input,{...init,headers});
+  if(response.status===401)_endTabSession();
+  if(_leavingSession)throw new DOMException('Session changed','AbortError');
+  return response;
+};
+window.addEventListener('storage',e=>{
+  if(e.key==='apt-session-change' && _tabScope)_endTabSession();
+});
+window.addEventListener('pagehide',e=>{
+  if(e.persisted&&_tabScope)document.documentElement.style.visibility='hidden';
+});
+window.addEventListener('pageshow',e=>{if(e.persisted&&_tabScope)location.reload();});
+function _setAuthOptions(options){
+  _signupMode=options.signup||'invite';
+  _recoveryEnabled=options.recovery!==false;
+  const toggle=document.getElementById('authToggle'),hint=document.getElementById('authCohortHint');
+  toggle.style.display=_signupMode==='closed'?'none':'inline';
+  toggle.textContent=_signupMode==='open'?'회원가입':'수강생 초대 코드로 가입';
+  document.getElementById('authForgot').style.display=_recoveryEnabled?'inline':'none';
+  if(_signupMode==='closed'){
+    hint.style.display='block';
+    hint.textContent='현재 기존 회원만 로그인할 수 있습니다.';
+  }
+}
 function showAuthGate(){
+  _pruneComparisons('');
   document.querySelector('dialog.ps-funding[open]')?.close();
   psPlanRun++;psPlanSaving=false;psShowPlan(null);
   for(const el of psForm.elements)el.disabled=false;
@@ -10916,14 +10995,16 @@ function hideAuthGate(){
   document.body.removeAttribute('data-auth');
 }
 function toggleAuthMode(){
+  if(_signupMode==='closed')return;
   _authMode = _authMode==='login'?'signup':'login';
   const signup=_authMode==='signup';
-  document.getElementById('authBtn').textContent = signup?'초대 코드로 가입':'로그인';
-  document.getElementById('authToggle').textContent = signup?'이미 계정이 있으신가요? 로그인':'수강생 초대 코드로 가입';
+  const invite=_signupMode==='invite';
+  document.getElementById('authBtn').textContent = signup?(invite?'초대 코드로 가입':'회원가입'):'로그인';
+  document.getElementById('authToggle').textContent = signup?'이미 계정이 있으신가요? 로그인':(invite?'수강생 초대 코드로 가입':'회원가입');
   document.getElementById('authTosRow').style.display = signup?'block':'none';
-  document.getElementById('authInviteRow').style.display = signup?'block':'none';
-  const hint=document.getElementById('authCohortHint'); if(hint) hint.style.display=signup?'block':'none';
-  document.getElementById('authForgot').style.display = signup?'none':'inline';
+  document.getElementById('authInviteRow').style.display = signup&&invite?'block':'none';
+  const hint=document.getElementById('authCohortHint'); if(hint) hint.style.display=signup&&invite?'block':'none';
+  document.getElementById('authForgot').style.display = signup||!_recoveryEnabled?'none':'inline';
   document.getElementById('authErr').textContent='';
   if(signup){
     const inv=document.getElementById('authInvite');
@@ -10996,6 +11077,9 @@ async function authSubmit(){
     if(!response.ok)throw Error();
     me=await response.json();
   }catch{document.getElementById('startupUnavailable').showModal();return;}
+  _bindSession(me);
+  _sessionNotice();
+  document.getElementById('authPw').value='';
   _userEmail = me.email||''; _profile = me.profile||{}; _isAdmin = !!me.admin;
   window._featureFlags = me.features||{};
   _canChooseSale=me.private_access===true;
@@ -11005,13 +11089,11 @@ async function authSubmit(){
 }
 async function logout(all=false){
   if(all && !confirm('이 기기를 포함해 모두 로그아웃할까요? 사용 전인 비밀번호 재설정 링크와 텔레그램 연결 코드도 만료됩니다.'))return;
-  manualHomes.length=0;
-  _canChooseSale=false;
-  renderHomeComparison();
   try{
     const res=await fetch(all?'/api/account/logout-all':'/api/auth/logout',{method:'POST'});
     if(!res.ok && res.status!==401)throw Error();
-    location.reload();
+    _sessionNotice();
+    _endTabSession();
   }catch{toast('로그아웃을 확인하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');}
 }
 function saveOnboarding(){
@@ -12132,9 +12214,13 @@ async function startApp(needOnboard){
   if(location.hash.startsWith('#reset=')){ showAuthGate(); maybeOpenResetFromUrl(); return; }
   try{
     const r = await readDuringDeploy('/api/auth/me');
-    if(r.status===401 || r.status===403){ showAuthGate(); maybePrefillInviteFromUrl(); return; }
+    if(r.status===401 || r.status===403){
+      _setAuthOptions(await r.json().catch(()=>({})));
+      showAuthGate(); maybePrefillInviteFromUrl(); return;
+    }
     if(!r.ok)throw Error('session read unavailable');
     const me = await r.json();
+    _bindSession(me);
     _userEmail = me.email; _profile = me.profile||{}; _isAdmin = !!me.admin;
     window._featureFlags = me.features||{};
     _canChooseSale=me.private_access===true;
@@ -12441,14 +12527,11 @@ function _analysisDiscovery(d){
     <a href="https://search.naver.com/search.naver?where=news&amp;query=${query}" target="_blank" rel="noopener noreferrer">새 뉴스 직접 검색 ↗</a>`;
 }
 let _listingCompareGen=0, _listingCompareActiveKeys=[];
-function _listingCompareStorageKey(){ return 'listing-compare:'+(_userEmail||'unknown'); }
 function _listingCompareKeys(){
-  try{ const keys=JSON.parse(sessionStorage.getItem(_listingCompareStorageKey())||'[]');
-    return Array.isArray(keys)?keys.filter(k=>typeof k==='string'&&k.length<=180).slice(0,3):[];
-  }catch(e){ return []; }
+  return _comparisonRead('listing').filter(k=>typeof k==='string'&&k.length<=180).slice(0,3);
 }
 function _listingCompareSave(keys){
-  try{ sessionStorage.setItem(_listingCompareStorageKey(),JSON.stringify(keys.slice(0,3))); }catch(e){}
+  _comparisonWrite('listing',keys.slice(0,3));
   if(_analysisCurrent?.listing) _analysisRender(_analysisCurrent);
 }
 function listingCompareToggle(){

@@ -58,10 +58,12 @@ def admin_whitelist() -> set[str]:
 
 
 def personal_listing_email() -> str | None:
-    """외부 매물 원문을 볼 단일 계정. 명시하지 않으면 단일 관리자만 허용한다."""
+    """배포 환경에서는 운영자 권한과 외부 매물 이용 권한을 분리한다."""
     raw = (os.environ.get("PERSONAL_LISTING_EMAIL") or "").strip().lower()
     if raw:
         return raw if "@" in raw and "," not in raw else None
+    if is_prod():
+        return None
     admins = admin_whitelist()
     return next(iter(admins)) if len(admins) == 1 else None
 
@@ -86,6 +88,14 @@ def invite_codes() -> set[str]:
 def signup_open() -> bool:
     """긴급 공개 가입. SIGNUP_OPEN=1 이면 cohort 게이트 우회(비권장)."""
     return (os.environ.get("SIGNUP_OPEN") or "").strip().lower() in {"1", "true", "yes"}
+
+
+def signup_mode() -> str:
+    if signup_open():
+        return "open"
+    if invite_codes() or student_allowlist():
+        return "invite"
+    return "closed" if is_prod() else "open"
 
 
 def check_cohort_access(email: str, invite_code: str | None = None) -> str | None:

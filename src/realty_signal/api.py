@@ -571,6 +571,10 @@ async def _auth_gate(request: Request, call_next):
     if (p.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}
             and not access_guard.same_origin(request)):
         response = JSONResponse({"error": "다른 사이트에서 요청할 수 없습니다."}, status_code=403)
+    elif (p.startswith("/api/") and "x-signal-session" in request.headers
+          and request.headers["x-signal-session"] != auth.session_scope(request.cookies.get(auth.COOKIE))):
+        # A still-open tab must never read or save as the next account on a shared browser.
+        response = JSONResponse({"auth": False, "reason": "session_changed"}, status_code=401)
     elif (p.startswith("/api/") and not p.startswith(_OPEN_PREFIXES) and p not in _OPEN_PATHS
           and not await run_in_threadpool(_uid, request)):
         response = JSONResponse({"error": "인증이 필요합니다.", "auth": False}, status_code=401)

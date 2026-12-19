@@ -522,6 +522,51 @@ const signalV2 = fs.readFileSync(path.join(__dirname, '../src/realty_signal/web/
         '월한도비교':{budget:115,excess_won:0,plus_one_excess_won:50000},'잔여현금':5000,'비상자금':3000};
       return route.fulfill({json:data});
     });
+    // Real initialization, shared browser storage, synthetic cookies and API responses.
+    let account='first', seenScope='';
+    const sessionRoutes=async route=>{
+      const endpoint=new URL(route.request().url()).pathname;
+      if(endpoint==='/api/auth/me')return route.fulfill(account?{json:{
+        email:account+'@synthetic.test',session_scope:account,profile:{cohort:'student'},
+        admin:false,private_access:false,features:{}}}:{status:401,json:{auth:false,signup:'closed',recovery:false}});
+      if(endpoint==='/api/meta')return route.fulfill({json:{last_date:'2026-12-14',zones:{jeonse_supply:[]}}});
+      if(endpoint==='/api/signals')return route.fulfill({json:[]});
+      if(endpoint==='/api/auth/logout'||endpoint==='/api/account/logout-all'){
+        seenScope=route.request().headers()['x-signal-session'];
+        account=account==='first'?'second':'';
+        return route.fulfill({json:{ok:true}});
+      }
+      return route.fallback();
+    };
+    await page.route('**/api/**',sessionRoutes);
+    await page.goto('http://buyer.test/');
+    const waitForAccount=scope=>page.waitForFunction(value=>window._signalAppReady&&_tabScope===value,scope);
+    await waitForAccount('first');
+    await page.evaluate(()=>{
+      localStorage.setItem('_cmp',JSON.stringify([{name:'이전 목록',region:'가상구'}]));
+      sessionStorage.setItem('listing-compare:other@synthetic.test','["old"]');
+      addToCompare('첫 계정 단지','가상구');
+      _listingCompareSave(['급매:one']);
+    });
+    await page.reload();
+    await waitForAccount('first');
+    assert.deepEqual(await page.evaluate(()=>[cmpList().length,_listingCompareKeys(),localStorage.getItem('_cmp'),
+      JSON.stringify(sessionStorage).includes('@synthetic.test')]),[1,['급매:one'],null,false]);
+    await Promise.all([page.waitForEvent('load'),page.evaluate(()=>logout())]);
+    await waitForAccount('second');
+    assert.equal(seenScope,'first');
+    assert.deepEqual(await page.evaluate(()=>[cmpList(),_listingCompareKeys(),document.getElementById('mmTray').textContent.includes('첫 계정')]),
+      [[],[],false]);
+    await page.evaluate(()=>{addToCompare('두 번째 단지','가상구');_listingCompareSave(['급매:two']);});
+    page.once('dialog',dialog=>dialog.accept());
+    await Promise.all([page.waitForEvent('load'),page.evaluate(()=>logout(true))]);
+    await page.waitForSelector('body[data-auth="1"]');
+    assert.equal(seenScope,'second');
+    assert.equal(await page.locator('#authToggle').isVisible(),false);
+    assert.equal(await page.locator('#authForgot').isVisible(),false);
+    assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('apt-compare:'))),false);
+    await page.unroute('**/api/**',sessionRoutes);
+    calls.length=0; homeInputs.length=0; eventPayloads.length=0;
     let authAttempts=0;
     await page.route('**/api/auth/me',route=>{
       if(++authAttempts===1)return route.fulfill({status:502,body:'deploying'});

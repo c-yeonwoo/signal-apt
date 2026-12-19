@@ -111,11 +111,16 @@ def _client_profile(uid: int) -> dict:
 
 @router.get("/api/auth/me")
 def auth_me(request: Request):
-    u = auth.current_user(request.cookies.get(auth.COOKIE))
+    token = request.cookies.get(auth.COOKIE)
+    u = auth.current_user(token)
     if not u:
-        return JSONResponse({"auth": False}, status_code=401)
+        from realty_signal import mailer
+
+        return JSONResponse({"auth": False, "signup": config.signup_mode(),
+                             "recovery": mailer.smtp_configured()}, status_code=401)
     profile = _client_profile(u["id"])
-    return {"auth": True, "email": u["email"], "profile": profile,
+    return {"auth": True, "session_scope": auth.session_scope(token),
+            "email": u["email"], "profile": profile,
             "onboarded": bool(profile),
             "private_access": config.personal_listing_allowed(u["email"]),
             "admin": (u["email"] or "").lower() in config.admin_whitelist(),
