@@ -185,8 +185,10 @@ def test_redevelopment_inventory_does_not_refresh_expired_rows(monkeypatch):
     monkeypatch.setattr(api, "_timing_asof", lambda: "2026-12-14")
     monkeypatch.setattr(api.md, "assessed_signal_labels", lambda _: {})
     monkeypatch.setattr(api, "_redev_candidates", lambda *a: pytest.fail("live request"))
-    db.kv_set("redev_cand:종로구", [{"단지명": "유효", "잠재력": 42}])
+    db.kv_set("redev_cand:종로구", [{"단지명": "유효", "잠재력": 42, "용적률": 180, "세대수": 1200}])
     db.kv_set("redev_cand:노원구", [{"단지명": "만료", "잠재력": 80}])
     with db.conn() as con:
         con.execute("UPDATE kv SET ts=1 WHERE k='redev_cand:노원구'")
-    assert [r["단지명"] for r in api._build_listings({"재건축"})] == ["유효"]
+    rows = api._build_listings({"재건축"})
+    assert [r["단지명"] for r in rows] == ["유효"]
+    assert rows[0]["ref"]["용적률"] == 180 and rows[0]["ref"]["세대수"] == 1200

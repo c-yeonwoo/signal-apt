@@ -141,6 +141,9 @@ def test_listing_card_imports_hank_without_a_recommended_bid(monkeypatch):
     assert row["입찰상태"] == "needs_review"
     assert row["검토용상한"] is None
     assert row["총액"] == 56000
+    assert row["입찰기일"] == "2026-10-20"
+    assert row["유찰횟수"] == 1
+    assert row["감정가"] == 70000
     assert row["lat"] == 37.65 and row["lng"] == 127.06
     assert row["지역"] == "노원구" and row["동"] == "상계동"
     assert row["단지명"] == "상계동"
@@ -172,3 +175,15 @@ def test_auction_screen_appends_hank_pin_without_a_bid(monkeypatch):
     shown = auction_routes.auction_listings()["listings"][0]
     assert shown["지역시그널"] == "BUY" and shown["지역급지"] == "B"
     assert shown["입찰상태"] == "needs_review" and shown["source"] == "hank"
+
+
+def test_missing_auction_minimum_does_not_display_bid_ceiling(monkeypatch):
+    _quiet(monkeypatch)
+    monkeypatch.setattr(auction, "load", lambda: [])
+    monkeypatch.setattr(external, "read_hank_cards", lambda: [])
+    monkeypatch.setattr(auction, "enrich", lambda *_: [{
+        "id": "manual", "단지명": "점검", "region": "노원구", "권장입찰가": 49000,
+    }])
+    row = api._build_listings({"경매"})[0]
+    assert row["총액"] is None and row["검토용상한"] == 49000
+    assert row["유찰횟수"] is None and row["입찰기일"] is None

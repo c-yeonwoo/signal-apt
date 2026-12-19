@@ -3955,6 +3955,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                "key": _listing_key(kind, raw, ref, name, region)}
         if kind == "경매":
             row.update(입찰상태=raw.get("입찰상태"), 확인할것=raw.get("확인할것") or [],
+                       입찰기일=raw.get("입찰기일"), 유찰횟수=raw.get("유찰횟수"), 감정가=raw.get("감정가"),
                        검토용상한=raw.get("권장입찰가"), 사건번호=raw.get("사건번호") or "")
         row.update(tr.to_dict())
         # Same dated evidence as the regional view, independent of timing, filters and rank.
@@ -4020,7 +4021,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
         for r in ranked:
             add("경매", r.get("단지명"), r.get("region"), raw_auction_signals.get(r.get("region")),
                 "총비용우위", r.get("총비용우위율"), "%", r, r.get("lat"), r.get("lng"),
-                {"id": r.get("id")}, total=r.get("최저매각가") or r.get("권장입찰가"))
+                {"id": r.get("id")}, total=r.get("최저매각가"))
         from realty_signal.ingest import external
         for card in external.read_hank_cards():
             if card.get("사건번호") and card["사건번호"] in known_cases:
@@ -4079,7 +4080,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                     continue
                 add("재건축", c.get("단지명"), region, s,
                     "재건축잠재력", c.get("잠재력"), "점", c, None, None,
-                    {"연식년": c.get("연식년"), "평단가": c.get("평단가")})
+                    {k: c.get(k) for k in ("연식년", "평단가", "용적률", "세대수")})
     return out
 
 

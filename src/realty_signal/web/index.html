@@ -582,7 +582,6 @@
   .mine-card .hint { margin:0 0 16px; color:var(--dim); font-size:var(--type-small); line-height:1.55; }
   .mine-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
   .mine-fields label { display:flex; flex-direction:column; min-width:0; }
-  .mine-fields label:first-child { grid-column:1/-1; }
   .mine-fields output { display:block; color:var(--accent); font-variant-numeric:tabular-nums; }
   .mine-fields output:empty { display:none; }
   #mp_summary { word-break:keep-all; overflow-wrap:anywhere; }
@@ -601,7 +600,7 @@
   }
   .mine-fields label, #view-mypage .mine-fields label { font-size:var(--type-small); font-weight:650; color:var(--txt); gap:8px; }
   .mine-fields .field-note { font-weight:500; color:var(--dim); font-size:var(--type-meta); }
-  #view-mypage details.mine-more { border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:2px 16px 12px; }
+  #view-mypage details.mine-more { border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:8px 16px; }
   #view-mypage details.mine-more > summary { list-style:none; }
   .mine-guide { font-size:13px; line-height:1.55; color:var(--txt); }
   .mine-guide ol { margin:8px 0 0; padding-left:18px; }
@@ -1823,6 +1822,7 @@
     <div class="la-toolbar">
       <label id="laShowPastLabel" hidden><input id="laShowPast" type="checkbox" role="switch" aria-checked="false" onchange="psSyncPast(this.checked);renderAllListings()"> 진행·마감 공고도 보기</label>
       <span id="laTypeChips" role="group" aria-label="매물 유형"></span>
+      <button type="button" class="chip" id="laRedev" hidden onclick="openRedev()">정비사업 보기</button>
       <button type="button" class="chip" id="laBuyQuick" aria-pressed="false" aria-label="매수 신호만" aria-describedby="laStatus" onclick="setListingBuyOnly(!_laBuyOnly)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-9m-7 0h7v7"/></svg><span id="laBuyLabel">매수 신호만</span><span id="laBuyCount"></span>
       </button>
@@ -2092,7 +2092,7 @@
 </div>
 
 <div id="view-redev" style="display:none">
-  <h2 class="page-head">재건축</h2>
+  <h2 class="page-head">정비사업</h2>
   <div class="tabs" role="group" aria-label="재건축 분석" style="margin-bottom:16px">
     <button class="tab on" data-rtab="screener" aria-pressed="true" onclick="redevTab('screener')">잠재력 보기</button>
     <button class="tab" data-rtab="stages" aria-pressed="false" onclick="redevTab('stages')">단계 현황</button>
@@ -2101,12 +2101,13 @@
   </div>
 
   <div class="sec" id="rsec-screener">
-    <h3>재건축 후보 찾기 <span class="pill">국토부+건축물대장</span></h3>
+    <h3>재건축 후보 찾기</h3>
+    <p class="page-sub">잠재력은 연식 40%, 용적률 30%, 규모 15%, 평당 가격 15%를 반영합니다. 사업 단계나 수익률을 뜻하지 않아요.</p>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
       <label>지역 <select id="rdRegion" onchange="loadRedevCands()" class="ctrl"></select></label>
       <span id="rdCandStatus" style="color:var(--dim);font-size:var(--type-meta)"></span>
     </div>
-    <div class="mapsplit" style="height:400px;min-height:400px">
+    <div class="mapsplit" id="rdSplit" hidden>
       <div class="ms-list" id="rdCandList"></div>
       <div class="ms-map" id="rdCandMap"></div>
     </div>
@@ -2120,28 +2121,30 @@
   </div>
 
   <div class="sec" id="rsec-calc" style="display:none">
-    <h3>재건축 가치 계산기 <span class="pill">입력 기반 ROI</span></h3>
-    <div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;background:#ffffff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px">
-      <label>현재 매수가<br><input id="rv_cur" type="number" value="100000" style="width:100px"> 만</label>
-      <label>전용 평형<br><input id="rv_py" type="number" value="25" style="width:60px"> 평</label>
-      <label>예상 분양 평단가<br><input id="rv_ps" type="number" value="6000" style="width:90px"> 만/평</label>
-      <label>추가분담금<br><input id="rv_con" type="number" value="30000" style="width:90px"> 만</label>
-      <label>보유<br><input id="rv_mon" type="number" value="60" style="width:60px"> 개월</label>
-      <button class="btn" onclick="calcRedevValue()" style="background:var(--accent);color:#fff;font-weight:700">계산</button>
-    </div>
-    <div id="rvResult" style="font-size:13px"></div>
+    <h3>재건축 가치 계산기</h3>
+    <p class="page-sub">처음 표시된 금액은 예시입니다. 매수가와 추가분담금만 반영하며 세금·이자 등은 제외합니다.</p>
+    <form id="rdCalc" onsubmit="event.preventDefault();calcRedevValue()" oninput="clearRedevValue()">
+      <label>매수가 (만원)<input id="rv_cur" type="number" min="1" required value="100000"></label>
+      <label>전용면적 (평)<input id="rv_py" type="number" min="0.01" step="any" required value="25"></label>
+      <label>예상 분양가 (만원/평)<input id="rv_ps" type="number" min="1" required value="6000"></label>
+      <label>추가분담금 (만원)<input id="rv_con" type="number" min="0" required value="30000"></label>
+      <label>보유 기간 (개월)<input id="rv_mon" type="number" min="1" required value="60"></label>
+      <button class="btn primary" type="submit">예상 차익 계산</button>
+    </form>
+    <div id="rvResult" role="status"></div>
   </div>
 
   <div class="sec" id="rsec-zones" style="display:none">
-    <h3>서울 정비구역 현황 <span class="pill">upisRebuild</span></h3>
+    <h3>서울 정비구역 현황</h3>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
       <label>구분 <select id="rdZoneType" onchange="loadRedevZones()" class="ctrl">
         <option value="">전체</option><option value="뉴타운">뉴타운(재정비촉진)</option><option value="재건축">재건축</option><option value="재개발">재개발</option><option value="도시환경">도시환경</option><option value="주거환경">주거환경</option></select></label>
-      <input id="rdZoneQ" placeholder="위치·구역명" onkeyup="if(event.key==='Enter')loadRedevZones()" style="background:#ffffff;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 10px">
-      <span id="rdZoneStatus" style="color:var(--dim);font-size:var(--type-meta)"></span>
+      <input id="rdZoneQ" aria-label="위치·구역명" placeholder="위치·구역명" onkeyup="if(event.key==='Enter')loadRedevZones()" style="background:#ffffff;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 10px">
+      <button type="button" class="btn" onclick="loadRedevZones()">구역 검색</button>
+      <span id="rdZoneStatus" role="status" style="color:var(--dim);font-size:var(--type-meta)"></span>
     </div>
-    <table><thead><tr><th class="l">구역명</th><th>구분</th><th class="l">위치</th><th>면적(㎡)</th></tr></thead>
-      <tbody id="rdZoneRows"></tbody></table>
+    <div class="rd-zones"><table><thead><tr><th class="l">구역명</th><th>구분</th><th class="l">위치</th><th>면적(㎡)</th></tr></thead>
+      <tbody id="rdZoneRows"></tbody></table></div>
   </div>
 </div>
 
@@ -2213,7 +2216,7 @@
   <p class="auc-note">사건번호로 법원 서류·기일을 직접 대조하세요. <a href="https://www.courtauction.go.kr/" target="_blank" rel="noopener noreferrer">법원경매정보 열기 ↗</a></p>
   <section class="auc-section">
     <h4>목적과 자금</h4>
-    <div class="auc-grid">
+    <div class="auc-grid auc-funds">
       <label class="auc-field">목적<select id="aucPurpose" onchange="auctionPurposeChanged()">
         <option value="owner">실거주 · 일반매매와 비교</option><option value="flip">단기매도 · 순이익</option>
         <option value="rent">임대 · 현금흐름</option></select></label>
@@ -2221,7 +2224,7 @@
       <label class="auc-field">보수적 시세 · 만원<input id="aucMarket" type="number" min="1" step="1" placeholder="동일 면적 실거래 확인"></label>
       <label class="auc-field">사용 가능 현금 · 만원<input id="aucCash" type="number" min="1" step="1" placeholder="잔금 전 준비 가능액"></label>
     </div>
-    <label class="auc-field" style="margin-top:12px">입찰가를 움직여 비용·현금을 비교하세요
+    <label class="auc-field" style="margin-top:12px"><span>입찰가 조정 <output id="aucBidText" for="aucBid aucBidSlider"></output></span>
       <input id="aucBidSlider" type="range" min="1" max="100000" step="1" oninput="auctionSlide()"></label>
   </section>
   <section class="auc-section auc-assumption" id="aucMissingFacts" style="display:none">
@@ -2483,14 +2486,15 @@
     <h3 style="margin:0">청약 가점 계산기 <span style="font-size:var(--type-meta);color:var(--dim)">(가점제 84점)</span></h3>
     <button type="button" class="btn dialog-close" aria-label="닫기" onclick="document.getElementById('gajeomDlg').close()">✕</button>
   </div>
-  <p style="color:var(--dim);font-size:var(--type-meta);margin:0 0 14px">프로필 값으로 자동 계산됩니다. 조정 시 즉시 반영.</p>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px">
-    <label>무주택 기간(년)<br><input id="gj_nohouse" type="number" min="0" class="ctrl" style="width:100%" oninput="calcGajeom()"></label>
-    <label>부양가족 수<br><input id="gj_family" type="number" min="0" class="ctrl" style="width:100%" oninput="calcGajeom()"></label>
-    <label>청약통장 가입(개월)<br><input id="gj_account" type="number" min="0" class="ctrl" style="width:100%" oninput="calcGajeom()"></label>
+  <p style="color:var(--dim);font-size:var(--type-meta);margin:0 0 14px">저장한 조건으로 시작합니다. 여기서 바꾼 값은 자동 저장되지 않아요.</p>
+  <div class="gj-fields">
+    <label>무주택 기간(년)<br><input id="gj_nohouse" type="number" min="0" required class="ctrl" oninput="calcGajeom()"></label>
+    <label>부양가족 수<br><input id="gj_family" type="number" min="0" required class="ctrl" oninput="calcGajeom()"></label>
+    <label>청약통장 가입(개월)<br><input id="gj_account" type="number" min="0" required class="ctrl" oninput="calcGajeom()"></label>
   </div>
-  <div id="gajeomOut" style="margin-top:16px"></div>
-  <p style="color:var(--dim);font-size:var(--type-meta);margin-top:10px">무주택기간 최대 32 · 부양가족 35 · 통장 17. 만30세 미만 미혼 등 예외는 미반영(개략).</p>
+  <div id="gajeomOut" aria-live="polite"></div>
+  <p>예외 조건을 반영하지 않은 예상 점수예요. 실제 가점과 신청 자격은 모집공고에서 확인하세요.</p>
+  <button type="button" class="btn primary" id="gjTransfer" onclick="transferGajeom()">내 조건으로 가져가기</button>
 </dialog>
 
 <dialog id="startupUnavailable" aria-labelledby="startupTitle">
@@ -2617,16 +2621,17 @@
   <section class="mine-card">
     <h3>매수에 쓰는 돈</h3>
     <p class="hint">입력한 현금과 소득으로 예산을 추정해요. 실제 대출 한도는 은행에서 확인하세요.</p>
-    <p id="mp_summary" style="color:var(--txt);font-size:13px;line-height:1.6;margin:0 0 14px"></p>
+    <details class="mp-saved"><summary>저장된 매수 기준</summary><p id="mp_summary"></p></details>
     <div class="mine-fields">
       <label>보유 주택 수<select id="mp_own" class="ctrl" style="width:100%"><option value="">미설정</option><option value="0">무주택</option><option value="1">1주택</option><option value="2">다주택</option></select><span class="field-note">주택 수에 따라 규제와 취득세가 달라져요.</span></label>
-      <label>쓸 수 있는 현금 (만원)<input id="mp_capital" type="number" inputmode="numeric" placeholder="예시 25000" class="ctrl"><output for="mp_capital" id="cashAmount"></output></label>
-      <label>연소득 (만원)<input id="mp_income" type="number" inputmode="numeric" placeholder="예시 7000" class="ctrl"><output for="mp_income" id="incomeAmount"></output></label>
+      <label>쓸 수 있는 현금 (만원)<input id="mp_capital" type="number" min="0" inputmode="numeric" placeholder="예시 25000" class="ctrl"><output for="mp_capital" id="cashAmount"></output></label>
+      <label>연소득 (만원)<input id="mp_income" type="number" min="0" inputmode="numeric" placeholder="예시 7000" class="ctrl"><output for="mp_income" id="incomeAmount"></output></label>
+      <label>기존 대출 연간 상환액 (만원)<input id="mp_debt" type="number" inputmode="numeric" min="0" placeholder="0" class="ctrl"><output for="mp_debt" id="debtAmount"></output><span class="field-note">1년간 갚는 원금과 이자의 합계</span></label>
     </div>
   </section>
 
   <details id="mpExtra" class="mine-more">
-   <summary style="cursor:pointer;color:var(--accent);font-weight:700;min-height:48px;display:flex;align-items:center">사는 곳, 평형, 출퇴근, 청약</summary>
+   <summary>사는 곳·관심 평형·출퇴근</summary>
    <p class="page-sub" style="margin:0 0 16px">필요할 때만 입력하세요. 설정하지 않은 조건은 추천에서 확정하지 않습니다.</p>
    <div class="grid2">
     <label>거주지<br>
@@ -2641,12 +2646,13 @@
         <input id="mp_work" placeholder="역·도로명·건물로 검색 (예: 강남역, 판교테크노밸리)" class="ctrl bigsearch" style="width:100%" oninput="mpWorkSearch()" autocomplete="off">
         <div id="mpWorkRes" style="display:none;position:absolute;top:calc(100% + 3px);left:0;right:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow);max-height:240px;overflow:auto;z-index:900"></div>
       </div></label>
-    <label>기대출 연원리금(만원)<br><input id="mp_debt" type="number" min="0" placeholder="0" class="ctrl" style="width:100%"></label>
    </div>
 
-  <div class="mp-sec" style="display:flex;align-items:center;gap:10px">청약
-    <label style="font-weight:400;font-size:13px;color:var(--dim);display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-      <input type="checkbox" id="mp_chungyak" onchange="toggleChungyak()"> 청약에도 관심 있어요</label></div>
+  <button id="mpTradeupLink" type="button" class="btn" style="display:none;margin-top:20px" onclick="switchTab('tradeup')">갈아타기 계산 보기</button>
+  </details>
+  <details id="mpPresale" class="mine-more">
+    <summary>청약 조건·가점</summary>
+    <label class="mp-presale-opt"><input type="checkbox" id="mp_chungyak" aria-controls="mp-chungyak-fields" onchange="toggleChungyak()"> 청약에도 관심 있어요</label>
   <div id="mp-chungyak-fields" style="display:none">
     <div class="grid2">
       <label>무주택 기간(년)<br><input id="mp_nohouse" type="number" min="0" class="ctrl" style="width:100%"></label>
@@ -2659,7 +2665,6 @@
     </div>
     <div id="mp_gajeom" style="margin-top:16px;font-size:var(--type-meta);color:var(--dim)"></div>
   </div>
-  <button id="mpTradeupLink" type="button" class="btn" style="display:none;margin-top:20px" onclick="switchTab('tradeup')">갈아타기 계산 보기</button>
   </details>
 
   <p id="mpSaveStatus" role="status"></p>
@@ -3375,7 +3380,7 @@ function _subBtn(v, active){
 function renderGroupSubnav(grp, active){
   document.getElementById('groupSubLabel').textContent=_GROUP_LABEL[grp]||'';
   const tabs=document.getElementById('groupSubTabs');
-  if(active==='presale'){
+  if(active==='presale'||active==='redev'){
     tabs.innerHTML='<button type="button" class="subtab" data-sub="all" onclick="switchTab(this.dataset.sub)">← 매물 목록으로</button>';
     return;
   }
@@ -5194,68 +5199,90 @@ function redevTab(name){
     b.classList.toggle('on',active);
     b.setAttribute('aria-pressed',String(active));
   });
+  if(name==='zones'&&!_rdZoneGeneration) loadRedevZones();
   const mid = name==='screener'?'rdCandMap':null;
   if(mid && _ms[mid]) setTimeout(()=>_ms[mid]?.map?.invalidateSize(),60);
 }
-let _redevInit=false;
-async function loadRedev(){
-  if(!_redevInit){
-    const sel=document.getElementById('rdRegion');
-    try{ const buy=await (await readDuringDeploy('/api/auction/buy-regions')).json();
-      const regs = buy.length?buy.map(b=>b.region):[];
-      (regs.length?regs:['강남구','노원구','송파구']).forEach(r=>{const o=document.createElement('option');o.value=r;o.textContent=r;sel.appendChild(o);});
-    }catch(e){}
-    _redevInit=true; loadRedevCands(); loadRedevZones();
-  }
+function openRedev(region=''){
+  _rdRequested=region;
+  redevTab('screener');
+  switchTab('redev');
 }
-let _rdRegion='';
+let _rdRequested='', _rdGeneration=0;
+function loadRedev(){
+  const sel=document.getElementById('rdRegion');
+  const cached=_laData.filter(x=>x.유형==='재건축').map(x=>x.지역);
+  const wanted=_rdRequested||sel.value||(new Set(cached).size===1?cached[0]:'');
+  _rdRequested='';
+  const districts=allSignals.filter(x=>/^kb:\d{5}00000$/.test(x.region_id)&&x.region_id.slice(5,8)!=='000'
+    && !allSignals.some(other=>other.group===x.group&&other.region?.startsWith(x.region+' ')));
+  const regions=new Set([...cached,...districts.map(x=>x.region),wanted].filter(Boolean));
+  sel.replaceChildren(new Option('지역 선택',''),...[...regions].sort((a,b)=>a.localeCompare(b,'ko')).map(r=>new Option(r,r)));
+  sel.value=wanted;
+  loadRedevCands();
+}
 async function loadRedevCands(){
-  const region=document.getElementById('rdRegion').value; _rdRegion=region;
-  const st=document.getElementById('rdCandStatus');
-  if(!region){ st.textContent='지역을 선택하세요.'; return; }
+  const generation=++_rdGeneration;
+  const region=document.getElementById('rdRegion').value;
+  const st=document.getElementById('rdCandStatus'),split=document.getElementById('rdSplit');
+  split.hidden=true;
+  const previous=_ms.rdCandMap;
+  if(previous){previous.sel=null;previous._vpLocked=false;previous._mapSplitGen++;}
+  document.getElementById('rdCandEmpty').textContent='';
+  if(!region){st.textContent='지역을 선택하면 후보와 지도를 보여 드려요.';return;}
   st.textContent='최근 6개월 실거래와 건축물대장을 확인하고 있어요.';
   document.getElementById('rdCandList').replaceChildren();
-  document.getElementById('rdCandEmpty').textContent='';
   let d;
   try{
     const response=await fetch('/api/redev/candidates/'+encodeURIComponent(region));
     if(response.ok)d=await response.json();
   }catch{}
-  if(region!==_rdRegion)return;
+  if(generation!==_rdGeneration)return;
   if(!Array.isArray(d?.candidates)||d.status==='unavailable'){
     st.textContent='거래 자료를 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.';
     return;
   }
-  st.textContent=region+' · 구축 '+d.candidates.length+'개 단지'+redevDate(d);
+  st.textContent=region+' · 후보 '+d.candidates.length+'개 단지'+redevDate(d);
+  split.hidden=!d.candidates.length;
   document.getElementById('rdCandEmpty').textContent = d.candidates.length?'':'조회 기간에 조건을 충족한 단지가 없습니다.';
-  const gcol=c=>c['잠재력']>=65?'#16a34a':c['잠재력']>=50?'#d97706':'#94a3b8';
-  mapSplit('rdCandList','rdCandMap',d.candidates.slice(0,40),{
-    summary:c=>({nm:c['단지명'], right:`<b style="color:${gcol(c)}">${c['잠재력']}</b>`,
-      sub:`${c['연식년']}년 · ${c['용적률']?c['용적률']+'%':'용적미상'} · ${c['세대수']?c['세대수'].toLocaleString()+'세대':''} · ${c['평단가']}만/평`}),
-    detail:c=>`<div class="kv"><span>잠재력 <b style="color:${gcol(c)}">${c['잠재력']}</b></span>
-      <span>연식 ${c['연식년']}년</span><span>용적률 ${c['용적률']?c['용적률']+'%':'–'}</span>
-      <span>세대 ${c['세대수']?c['세대수'].toLocaleString():'–'}</span><span>평단 ${c['평단가']}만</span></div>
-      <div style="margin-top:5px;font-size:11px;color:var(--dim)">점수구성 — 연식 ${c['_age']} · 용적 ${c['_far']} · 규모 ${c['_size']} · 입지 ${c['_loc']}</div>${loanBtn(c['평단가']*25,c['단지명']+' (25평 추정)',region)}${cxBtn(c['단지명'],region)}`,
-    geoq:c=>`${region} ${c['단지명']}`,
-    regionOf:()=>region,
-    color:c=>gcol(c),
-    label:c=>`<b>${c['단지명']}</b><br>재건축 잠재력 ${c['잠재력']} · ${c['연식년']}년`,
+  if(split.hidden)return;
+  const gcol=c=>c.잠재력>=65?'#007668':c.잠재력>=50?'#925105':'#51646a';
+  mapSplit('rdCandList','rdCandMap',d.candidates,{
+    summary:c=>({nm:esc(c.단지명),right:`<b style="color:${gcol(c)}">${esc(c.잠재력)}점</b>`,
+      sub:esc(redevFacts(c))}),
+    detail:c=>`<div class="la-detail-hint">${c.평단가>0?'실거래 평당 '+formatManwon(c.평단가):'평당 가격 미확인'}
+        ${!c.용적률?' · 용적률은 자료가 없어 기본값 반영':''}${!c.세대수?' · 세대수 미확인':''}</div>
+      <div class="la-detail-actions">${c.평단가>0?loanBtn(c.평단가*25,c.단지명+' (25평 추정)',region):''}${cxDetailBtn(c.단지명,region)}
+        <button type="button" class="btn" data-n="${esc(c.단지명)}" data-r="${esc(region)}" onclick="event.stopPropagation();favCxToggle(this)">${_favs.has('complex:'+cxFavKey(region,c.단지명))?'★':'☆'} 관심단지</button></div>`,
+    geoq:c=>`${region} ${c.단지명}`,
+    regionOf:()=>region, color:gcol,
+    label:c=>`<b>${esc(c.단지명)}</b><br>재건축 잠재력 ${esc(c.잠재력)}점`,
   });
 }
-function calcRedevValue(){
-  const q=`current_price=${+rv_cur.value}&pyeong=${+rv_py.value}&presale_pyeong_price=${+rv_ps.value}&contribution=${+rv_con.value}&hold_months=${+rv_mon.value}`;
-  fetch('/api/redev/value-calc?'+q).then(r=>r.json()).then(d=>{
-    const eok=n=>n==null?'–':(n/10000).toFixed(2)+'억';
-    const col=d.ROI>=0?'#16a34a':'#dc2626';
-    document.getElementById('rvResult').innerHTML=
-      `<div style="display:flex;gap:18px;flex-wrap:wrap">
-        <span>신축 추정가치 <b>${eok(d['신축추정가치'])}</b></span>
-        <span>총투입(현재가+분담금) <b>${eok(d['총투입'])}</b></span>
-        <span>예상차익 <b style="color:${col}">${eok(d['예상차익'])}</b></span>
-        <span>ROI <b style="color:${col}">${d.ROI}%</b></span>
-        <span>연환산 <b style="color:${col}">${d['연환산ROI']}%</b> (${d['보유개월']}개월)</span>
-      </div>`;
-  });
+let _rvGeneration=0;
+function clearRedevValue(){
+  _rvGeneration++;
+  document.getElementById('rvResult').replaceChildren();
+}
+async function calcRedevValue(){
+  const generation=++_rvGeneration, result=document.getElementById('rvResult');
+  const val=id=>document.getElementById(id).value;
+  const q=new URLSearchParams({current_price:val('rv_cur'),pyeong:val('rv_py'),presale_pyeong_price:val('rv_ps'),
+    contribution:val('rv_con'),hold_months:val('rv_mon')});
+  result.textContent='계산 중…';
+  try{
+    const response=await fetch('/api/redev/value-calc?'+q);
+    if(!response.ok)throw Error();
+    const d=await response.json();
+    if(generation!==_rvGeneration)return;
+    const money=n=>n<0?'−'+formatManwon(-n):formatManwon(n);
+    if(![d.신축추정가치,d.총투입,d.예상차익,d.ROI,d.연환산ROI].every(Number.isFinite))throw Error();
+    result.innerHTML=`<strong>예상 차익 ${money(d.예상차익)}</strong>
+      <span>신축 추정가 ${money(d.신축추정가치)} − 투입액 ${money(d.총투입)}</span>
+      <span>수익률 ${d.ROI}% · 단순 연환산 ${d.연환산ROI}%</span>`;
+  }catch{
+    if(generation===_rvGeneration)result.textContent='계산하지 못했어요. 입력값을 확인하고 다시 시도하세요.';
+  }
 }
 let _rdZoneGeneration=0;
 function redevDate(data){
@@ -5279,11 +5306,10 @@ async function loadRedevZones(){
     return;
   }
   st.textContent=`검색 결과 ${d.total}건`+redevDate(d)+(d.total>d.zones.length?` · ${d.zones.length}건 표시`:'');
-  const tcol={'재건축':'#16a34a','재개발':'var(--accent)','도시환경':'#7c3aed','주거환경':'#ea580c'};
   d.zones.forEach(z=>{
     const tr=document.createElement('tr');
     tr.innerHTML=`<td class="l">${esc(z['구역명']||'–')}</td>
-      <td><span style="color:${tcol[z['구분']]||'#94a3b8'};font-weight:700">${esc(z['구분'])}</span></td>
+      <td><span class="rd-kind">${esc(z['구분'])}</span></td>
       <td class="l" style="color:var(--dim)">${esc(z['위치']||'')}</td>
       <td>${Number.isFinite(z['면적'])?z['면적'].toLocaleString():'–'}</td>`;
     tb.appendChild(tr);
@@ -5851,6 +5877,8 @@ function drawLaPrice(){
 }
 async function loadAllListings(){
   _laInitSel();
+  document.getElementById('laRedev').hidden=!_laSel.has('재건축');
+  document.getElementById('laShowPastLabel').hidden=!_laSel.has('청약');
   const complexOnly=_restrictedCatalog && [..._laSel].every(t=>_SALE_TYPES.includes(t)||t==='경매');
   document.getElementById('view-all').classList.toggle('complex-only',complexOnly);
   document.getElementById('laComplexStart').hidden=!complexOnly;
@@ -5884,6 +5912,16 @@ async function loadAllListings(){
   document.getElementById('laSourceWarning').style.display='none';
   document.getElementById('laSourceScope').style.display='none';
   document.getElementById('laHoldSummary').style.display='none';
+  if(_laCurrentTypes!==types){
+    _laCurrentTypes='';
+    _laData=[];
+    document.getElementById('laPriceQuick').style.display='none';
+    document.getElementById('laPriceFilter').style.display='none';
+    document.getElementById('laBudgetNote').style.display='none';
+    if(_ms.laMap)mapSplit('laList','laMap',[],{});
+    document.getElementById('laBuyCount').textContent='';
+    document.getElementById('laBuyQuick').setAttribute('aria-label','매수 신호만');
+  }
   document.getElementById('laList').innerHTML='<div role="status" class="loading-preview">매물을 불러오는 중…</div>';
   try{
     const d=await _laReadMap(_laMapUrl(types,scope),epoch,gen);
@@ -5900,7 +5938,7 @@ async function loadAllListings(){
     document.getElementById('laSourceWarning').style.display='none';
     document.getElementById('laSourceScope').style.display='none';
     document.getElementById('laHoldSummary').style.display='none';
-    initLaPriceFilter(); renderAllListings(); }
+    _laLoadingScope=''; initLaPriceFilter(); renderAllListings(); }
   finally{ if(gen===_laRequestGen)_laLoadingScope=''; }
 }
 async function retryGeneralFromAll(){
@@ -6025,11 +6063,32 @@ function _laAuctionSize(x){
   const area=Number(x.ref?.['건물면적']);
   return Number.isFinite(area)&&area>0?`건물 ${Math.round(area)}㎡ · 전용 아님`:'전용면적 확인 전';
 }
+function redevFacts(c){
+  return [c.연식년>0?'준공 '+c.연식년+'년':'',c.용적률>0?'용적률 '+c.용적률+'%':'',
+    c.세대수>0?Number(c.세대수).toLocaleString('ko-KR')+'세대':''].filter(Boolean).join(' · ');
+}
+function listingExtra(x){
+  if(x.유형==='재건축')return redevFacts(x.ref||{});
+  if(x.유형!=='경매')return '';
+  const days=daysTo(x.입찰기일);
+  const date=days===null?'기일 미확인':(days<0?'기일 지남 ':days===0?'오늘 기일 ':'입찰기일 ')+String(x.입찰기일).slice(0,10);
+  const count=/^\d+$/.test(x.유찰횟수??'')?'유찰 '+x.유찰횟수+'회':'';
+  return [date,count,(x.확인할것||[]).find(v=>v.startsWith('목록의 특수조건'))].filter(Boolean).join(' · ');
+}
+function listingTool(x){
+  if(x.유형==='재건축') return `<button type="button" class="btn primary" data-redev-region="${esc(x.지역)}" onclick="event.stopPropagation();openRedev(this.dataset.redevRegion)">${esc(x.지역)} 정비사업 보기</button>`;
+  if(x.유형==='청약') return `<button type="button" class="btn" data-ps-key="${esc(x.key)}" onclick="event.stopPropagation();openPresaleCalendar(this.dataset.psKey)">이 공고 일정 보기</button>`;
+  const report=reportBtn(x.key,'매물 리포트 보기');
+  if(x.유형==='경매'&&x.ref?.id) return `<button type="button" class="btn primary" data-auction-id="${esc(x.ref.id)}" onclick="event.stopPropagation();openCalc(this.dataset.auctionId)">내 입찰 상한 계산</button>`+report;
+  return report;
+}
 function _laRowPrice(x){
+  if(x.유형==='재건축')return `<span class="la-price"><b>잠재력 ${x.지표값==null?'미확인':esc(x.지표값)+'점'}</b></span>`;
+  if(x.유형==='청약')return psStatusBadge(x.지표값,x.stale?null:x.ref?.Dday);
   if(_SALE_TYPES.includes(x['유형']))
     return `<span class="la-price"><b>${x.stale?'지난 호가':'호가'} ${_eok(x['총액'])}</b><span>${esc(_laArea(x))}</span></span>`;
   if(x['유형']==='경매')
-    return `<span class="la-price"><b>최저가 ${_eok(x['총액'])}</b><span>${esc(_laAuctionSize(x))}</span></span>`;
+    return `<span class="la-price"><b>최저가 ${x.총액>0?_eok(x.총액):'미확인'}</b><span>${esc(_laAuctionSize(x))}</span></span>`;
   return _mtMetric(x['지표라벨'], `<b>${x['지표값']??'–'}${x['지표단위']||''}</b>`);
 }
 function _laAsk(x){
@@ -6146,6 +6205,7 @@ function _laCompareRows(a,b){
   return pa-pb || opp(b)-opp(a);
 }
 function renderAllListings(){
+  if(_laLoadingScope&&!_laCurrentTypes)return;
   clearTimeout(_laPriceTimer);
   syncLaSaleFilter();
   _laRenderedKey=_laViewKey(_laCurrentTypes);
@@ -6224,17 +6284,15 @@ function renderAllListings(){
     sectionOf:_laCategory,
     summary:x=>({nm:`${esc(x['단지명']||'–')} ${rowBadge(x)}`,
       right:_laRowPrice(x),
-      sub:`<span class="la-address">${esc(_laAddress(x))}</span>${_laAdNote(x)?'<span class="la-ad-note">'+esc(_laAdNote(x))+'</span>':''}${x['유형']==='경매'&&(x['확인할것']||[])[0]?'<br>'+esc(x['확인할것'][0]):''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison,true)):''}${listingSignalHtml(x)}`,
+      sub:`<span class="la-address">${esc(_laAddress(x))}</span>${_laAdNote(x)?'<span class="la-ad-note">'+esc(_laAdNote(x))+'</span>':''}${listingExtra(x)?'<span class="la-extra">'+esc(listingExtra(x))+'</span>':''}${listingPriceLine(x.price_comparison)?'<br>'+esc(listingPriceLine(x.price_comparison,true)):''}${listingSignalHtml(x)}`,
       action:watchBtn(x['key'],x.listing_aliases,true)}),
     detail:x=>{
-      const report=reportBtn(x['key'],'매물 리포트 보기');
-      const auctionId=x['유형']==='경매'?x.ref?.id:null;
-      const auctionCalc=auctionId?`<button type="button" class="btn primary" data-auction-id="${esc(auctionId)}" onclick="event.stopPropagation();openCalc(this.dataset.auctionId)">내 입찰 상한 계산</button>`:'';
-      const action=x['유형']==='청약'
-        ? `<button type="button" class="btn" data-ps-key="${esc(x.key)}" onclick="event.stopPropagation();openPresaleCalendar(this.dataset.psKey)">이 공고 일정 보기</button>`
-        : x['유형']==='경매' ? auctionCalc+report
-        : report||'<span class="la-detail-hint">현재 수집분의 매물 식별자를 확인할 수 없어 리포트를 열 수 없습니다.</span>';
+      const action=listingTool(x)||'<span class="la-detail-hint">현재 수집분의 매물 식별자를 확인할 수 없어 리포트를 열 수 없습니다.</span>';
       const fact=(label,value)=>`<div class="la-detail-fact"><b>${label}</b><span>${esc(value)}</span></div>`;
+      if(x.유형==='재건축'){
+        return `<div class="la-detail-hint">연식·용적률·세대수·평단가로 본 후보예요. 사업 추진 여부와 수익성은 따로 확인하세요.</div>
+          <div class="la-detail-actions">${action}</div>`;
+      }
       const fit=x.budget_fit||{};
       const budget=fit.status==='within'?'호가가 확정 상한 이내':fit.status==='above'?'호가가 확정 상한 초과':
         ({unconfirmed_power:'매수력 확인 전',asking_missing:'호가 확인 전',source_conflict:'원천 매물 정보 충돌',asking_stale:'지난 호가 · 재확인 필요',
@@ -6244,13 +6302,13 @@ function renderAllListings(){
       const market=kb?`${kb.previous?'직전 ':''}${gradeText(kb.grade,kb.watch_code)} · KB ${kb.asof} 기준`:
         x['시그널']==='HELD'?`지역 신호 확인 전 · ${_laHoldLabel(x['지역신호보류사유'])}`:
         `지역 신호 ${SIG_KO[x['시그널']]||'확인 전'}`;
-      const caseNo=x['유형']==='경매'&&x['사건번호']?`<div class="la-detail-hint">물건번호 ${esc(x['사건번호'])}</div>`:'';
-      const facts=_SALE_TYPES.includes(x['유형'])?`<div class="la-detail-facts">${fact('가격 근거',price)}${fact('내 예산',budget)}</div>`:
-        `<div class="la-detail-facts">${fact('지역 흐름',market)}${fact(x['유형']==='경매'?'입찰 판단':'다음 확인',
-          x['유형']==='경매'?'권리·점유 확인 전에는 입찰가 확정 불가':'일정·자격은 원 공고에서 확인')}</div>`;
-      return `${facts}
+      const auction=x.유형==='경매';
+      const facts=_SALE_TYPES.includes(x.유형)?fact('가격 근거',price)+fact('내 예산',budget):
+        auction?fact('사건번호',x.사건번호||'확인 필요')+fact('감정가',x.감정가>0?_eok(x.감정가):'확인 필요'):
+        fact('지역 흐름',market)+fact('다음 확인','일정·자격은 원 공고에서 확인');
+      return `<div class="la-detail-facts">${facts}</div>
         ${!kb&&x['시그널']==='HELD'&&_SALE_TYPES.includes(x['유형'])?`<div class="la-detail-hint">${esc(market)}</div>`:''}
-        ${caseNo}
+        ${auction?`<div class="la-detail-hint">${esc((x.확인할것||[]).find(v=>!v.startsWith('목록의 특수조건'))||'')} 권리·점유 확인 전에는 입찰가 확정 불가</div>`:''}
         ${x.location_source==='kakao_complex'?'<div class="la-detail-hint">단지 대표 위치 기준</div>':x.location_conflict?'<div class="la-detail-hint">주소와 좌표가 달라 지도 표시를 보류했어요.</div>':''}
         <div class="la-detail-actions">${action}</div>`;
     },
@@ -6262,8 +6320,8 @@ function renderAllListings(){
     pinPrice:x=>_SALE_TYPES.includes(x['유형'])&&x.key&&!x.stale&&!x.source_conflict&&
       !x.degraded&&!x.refresh_due&&!x.refresh_failed&&Number.isSafeInteger(x['총액'])&&x['총액']>0
         ?formatManwon(x['총액']):'',
-    popupQuote:x=>_SALE_TYPES.includes(x['유형'])?_laRowPrice(x):'',
-    pinAction:x=>reportBtn(x.key,'매물 리포트 보기'),
+    popupQuote:x=>_laRowPrice(x),
+    pinAction:listingTool,
     groupKey:x=>{ const id=x['유형']==='일반매물'?x.ref?.hanbang_complex_id:
       ['급매','찐매물'].includes(x['유형'])?x.ref?.complex_no:null;
       return id&&!x.source_conflict&&x['지역코드']&&x['단지명']?
@@ -6289,7 +6347,7 @@ function renderAllListings(){
       const head='<b>'+esc(x['단지명'])+'</b>';
       const facts=_SALE_TYPES.includes(x['유형']) ? _laRowPrice(x)+'<div>'+esc(_laAddress(x))+'</div>'+
         '<div class="map-source">'+esc(_laSourceLabel(x))+(x.location_source==='kakao_complex'?' · 단지 대표 위치':'')+(_laAdNote(x)?' · '+esc(_laAdNote(x)):'')+'</div>' : '<br>'+esc(x['유형'])+' · '+
-        (x['유형']==='청약'?esc(x['지표값']||'공고 확인'):_eok(x['총액']));
+        _laRowPrice(x)+(listingExtra(x)?'<br>'+esc(listingExtra(x)):'');
       return head+facts+listingSignalHtml(x);
     },
   });
@@ -6532,7 +6590,7 @@ async function selectMsRow(mapId, i){
     if(det&&det.classList.contains('ms-detail')){
       det.innerHTML=st.opt.detail(st.items[i]); det.style.display='block';
       row.classList.add('sel'); row.setAttribute('aria-expanded','true');
-      if(mapId==='laMap'&&det.querySelector('[data-report-key]')){
+      if(['laMap','rdCandMap','psMap'].includes(mapId)&&det.querySelector('button,a')){
         // Include the selected row when revealing the action in a nested scrolling list.
         det.style.scrollMarginTop=(row.offsetHeight+8)+'px';
         det.scrollIntoView({block:'nearest',behavior:'instant'});
@@ -6576,7 +6634,7 @@ async function mapSplit(listId, mapId, items, opt){
   st.coords=coords; st.locating=!!need.length;
   renderMsList(mapId, items.map((_,i)=>i));
   // 통합 매물은 미확인 위치에 임의 핀을 찍지 않는다. 좌표가 없어도 목록은 유지한다.
-  if(!['laMap','psMap'].includes(mapId) && opt.regionOf && need.length){
+  if(!['laMap','psMap','rdCandMap'].includes(mapId) && opt.regionOf && need.length){
     const miss=[...new Set(need.map(n=>opt.regionOf(items[n.i])).filter(Boolean))];
     if(miss.length){
       try{ const cr=await (await fetch('/api/region-centroids?regions='+encodeURIComponent(miss.join(',')))).json();
@@ -6603,7 +6661,7 @@ async function mapSplit(listId, mapId, items, opt){
       if(changed){
         // A late batch of other listing pins must not close or recenter a selected notice.
         const selected=st.sel, notice=selected!=null&&opt.notice?.(items[selected]);
-        plotPins(mapId,items,coords,opt,{keepView:!!notice||mapId!=='laMap'||!!st._vpLocked});
+        plotPins(mapId,items,coords,opt,{keepView:!!notice||!['laMap','rdCandMap'].includes(mapId)||!!st._vpLocked});
         if(!notice)applyViewportFilter(mapId);
         else if(st.markers[selected])void _focusPinOnly(mapId,selected,st._selectionGen);
       }
@@ -7949,11 +8007,30 @@ function subAddr(addr, region){
   return toks.join(' ') || addr;
 }
 // 청약 진행상태 배지 (라이프사이클 색상 + D-day)
+function presaleMoveIn(value){
+  const text=String(value??'').trim();
+  const m=/^(\d{4})(0[1-9]|1[0-2])$/.exec(text);
+  return m?`${m[1]}년 ${Number(m[2])}월`:(/^\d+$/.test(text)?'공고 확인':text||'공고 확인');
+}
+function presaleDates(r){
+  const events=(r.일정||[]).filter(e=>/^[12]순위/.test(e.label)&&e.date);
+  if(!events.length){
+    const start=r.청약접수시작, end=r.청약접수마감;
+    const window=start&&end?(start===end?start:start+' ~ '+end):start?'시작 '+start:end?'마감 '+end:'공고 확인';
+    return `<div class="ps-window"><b>접수</b><span>${esc(window)}</span></div>`;
+  }
+  const byDay=new Map();
+  for(const {date,label} of events){
+    if(!byDay.has(date))byDay.set(date,new Set());
+    byDay.get(date).add(label);
+  }
+  return [...byDay.keys()].sort().map(day=>`<div class="ps-window"><b>${esc(day)}</b><span>${[...byDay.get(day)].map(esc).join('<br>')}</span></div>`).join('');
+}
 function psStatusBadge(st, dday){
   if(!st) return '–';
   const col = {'접수중':'var(--success)','접수예정':'var(--accent)','발표대기':'var(--warn)','당첨발표':'var(--accent)','계약예정':'var(--ink-blue)','계약중':'var(--ink-blue)'}[st]||'var(--dim)';
   const dd = (dday!=null && dday>=0 && st!=='완료') ? ` D-${dday}` : '';
-  return `<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:13px;font-weight:650;color:${col};border:1px solid currentColor">${esc(st)}${esc(dd)}</span>`;
+  return `<span class="ps-state" style="color:${col}">${esc(st)}${esc(dd)}</span>`;
 }
 function togglePresaleStatus(input){
   psSyncPast(input.checked);
@@ -7982,14 +8059,11 @@ function renderPresale(){
   if(!document.getElementById('psCalendar').hidden){psRenderCalendar(rows);return;}
   mapSplit('psList','psMap',rows,{
     summary:r=>({nm:`${esc(r['단지명']||'–')} ${r['거주지일치']?'<span class="pill" style="background:var(--accent);color:#fff;border-color:var(--accent)" title="시·도와 시군구만 일치합니다. 우선공급 자격은 모집공고에서 확인하세요.">거주지 일치</span>':''} ${regionSignalBadge(r['시그널']||'HELD')} ${r['정비사업']?'<span class="pill">정비</span>':''}`,
-      right:_mtMetric('청약', psStatusBadge(r['상태'],r.stale?null:r['Dday'])),
+      right:psStatusBadge(r['상태'],r.stale?null:r['Dday']),
       sub:`${esc(r['지역']||'')}${r['지역급지']?' · '+regionGradeBadge(r['지역급지']):''} · ${esc(r['주택구분']||'')} · ${esc(subAddr(r['주소'],r['지역']))}`}),
     detail:r=>{ const id='psd'+String(r['관리번호'])+'-'+String(r['공고번호']||''); loadPsTypes(r['관리번호'],id,r);
-      const ranks=(r['일정']||[]).filter(e=>/^[12]순위/.test(e.label));
-      const sched=ranks.length?ranks.map(e=>e.date+' '+e.label).join(' / '):
-        [r['청약접수시작'],r['청약접수마감']].filter(Boolean).join(' ~ ')||'공고 확인';
-      return `<div class="kv"><span>접수 ${esc(sched)}</span>
-        <span>입주 ${esc(r['입주예정']||'–')}</span><span>총 ${r['총세대']?Number(r['총세대']).toLocaleString():'–'}세대</span></div>
+      return `<div class="ps-windows">${presaleDates(r)}</div>
+        <div class="kv"><span>입주 예정 ${esc(presaleMoveIn(r.입주예정))}</span><span>총 ${r['총세대']?Number(r['총세대']).toLocaleString():'–'}세대</span></div>
         <div style="margin-top:7px">${psNoticeLink(r)} ${watchBtn(psKey(r),r.legacy_key?[r.legacy_key]:[])}</div>
         <div id="${id}" style="margin-top:7px;color:var(--dim)">평형별 분양가 불러오는 중…</div>`; },
     notice:r=>r,
@@ -10762,7 +10836,7 @@ function renderAuction(rows){
       <span>${area}</span>
       <span>연식 ${r['건축년도']?(2026-r['건축년도'])+'년':'–'}</span><span>세대 ${r['세대수']?r['세대수'].toLocaleString():'–'}</span>
       <span>용적 ${r['용적률']?r['용적률']+'%':'–'}</span></div>
-      <div class="kv" style="margin-top:5px"><span>물건번호 ${esc(r['사건번호']||'–')}</span><span>감정 ${won(r['감정가'])}</span><span>최저 ${won(r['최저매각가'])}</span>
+      <div class="kv" style="margin-top:5px"><span>사건번호 ${esc(r['사건번호']||'–')}</span><span>감정 ${won(r['감정가'])}</span><span>최저 ${won(r['최저매각가'])}</span>
       <span>실거래 ${won(r['최근실거래가'])}</span><span>전세 ${won(r['최근전세가'])}</span>
       <span style="color:#b45309">입찰비용·현금 확인 전</span>
       <span>입찰기일 ${esc(r['입찰기일']||'–')}</span></div>
@@ -10841,9 +10915,10 @@ function auctionPurposeChanged(){
 }
 function auctionSyncSlider(){
   const slider=document.getElementById('aucBidSlider'), bid=+document.getElementById('aucBid').value;
+  document.getElementById('aucBidText').textContent=_eok(bid);
   if(bid>0){ slider.max=Math.max(+slider.max,bid); slider.value=bid; }
 }
-function auctionSlide(){ document.getElementById('aucBid').value=document.getElementById('aucBidSlider').value; }
+function auctionSlide(){ document.getElementById('aucBid').value=document.getElementById('aucBidSlider').value; auctionSyncSlider(); }
 function _auctionScenarioData(){
   const body={purpose:document.getElementById('aucPurpose').value};
   const fields={aucBid:'bid',aucMarket:'market_low',aucCash:'cash_budget',aucDeposit:'court_deposit',
@@ -10975,7 +11050,7 @@ async function openCalc(id){
     document.getElementById('aucContext').innerHTML=`<div><small>${hank?'자동 수집 경매 후보 · 상세 확인 전':'직접 등록 경매 후보'}</small>
       <strong>${esc(lst['사건번호']||'사건번호 확인 필요')}</strong>
       <small>${esc(lst['region']||'지역 확인 필요')}${lst['입찰기일']?' · 기일 '+esc(lst['입찰기일']):' · 기일 확인 필요'}</small></div>
-      <div class="auc-price"><small>목록 최저매각가</small>${won(lst['최저매각가'])}</div>`;
+      <div class="auc-price"><small>목록 최저매각가</small>${_eok(lst['최저매각가'])}</div>`;
     const facts=document.getElementById('aucMissingFacts');
     facts.style.display=_auctionScenarioNeedsArea||_auctionScenarioNeedsRights?'':'none';
     document.getElementById('aucAreaField').style.display=_auctionScenarioNeedsArea?'':'none';
@@ -11003,6 +11078,7 @@ async function openCalc(id){
     const slider=document.getElementById('aucBidSlider');
     slider.min=lst['최저매각가']||1; slider.max=Math.max(+slider.min+1,lst['시세']||lst['최근실거래가']||(+slider.min*2));
     slider.value=lst['최저매각가']||slider.min;
+    auctionSyncSlider();
     const take=lst['인수보증금'], rightsArea=document.getElementById('calcRights');
     if(_isAdmin&&!hank){
       const rightsButton=document.createElement('button');
@@ -11710,19 +11786,19 @@ async function myMeasure(){
 }
 function openMyPage(){ switchTab('mypage'); }   // 하위호환 — 별도 페이지로 이동
 function previewProfileMoney(input){
-  const output=document.getElementById(input.id==='mp_capital'?'cashAmount':'incomeAmount');
+  const output=document.querySelector('output[for="'+input.id+'"]');
   output.textContent=input.value===''?'':formatManwon(input.value);
 }
-for(const id of ['mp_capital','mp_income']){
+for(const id of ['mp_capital','mp_income','mp_debt']){
   document.getElementById(id).addEventListener('input',event=>previewProfileMoney(event.currentTarget));
 }
 function renderMyPageSummary(){
-  for(const id of ['mp_capital','mp_income'])previewProfileMoney(document.getElementById(id));
+  for(const id of ['mp_capital','mp_income','mp_debt'])previewProfileMoney(document.getElementById(id));
   const p=_profile||{};
   const own = p['주택수']===0?'무주택':(p['주택수']===1?'1주택':(p['주택수']>=2?'다주택':'미설정'));
   const saved=[own,p['가용자본']?`가용자본 ${_eok(p['가용자본'])}`:null,
-    p['연소득']?`연소득 ${_eok(p['연소득'])}`:null].filter(Boolean);
-  document.getElementById('mp_summary').textContent='저장된 매수 기준 · '+saved.join(' · ');
+    p['연소득']?`연소득 ${_eok(p['연소득'])}`:null,p.기대출연원리금?`연간 상환액 ${_eok(p.기대출연원리금)}`:null].filter(Boolean);
+  document.getElementById('mp_summary').textContent=saved.join(' · ');
   document.getElementById('mpTradeupLink').style.display=(p['주택수']||0)>=1?'inline-flex':'none';
   // 청약가점·특공 상세는 청약 관심 시에만
   if(!p['청약관심']){ document.getElementById('mp_gajeom').innerHTML=''; return; }
@@ -11732,13 +11808,21 @@ function renderMyPageSummary(){
     ? `<div style="margin-top:7px">특별공급 검토 유형 · ${elig.map(t=>`<span class="pill" style="background:var(--accent);color:#fff;border-color:var(--accent)" title="${t.why}">${t.key}</span>`).join(' ')} <span style="color:var(--dim);font-size:11px">· 소득·자산 요건 별도</span></div>`
     : `<div style="margin-top:7px;color:var(--dim)">${p['주택수']==null?'보유 주택 수를 선택하면 특별공급 유형을 확인할 수 있어요.':'저장한 조건으로는 특별공급 유형을 찾지 못했어요.'}</div>`;
   document.getElementById('mp_gajeom').innerHTML =
-    `청약가점 <b style="color:var(--txt)">${g.total}/84</b> — 무주택 ${g.무주택}/32 · 부양가족 ${g.부양}/35 · 통장 ${g.통장}/17` + tg;
+    `저장된 예상 가점 <b style="color:var(--txt)">${g.total}/84</b> · 무주택 ${g.무주택}/32 · 부양가족 ${g.부양}/35 · 통장 ${g.통장}/17` + tg;
 }
 async function saveMyPage(){
   const button=document.getElementById('mpSave'), status=document.getElementById('mpSaveStatus');
   if(button.disabled)return;
   status.textContent='';
   const previous=_profile;
+  const invalid=[...document.querySelectorAll('#view-mypage input[type=number]')].find(input=>
+    (!input.closest('#mp-chungyak-fields')||document.getElementById('mp_chungyak').checked)&&!input.validity.valid);
+  if(invalid){
+    const section=invalid.closest('details');
+    if(section)section.open=true;
+    invalid.reportValidity();
+    return;
+  }
   const v=id=>document.getElementById(id).value;
   const chungyak=document.getElementById('mp_chungyak').checked;
   const draft = {...previous, 주택수:v('mp_own')===''?null:+v('mp_own'), 가용자본:+v('mp_capital')||0,
@@ -11755,7 +11839,7 @@ async function saveMyPage(){
     세대주:v('mp_householder')===''?null:+v('mp_householder'),
     생애최초:v('mp_firsthome')===''?null:+v('mp_firsthome'),
   } : {무주택기간:null, 부양가족:null, 청약통장개월:null, 자녀수:null, 혼인상태:null, 세대주:null, 생애최초:null});
-  const sections=document.querySelectorAll('#view-mypage .mine-card, #mpExtra');
+  const sections=document.querySelectorAll('#view-mypage .mine-card, #view-mypage .mine-more');
   sections.forEach(section=>section.inert=true);
   button.disabled=true;
   button.textContent='저장 중…';
@@ -11849,6 +11933,10 @@ function alertLine(title,change,description,action,unread=false){
     ${change?`<span class="alert-change">${change}</span>`:''}</span>
     ${description?`<span class="alert-note">${description}</span>`:''}</span><i class="chevron" aria-hidden="true"></i></button>`;
 }
+function alertResumed(p){
+  return alertHeld(p?.old_grade)&&p?.new_grade&&!alertHeld(p.new_grade);
+}
+function alertHeld(grade){ return ['HELD','판단 보류','판정 보류'].includes(grade); }
 function regionAlert(ev,previous){
   const p=ev.payload||{},date=p.asof;
   const day=previous && previous.payload?.asof===date?'':`<h4 class="alert-date">${date?'KB '+esc(date).replaceAll('-','.')+' 기준':'KB 기준일 미확인'}</h4>`;
@@ -11864,7 +11952,9 @@ function regionAlert(ev,previous){
     const text=esc(label+' '+word);
     reasons.set(label,`<span class="alert-metric" title="${text}"><span class="metric-long">${text}</span><span class="metric-short" aria-hidden="true">${esc(short)} ${arrow}</span></span>`);
   }
-  const grade=p.new_grade?((p.old_grade&&p.old_grade!==p.new_grade?esc(p.old_grade)+' → ':'')+alertGrade(p.new_grade)):'';
+  let grade=p.new_grade?alertGrade(p.new_grade):'';
+  if(alertResumed(p))grade='판정 재개 · '+grade;
+  else if(grade&&p.old_grade&&p.old_grade!==p.new_grade&&!alertHeld(p.new_grade))grade=esc(p.old_grade)+' → '+grade;
   const why=reasons.size?'<span class="alert-metrics">'+[...reasons.values()].join(' ')+'</span>':'판정 또는 자료 상태 변경';
   return day+alertLine(p.region||'관심지역',grade,why+
     (p.method_changed?'<span class="alert-warning">계산 기준이 바뀌어 이전 등급과 직접 비교하기 어려워요.</span>':''),
@@ -11909,7 +11999,9 @@ function renderAlerts(d){
   if(listings.some(ev=>ev.kind?.startsWith('listing_'))) guidance.push('현재 호가와 판매 여부는 매물 리포트에서 다시 확인하세요.');
   if(listings.some(ev=>ev.kind?.startsWith('presale_'))) guidance.push('접수 자격과 변경 공고는 청약홈에서 확인하세요.');
   let html=alertGroup('관심지역',regions,regionAlert,
-    '<p>발행 당시 신호입니다. 지역을 눌러 현재 판정을 확인하세요.</p>');
+    '<p>발행 당시 신호입니다. 지역을 눌러 현재 판정을 확인하세요.</p>'+
+    (regions.some(ev=>alertResumed(ev.payload))?
+      '<p>판정 재개는 이전에 보류했던 지역에 다시 등급이 나온 경우예요.</p>':''));
   html+=alertGroup('찜한 매물·청약',listings,listingAlert,guidance.length?`<p>${guidance.join(' ')}</p>`:'');
   html+=alertGroup('관심지역 매물',timing,t=>alertLine(t.name||'단지명 미확인',
     `<strong>${esc(t.score??'–')}점</strong>`,[t.region,t.type,t.reason].filter(Boolean).map(esc).join(' · '),
@@ -11989,7 +12081,7 @@ async function _loadTelegram(){
     box.innerHTML='<p>텔레그램 연결 상태를 확인하지 못했습니다.</p><button class="btn" type="button" onclick="_loadTelegram()">다시 시도</button>';
     return;
   }
-  const head='<h3>텔레그램 브리핑·관심 소식</h3>';
+  const head=`<h3>텔레그램 브리핑·관심 소식</h3><span class="tg-status">${s.linked?'연결됨':'연결 안 됨'}</span>`;
   if(!s.available){
     box.innerHTML=head+'<p>'+(s.linked?'연결은 유지 중입니다. 서버 설정으로 알림 발송이 중단됐습니다.':'현재 서버에서 텔레그램 브리핑을 사용할 수 없습니다.')+'</p>';
     return;
@@ -11999,7 +12091,7 @@ async function _loadTelegram(){
       <div class="alert-actions"><button type="button" class="btn" onclick="tgTest()">지금 한 통 받기</button>
       <button type="button" class="btn" onclick="tgUnlink()">연결 해제</button></div>`;
   }else{
-    box.innerHTML=head+`<p>아침 브리핑과 관심단지·찜한 매물·청약 일정의 변화를 알려드려요.</p>
+    box.innerHTML=head+`<p>아침 브리핑과 관심단지·찜한 매물·청약 일정을 텔레그램으로 받으려면 먼저 연결하세요.</p>
       <button type="button" class="btn" onclick="tgLink()">텔레그램 연결</button>
       <div id="tgHint" role="status"></div>`;
   }
@@ -12152,8 +12244,7 @@ function renderTeukgong(){
   // 청약 관심 없으면 가점·특공 UI 숨김
   if(!(_profile||{})['청약관심']){
     if(btn) btn.style.display='none';
-    el.innerHTML='<div style="font-weight:600;margin-bottom:4px">특별공급 자격</div>'
-      +'<div style="color:var(--dim)">내 조건에서 <b style="color:var(--txt)">청약에 관심 있어요</b>를 켜면 가점·특별공급 가능 여부를 여기에 보여줍니다.</div>';
+    el.innerHTML=`<button type="button" class="btn" onclick="openPresaleProfile()">청약 조건 입력하기</button> <span>가점과 특별공급 유형을 살펴보세요.</span>`;
     return;
   }
   if(btn){ btn.style.display=''; updateGajeomBadge(); }
@@ -12163,36 +12254,42 @@ function renderTeukgong(){
     return;
   }
   if(elig.length){
-    el.innerHTML=`<div style="font-weight:700;margin-bottom:8px">특별공급 · 프로필 기준</div>`
-      +`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">${elig.map(t=>
-        `<span class="pill" style="background:var(--accent);color:#fff;border-color:var(--accent)" title="${t.why}">${t.key} 검토</span>`).join('')}</div>`
-      +`<div style="color:var(--dim);font-size:13.5px">소득·자산 요건은 단지마다 달라요. 모집공고에서 한 번 더 확인하세요.</div>`;
+    el.innerHTML=`<strong>특별공급 검토 · ${elig.map(t=>esc(t.key)).join(', ')}</strong>
+      <span>소득·자산 요건은 모집공고에서 확인하세요.</span>`;
   } else {
-    el.innerHTML=`<div style="font-weight:700;margin-bottom:6px">특별공급 · 프로필 기준</div>`
-      +`<div style="color:var(--dim)" title="${all.map(t=>t.key+': '+t.why).join(' / ')}">저장한 조건으로는 특별공급 유형을 찾지 못했어요. 내 조건에서 확인해 주세요.</div>`;
+    el.innerHTML=`<span>저장한 조건에 맞는 특별공급 유형이 없어요.</span><button type="button" class="btn" onclick="openPresaleProfile()">청약 조건 보기</button>`;
   }
 }
+function openPresaleProfile(){
+  switchTab('mypage');
+  document.getElementById('mpPresale').open=true;
+  document.getElementById('mp_chungyak').focus();
+}
+const gajeomFields={nohouse:'무주택기간',family:'부양가족',account:'청약통장개월'};
 function openGajeom(){
-  document.getElementById('gj_nohouse').value=_profile['무주택기간']||0;
-  document.getElementById('gj_family').value=_profile['부양가족']||0;
-  document.getElementById('gj_account').value=_profile['청약통장개월']||0;
-  calcGajeom(); document.getElementById('gajeomDlg').showModal();
+  for(const [id,key] of Object.entries(gajeomFields))document.getElementById('gj_'+id).value=_profile[key]??'';
+  calcGajeom();
+  document.getElementById('gajeomDlg').showModal();
 }
 function calcGajeom(){
-  const ny=+document.getElementById('gj_nohouse').value||0, fa=+document.getElementById('gj_family').value||0, ac=+document.getElementById('gj_account').value||0;
-  const g=gajeomScore(ny,fa,ac);
-  // 프로필에도 반영(다음에 자동) — 가점 계산기 사용 = 청약 관심
-  _profile['무주택기간']=ny; _profile['부양가족']=fa; _profile['청약통장개월']=ac; _profile['청약관심']=true;
-  fetch('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(_profile)});
-  updateGajeomBadge();
-  const bar=(v,max,c)=>`<div style="background:#eef2f7;border-radius:6px;height:10px;overflow:hidden;margin-top:3px"><div style="width:${v/max*100}%;height:100%;background:${c}"></div></div>`;
-  const tier = g.total>=64?'수도권 인기 단지 당첨권(60점+)':g.total>=50?'중상위 — 비인기·중소형 노려볼만':'가점 낮음 — 추첨제/특별공급 병행 권장';
-  document.getElementById('gajeomOut').innerHTML=`
-    <div style="text-align:center;margin-bottom:12px"><span style="font-size:34px;font-weight:800;color:var(--accent)">${g.total}</span><span style="color:var(--dim)"> / 84점</span></div>
-    <div style="font-size:13px"><div style="display:flex;justify-content:space-between">무주택 기간 <b>${g.무주택}/32</b></div>${bar(g.무주택,32,'var(--accent)')}</div>
-    <div style="font-size:13px;margin-top:8px"><div style="display:flex;justify-content:space-between">부양가족 <b>${g.부양}/35</b></div>${bar(g.부양,35,'#16a34a')}</div>
-    <div style="font-size:13px;margin-top:8px"><div style="display:flex;justify-content:space-between">청약통장 <b>${g.통장}/17</b></div>${bar(g.통장,17,'#d97706')}</div>
-    <div style="margin-top:12px;padding:8px 10px;background:#eff6ff;border-radius:8px;font-size:12.5px">${tier}</div>`;
+  const fields=Object.keys(gajeomFields).map(id=>document.getElementById('gj_'+id));
+  const valid=fields.every(el=>el.validity.valid&&Number.isSafeInteger(el.valueAsNumber));
+  const result=document.getElementById('gajeomOut');
+  document.getElementById('gjTransfer').disabled=!valid;
+  if(!valid){result.textContent='세 항목을 모두 0 이상의 정수로 입력하세요.';return;}
+  const g=gajeomScore(...fields.map(el=>el.valueAsNumber));
+  result.innerHTML=`<strong>예상 가점 ${g.total} / 84점</strong>`+
+    [['무주택 기간',g.무주택,32],['부양가족',g.부양,35],['청약통장',g.통장,17]].map(([label,value,max])=>
+      `<div><span>${label}</span><b>${value} / ${max}점</b><progress aria-label="${label}" value="${value}" max="${max}"></progress></div>`).join('');
+}
+function transferGajeom(){
+  document.getElementById('gajeomDlg').close();
+  openPresaleProfile();
+  document.getElementById('mp_chungyak').checked=true;
+  toggleChungyak();
+  for(const id of Object.keys(gajeomFields))document.getElementById('mp_'+id).value=document.getElementById('gj_'+id).value;
+  document.getElementById('mp_gajeom').textContent='계산한 값을 가져왔어요. 아래에서 저장하면 반영됩니다.';
+  document.getElementById('mp_nohouse').focus();
 }
 let _favs = new Set();
 let _favRegionIdentity = new Map();
