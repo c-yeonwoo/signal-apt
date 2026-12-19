@@ -190,7 +190,7 @@ test('KB freshness legend changes to held at the same nine-calendar-day boundary
   data.sources[0].asof='2026-09-26';
   await ctx.loadFreshness();
   assert.doesNotMatch(box.innerHTML,/시그널 판단 보류/);
-  assert.match(box.innerHTML,/background:#16a34a/);
+  assert.match(box.innerHTML,/background:#204fa6/);
 });
 
 test('KB freshness uses the Korean date at midnight rather than elapsed UTC hours', async () => {
@@ -206,7 +206,7 @@ test('KB freshness uses the Korean date at midnight rather than elapsed UTC hour
   await ctx.loadFreshness();
   assert.doesNotMatch(box.innerHTML,/시그널 판단 보류/);
   assert.match(box.innerHTML,/관측 8일 전/);
-  assert.match(box.innerHTML,/background:#16a34a/);
+  assert.match(box.innerHTML,/background:#204fa6/);
   data.now=Date.parse('2026-10-08T15:00:00Z')/1000;
   await ctx.loadFreshness();
   assert.match(box.innerHTML,/9일 전/);
@@ -473,6 +473,21 @@ test('same named complex pins group only when display coordinates nearly match',
     2:[37.6510,127.0710],3:[37.65001,127.07001]};
   const groups=Array.from(ctx._pinGroups(items,coords),g=>Array.from(g));
   assert.deepEqual(groups,[[0,1],[2],[3]]);
+});
+
+test('redevelopment pins share an exact address only with explicit public evidence', () => {
+  const ctx=vm.createContext({});
+  vm.runInContext(extract('function _pinGroups(', 'function plotPins('),ctx);
+  vm.runInContext(extract('function redevLocationLabel(', 'function redevFacts('),ctx);
+  const items=[{단지명:'가',map_source:'shared_address'}, {단지명:'나',ref:{map_source:'shared_address'}},
+    {단지명:'다',지역:'과천시'}, {단지명:'라',map_source:'shared_address'}];
+  const point=[37.43,126.99];
+  assert.deepEqual(Array.from(ctx._pinGroups(items,[point,point,point,[37.43001,126.99]]),
+    g=>Array.from(g)),[[0,1],[2],[3]]);
+  assert.match(ctx.redevLocationLabel(items[1]),/공통 주소/);
+  assert.match(ctx.redevLocationLabel({map_source:'building_pair'}),/건물 주소/);
+  assert.match(ctx.redevLocationLabel({map_source:'name_search'}),/단지명 검색/);
+  assert.match(decodeURIComponent(ctx.redevMapLink('과천시','주공8','부림동')),/과천시 부림동 주공8/);
 });
 
 test('retired favorite region shows reselect guidance without unsafe inline region code', async () => {

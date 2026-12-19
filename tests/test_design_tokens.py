@@ -25,7 +25,7 @@ CLAUDE = REPO / "CLAUDE.md"
 _TRACKED = [
     "--bg", "--panel", "--line", "--txt", "--dim",
     "--accent", "--accent-ink", "--accent-hover", "--accent-weak",
-    "--ring", "--control-line", "--ink-blue", "--mint",
+    "--ring", "--control-line", "--ink-blue", "--logo-dot",
     "--sig-strong", "--sig-buy", "--sig-watch", "--sig-neutral", "--sig-sell",
     "--quick", "--success", "--danger", "--warn",
 ]
@@ -39,6 +39,18 @@ def _root_tokens() -> dict[str, str]:
         m.group(1): m.group(2).strip()
         for m in re.finditer(r"(--[a-z-]+)\s*:\s*([^;]+);", css.group(1))
     }
+
+
+def test_guest_member_brand_and_favicon_match():
+    root = _root_tokens()
+    css = (INDEX.parent / "explore.css").read_text()
+    for token in ("bg", "line", "txt", "dim", "accent", "ring", "hover", "weak", "control"):
+        canonical = {"hover": "accent-hover", "weak": "accent-weak", "control": "control-line"}.get(token, token)
+        assert f"--{token}:{root['--' + canonical]}" in css
+    for page in (INDEX, INDEX.parent / "explore.html"):
+        icon = next(line for line in page.read_text().splitlines() if 'rel="icon"' in line)
+        for key in ("--accent", "--logo-dot"):
+            assert root[key].replace("#", "%23") in icon
 
 
 def _design_tokens() -> dict[str, str]:

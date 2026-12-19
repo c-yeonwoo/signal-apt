@@ -1089,7 +1089,8 @@ def _advisor_tool(name: str, args: dict, *, uid: int | None = None,
             return {"error": "region 이 필요합니다."}
         if not db_has_redev_cache(region):
             return {"result": f"{region} 재건축 데이터가 아직 준비되지 않았습니다(관리자 워밍 후 조회 가능)."}
-        cands = (_redev_candidates(region) or [])[:10]
+        cands = [{k: v for k, v in row.items() if k != "_site"}
+                 for row in (_redev_candidates(region) or [])[:10]]
         return {"region": region, "시그널": _display_signal_map().get(region, "HELD"), "candidates": cands}
     if name == "get_listings":
         region = (args.get("region") or "").strip()
@@ -2477,13 +2478,44 @@ def _redev_map_points(groups: dict) -> dict:
     return {key: point for key, point in points.items() if occurrences[point] == 1}
 
 
+def _located_redev(groups: dict) -> dict:
+    """Both maps share one read model. Never write derived coordinates into the cache."""
+    from realty_signal.ingest.redev_location import locate
+    from realty_signal.services.tier_rotation import districts
+
+    source = _kb()
+    codes = districts(source) if getattr(source, "codes", None) else {}
+    result, pending = {}, {}
+    for region, candidates in groups.items():
+        if not isinstance(candidates, list):
+            continue
+        rows = [c for c in candidates if isinstance(c, dict) and isinstance(c.get("단지명"), str)
+                and c["단지명"].strip() and isinstance(c.get("연식"), (int, type(None)))]
+        result[region] = []
+        unique = Counter(c["단지명"] for c in rows)
+        for c, (dong, point, method) in zip(rows, locate(rows, codes.get(region))):
+            row = {k: v for k, v in c.items() if k != "_site"}
+            row.update(동=dong, map_point=point, map_source=method if point else None)
+            result[region].append(row)
+            # A name search must not override conflicting addresses, an invalid
+            # key, or an unresolved collision in the public reference.
+            if (not method and "_site" not in c and unique[c["단지명"]] == 1
+                    and (dong or not c.get("연식"))):
+                pending.setdefault(region, []).append(row)
+    cached = _redev_map_points(pending)
+    for region, rows in pending.items():
+        for row in rows:
+            point = cached.get((region, row["단지명"]))
+            if point:
+                row.update(map_point=point, map_source="name_search")
+    return result
+
+
 def redev_candidates(region: str):
     """지역 내 재건축 잠재력 단지 랭킹 (구축, 연식·용적률·세대수·시세 기반)."""
     sig = _display_signal_map()
     cands = _redev_candidates(region)
-    points = _redev_map_points({region: cands})
-    rows = [dict(c, map_point=points.get((region, c.get("단지명"))))
-            for c in cands or [] if isinstance(c, dict) and isinstance(c.get("단지명"), str)]
+    rows = _located_redev({region: cands}).get(region, [])
     return {"region": region, "시그널": sig.get(region, "HELD"),
             "status": "ready" if cands is not None else "unavailable",
             "collected_at": db.kv_ts(f"redev_cand:{region}"),
@@ -3973,7 +4005,7 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
                            "matched" if raw.get("시도") else "name_only")
         tr = listing_timing(kind, raw, safe_signal, safe_grade, asof=timing_day())
         row = {"유형": kind, "단지명": name, "지역": region, "시도": raw.get("시도"),
-               "동": raw.get("동") if kind == "경매" or (identity_ok and kind == "일반매물") else None,
+               "동": raw.get("동") if kind in {"경매", "재건축"} or (identity_ok and kind == "일반매물") else None,
                "지역코드": source_code, "시그널": safe_signal,
                "원시시그널": signal or "", "판정상태": (assessment.get("assessment_status") or "held") if identity_ok else "held",
                "지역신호보류사유": hold_reason,
@@ -4101,18 +4133,13 @@ def _build_listings(want: set[str], *, include_private: bool = False) -> list[di
     if "재건축" in want:
         sig = _signal_map()
         snapshots = db.kv_get_many([f"redev_cand:{region}" for region in sig], max_age=30 * 86400)
-        points = _redev_map_points({region: snapshots.get(f"redev_cand:{region}") for region in sig})
+        located = _located_redev({region: snapshots.get(f"redev_cand:{region}") for region in sig})
         for region, s in sig.items():                     # 캐시된 지역만 — 라이브 재계산 없이(opt-in)
-            rows = snapshots.get(f"redev_cand:{region}")
-            if not isinstance(rows, list):
-                continue
-            for c in rows:
-                if not isinstance(c, dict) or not isinstance(c.get("단지명"), str):
-                    continue
-                lat, lng = points.get((region, c["단지명"]), (None, None))
+            for c in located.get(region, []):
+                lat, lng = c["map_point"] or (None, None)
                 add("재건축", c.get("단지명"), region, s,
                     "재건축잠재력", c.get("잠재력"), "점", c, lat, lng,
-                    {k: c.get(k) for k in ("연식년", "평단가", "용적률", "세대수")})
+                    {k: c.get(k) for k in ("연식년", "평단가", "용적률", "세대수", "map_source")})
     return out
 
 
